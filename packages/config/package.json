@@ -1,0 +1,23 @@
+{
+  "name": "@kconnect/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared TypeScript, ESLint, and Prettier presets for KConnect",
+  "exports": {
+    "./tsconfig/base.json": "./tsconfig.base.json",
+    "./tsconfig/node.json": "./tsconfig.node.json",
+    "./tsconfig/nextjs.json": "./tsconfig.nextjs.json",
+    "./tsconfig/browser.json": "./tsconfig.browser.json",
+    "./prettier": "./prettier.config.mjs",
+    "./eslint": "./eslint.base.mjs",
+    "./eslint-naming": "./eslint.naming.mjs",
+    "./eslint-boundaries": "./eslint.boundaries.mjs"
+  },
+  "scripts": {
+    "build": "node -e \"console.log('@kconnect/config ready')\"",
+    "lint": "node -e \"console.log('@kconnect/config lint ok')\"",
+    "typecheck": "node -e \"console.log('@kconnect/config typecheck ok')\"",
+    "test": "node --test tests/*.test.mjs",
+    "test:cov": "node --test tests/*.test.mjs"
+  }
+}

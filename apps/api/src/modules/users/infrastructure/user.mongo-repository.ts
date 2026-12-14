@@ -1,0 +1,282 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { UserAvailability } from '@kconnect/shared';
+import { Model, trusted, Types } from 'mongoose';
+import { AppError } from '../../../common/errors/app-error.util';
+import { applySoftDeleteFilter } from '../../../infrastructure/database/base-repository.util';
+import { isValidObjectId } from '../../../infrastructure/database/object-id.util';
+import {
+  normalizeEmail,
+  type CreateUserRecordInput,
+  type ListUsersFilter,
+  type LoginFailureResult,
+  type PaginatedUsersResult,
+  type UpdateUserRecordInput,
+  type UserEntity,
+} from '../domain/user.entity';
+import type { UserRepository } from '../domain/user.repository';
+import { HydratedUserDocument, UserDocument } from './schemas/user.schema';
+import { mapUserDocumentToEntity } from './user.mapper';
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isDuplicateKeyError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 11000
+  );
+}
+
+@Injectable()
+export class UserMongoRepository implements UserRepository {
+  constructor(
+    @InjectModel(UserDocument.name)
+    private readonly model: Model<HydratedUserDocument>,
+  ) {}
+
+  async create(input: CreateUserRecordInput): Promise<UserEntity> {
+    try {
+      const doc = await this.model.create({
+        email: normalizeEmail(input.email),
+        full_name: input.fullName.trim(),
+        role: input.role,
+        status: input.status ?? 'invited',
+        password_hash: input.passwordHash ?? null,
+        max_concurrent_tickets: input.maxConcurrentTickets ?? 5,
+        locale: input.locale ?? 'vi',
+        time_zone: input.timeZone ?? 'Asia/Ho_Chi_Minh',
+      });
+      return mapUserDocumentToEntity(doc);
+    } catch (err) {
+      if (isDuplicateKeyError(err)) {
+        throw new AppError('duplicate_resource', 'A user with this email already exists');
+      }
+      throw err;
+    }
+  }
+
+  async findById(id: string): Promise<UserEntity | null> {
+    if (!isValidObjectId(id)) {
+      return null;
+    }
+    const doc = await this.model
+      .findOne(applySoftDeleteFilter({ _id: new Types.ObjectId(id) }))
+      .exec();
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+
+  async findByEmail(email: string): Promise<UserEntity | null> {
+    const doc = await this.model
+      .findOne(applySoftDeleteFilter({ email: normalizeEmail(email) }))
+      .exec();
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+
+  async findByIds(ids: string[]): Promise<UserEntity[]> {
+    const validIds = ids.filter(isValidObjectId).map((id) => new Types.ObjectId(id));
+    if (validIds.length === 0) {
+      return [];
+    }
+    const docs = await this.model
+      .find(applySoftDeleteFilter({ _id: trusted({ $in: validIds }) }))
+      .exec();
+    return docs.map(mapUserDocumentToEntity);
+  }
+
+  async list(filter: ListUsersFilter): Promise<PaginatedUsersResult> {
+    const query: Record<string, unknown> = applySoftDeleteFilter({});
+
+    if (filter.role) {
+      query.role = filter.role;
+    }
+    if (filter.status) {
+      query.status = filter.status;
+    }
+    if (filter.availability) {
+      query.availability = filter.availability;
+    }
+    if (filter.userIds !== undefined) {
+      const validIds = filter.userIds.filter(isValidObjectId).map((id) => new Types.ObjectId(id));
+      if (validIds.length === 0) {
+        return { items: [], total: 0, page: filter.page, limit: filter.limit };
+      }
+      query._id = trusted({ $in: validIds });
+    }
+    if (filter.q && filter.q.trim().length > 0) {
+      const regex = new RegExp(escapeRegExp(filter.q.trim()), 'i');
+      query.$or = trusted([{ full_name: regex }, { email: regex }]);
+    }
+
+    const skip = (filter.page - 1) * filter.limit;
+    const [docs, total] = await Promise.all([
+      this.model
+        .find(query)
+        .sort({ created_at: -1, _id: -1 })
+        .skip(skip)
+        .limit(filter.limit)
+        .exec(),
+      this.model.countDocuments(query).exec(),
+    ]);
+
+    return {
+      items: docs.map(mapUserDocumentToEntity),
+      total,
+      page: filter.page,
+      limit: filter.limit,
+    };
+  }
+
+  async update(id: string, patch: UpdateUserRecordInput): Promise<UserEntity | null> {
+    if (!isValidObjectId(id)) {
+      return null;
+    }
+    const updateDoc: Record<string, unknown> = {};
+    if (patch.fullName !== undefined) updateDoc.full_name = patch.fullName;
+    if (patch.avatarUrl !== undefined) updateDoc.avatar_url = patch.avatarUrl;
+    if (patch.role !== undefined) updateDoc.role = patch.role;
+    if (patch.status !== undefined) updateDoc.status = patch.status;
+    if (patch.availability !== undefined) updateDoc.availability = patch.availability;
+    if (patch.availabilityChangedAt !== undefined) {
+      updateDoc.availability_changed_at = patch.availabilityChangedAt;
+    }
+    if (patch.maxConcurrentTickets !== undefined) {
+      updateDoc.max_concurrent_tickets = patch.maxConcurrentTickets;
+    }
+    if (patch.skills !== undefined) updateDoc.skills = patch.skills;
+    if (patch.languages !== undefined) updateDoc.languages = patch.languages;
+    if (patch.locale !== undefined) updateDoc.locale = patch.locale;
+    if (patch.timeZone !== undefined) updateDoc.time_zone = patch.timeZone;
+    if (patch.failedLoginCount !== undefined) updateDoc.failed_login_count = patch.failedLoginCount;
+    if (patch.lockedUntil !== undefined) updateDoc.locked_until = patch.lockedUntil;
+
+    const doc = await this.model
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        { $set: updateDoc },
+        { returnDocument: 'after' },
+      )
+      .exec();
+
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+
+  async recordLoginFailure(
+    id: string,
+    maxFailures: number,
+    lockDurationMs: number,
+    now: Date,
+  ): Promise<LoginFailureResult | null> {
+    if (!isValidObjectId(id)) {
+      return null;
+    }
+
+    const updated = await this.model
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        { $inc: { failed_login_count: 1 } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+
+    if (!updated) {
+      return null;
+    }
+
+    if (updated.failed_login_count >= maxFailures) {
+      const lockedUntil = new Date(now.getTime() + lockDurationMs);
+      await this.model
+        .updateOne(applySoftDeleteFilter({ _id: updated._id }), {
+          $set: { locked_until: lockedUntil },
+        })
+        .exec();
+
+      return {
+        failedLoginCount: updated.failed_login_count,
+        lockedUntil,
+        justLocked: true,
+      };
+    }
+
+    return {
+      failedLoginCount: updated.failed_login_count,
+      lockedUntil: updated.locked_until ?? null,
+      justLocked: false,
+    };
+  }
+
+  async recordLoginSuccess(id: string, now: Date, upgradedPasswordHash?: string): Promise<void> {
+    if (!isValidObjectId(id)) {
+      return;
+    }
+    const $set: Record<string, unknown> = {
+      failed_login_count: 0,
+      locked_until: null,
+      last_login_at: now,
+      last_seen_at: now,
+    };
+    if (upgradedPasswordHash) {
+      $set.password_hash = upgradedPasswordHash;
+    }
+    await this.model
+      .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(id) }), { $set })
+      .exec();
+  }
+
+  async setPasswordAndActivate(
+    id: string,
+    passwordHash: string,
+    fullName?: string,
+  ): Promise<UserEntity | null> {
+    if (!isValidObjectId(id)) {
+      return null;
+    }
+    const $set: Record<string, unknown> = {
+      password_hash: passwordHash,
+      status: 'active',
+      failed_login_count: 0,
+      locked_until: null,
+    };
+    if (fullName !== undefined && fullName.trim().length > 0) {
+      $set.full_name = fullName.trim();
+    }
+
+    const doc = await this.model
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        { $set },
+        { returnDocument: 'after' },
+      )
+      .exec();
+
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+
+  async updateAvailability(
+    id: string,
+    availability: UserAvailability,
+    now: Date,
+  ): Promise<UserEntity | null> {
+    if (!isValidObjectId(id)) {
+      return null;
+    }
+    const doc = await this.model
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        {
+          $set: {
+            availability,
+            availability_changed_at: now,
+            last_seen_at: now,
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+}

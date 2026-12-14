@@ -1,0 +1,86 @@
+import type { SupportedLocale, UserAvailability, UserRole, UserStatus } from '@kconnect/shared';
+
+export interface UserEntity {
+  id: string;
+  email: string;
+  passwordHash: string | null;
+  fullName: string;
+  avatarUrl: string | null;
+  role: UserRole;
+  status: UserStatus;
+  availability: UserAvailability;
+  availabilityChangedAt: Date;
+  maxConcurrentTickets: number;
+  openTicketCount: number;
+  lastAssignedAt: Date | null;
+  skills: string[];
+  languages: string[];
+  locale: SupportedLocale;
+  timeZone: string;
+  failedLoginCount: number;
+  lockedUntil: Date | null;
+  lastLoginAt: Date | null;
+  lastSeenAt: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  version: number;
+}
+
+export interface CreateUserRecordInput {
+  email: string;
+  fullName: string;
+  role: UserRole;
+  status?: UserStatus;
+  passwordHash?: string | null;
+  maxConcurrentTickets?: number;
+  locale?: SupportedLocale;
+  timeZone?: string;
+}
+
+export interface UpdateUserRecordInput {
+  fullName?: string;
+  avatarUrl?: string | null;
+  role?: UserRole;
+  status?: UserStatus;
+  availability?: UserAvailability;
+  availabilityChangedAt?: Date;
+  maxConcurrentTickets?: number;
+  skills?: string[];
+  languages?: string[];
+  locale?: SupportedLocale;
+  timeZone?: string;
+  failedLoginCount?: number;
+  lockedUntil?: Date | null;
+}
+
+export interface ListUsersFilter {
+  role?: UserRole;
+  status?: UserStatus;
+  availability?: UserAvailability;
+  userIds?: string[];
+  q?: string;
+  page: number;
+  limit: number;
+}
+
+export interface PaginatedUsersResult {
+  items: UserEntity[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface LoginFailureResult {
+  failedLoginCount: number;
+  lockedUntil: Date | null;
+  justLocked: boolean;
+}
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function isUserLocked(user: Pick<UserEntity, 'lockedUntil'>, now: Date): boolean {
+  return user.lockedUntil !== null && user.lockedUntil.getTime() > now.getTime();
+}

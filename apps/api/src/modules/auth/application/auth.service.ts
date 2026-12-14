@@ -1,0 +1,542 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import type {
+  AcceptInviteRequest,
+  ForgotPasswordRequest,
+  LoginRequest,
+  LogoutRequest,
+  RefreshRequest,
+  ResetPasswordRequest,
+} from '@kconnect/shared';
+import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import {
+  generateOpaqueToken,
+  hashOpaqueToken,
+  signAccessToken,
+} from '../../../common/auth/jwt-token.util';
+import { AppConfigService } from '../../../common/config/app-config.service';
+import { AppError } from '../../../common/errors/app-error.util';
+import {
+  DOMAIN_EVENTS,
+  type AuditRecordEvent,
+  type UserInvitedEvent,
+  type UserSessionsRevokedEvent,
+} from '../../../common/events/domain-events.constants';
+import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
+import { isUserLocked, UsersService, type RequestAuditContext, type UserEntity } from '../../users';
+import { PasswordHasherService } from '../domain/password-hasher.service';
+import {
+  PASSWORD_RESET_REPOSITORY,
+  type PasswordResetRepository,
+} from '../domain/password-reset.repository';
+import {
+  REFRESH_TOKEN_REPOSITORY,
+  type RefreshTokenRepository,
+} from '../domain/refresh-token.repository';
+
+export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+export const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+export const INVITE_TOKEN_TTL_MS = 48 * 60 * 60 * 1000;
+export const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
+
+export interface IssuedAuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  user: UserEntity;
+}
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly passwordHasher: PasswordHasherService,
+    @Inject(REFRESH_TOKEN_REPOSITORY)
+    private readonly refreshTokens: RefreshTokenRepository,
+    @Inject(PASSWORD_RESET_REPOSITORY)
+    private readonly passwordResets: PasswordResetRepository,
+    @Inject(MAIL_PORT)
+    private readonly mailPort: MailPort,
+    private readonly config: AppConfigService,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
+
+  async login(input: LoginRequest, ctx: RequestAuditContext = {}): Promise<IssuedAuthTokens> {
+    const now = new Date();
+    const user = await this.usersService.findByEmail(input.email);
+
+    if (!user) {
+      await this.passwordHasher.simulateVerify(input.password);
+      await this.emitAudit({
+        actorType: 'system',
+        actorId: null,
+        action: 'auth.login_failed',
+        entityType: 'user',
+        entityId: null,
+        changes: { before: null, after: { reason: 'unknown_account' } },
+        ...ctx,
+      });
+      throw new AppError('invalid_credentials', 'Invalid email or password');
+    }
+
+    if (user.status === 'disabled') {
+      await this.passwordHasher.simulateVerify(input.password);
+      await this.emitAudit({
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.login_failed',
+        entityType: 'user',
+        entityId: user.id,
+        changes: { before: null, after: { reason: 'account_disabled' } },
+        ...ctx,
+      });
+      throw new AppError('account_disabled', 'Account has been disabled');
+    }
+
+    if (isUserLocked(user, now)) {
+      await this.passwordHasher.simulateVerify(input.password);
+      await this.emitAudit({
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.login_failed',
+        entityType: 'user',
+        entityId: user.id,
+        changes: {
+          before: null,
+          after: {
+            reason: 'account_locked',
+            locked_until: user.lockedUntil?.toISOString() ?? null,
+          },
+        },
+        ...ctx,
+      });
+      throw new AppError(
+        'account_locked',
+        'Account is temporarily locked due to too many failed login attempts',
+      );
+    }
+
+    if (user.status !== 'active' || !user.passwordHash) {
+      await this.passwordHasher.simulateVerify(input.password);
+      await this.emitAudit({
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.login_failed',
+        entityType: 'user',
+        entityId: user.id,
+        changes: { before: null, after: { reason: 'account_not_active' } },
+        ...ctx,
+      });
+      throw new AppError('invalid_credentials', 'Invalid email or password');
+    }
+
+    const isPasswordValid = await this.passwordHasher.verify(user.passwordHash, input.password);
+    if (!isPasswordValid) {
+      const failure = await this.usersService.recordLoginFailure(
+        user.id,
+        MAX_FAILED_LOGIN_ATTEMPTS,
+        LOCKOUT_DURATION_MS,
+        now,
+      );
+
+      await this.emitAudit({
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.login_failed',
+        entityType: 'user',
+        entityId: user.id,
+        changes: {
+          before: null,
+          after: {
+            reason: 'invalid_password',
+            failed_login_count: failure?.failedLoginCount ?? 0,
+            locked: failure?.justLocked ?? false,
+          },
+        },
+        ...ctx,
+      });
+
+      if (failure?.justLocked) {
+        await this.emitAudit({
+          actorType: 'system',
+          actorId: null,
+          action: 'auth.account_locked',
+          entityType: 'user',
+          entityId: user.id,
+          changes: {
+            before: null,
+            after: {
+              failed_login_count: failure.failedLoginCount,
+              locked_until: failure.lockedUntil?.toISOString() ?? null,
+            },
+          },
+          ...ctx,
+        });
+      }
+
+      throw new AppError('invalid_credentials', 'Invalid email or password');
+    }
+
+    const upgradedHash = this.passwordHasher.needsRehash(user.passwordHash)
+      ? await this.passwordHasher.hash(input.password)
+      : undefined;
+
+    await this.usersService.recordLoginSuccess(user.id, now, upgradedHash);
+
+    const familyId = generateOpaqueToken(16);
+    const issued = await this.issueTokenPair(user, familyId, now, ctx);
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.login_success',
+      entityType: 'user',
+      entityId: user.id,
+      changes: { before: null, after: { family_id: familyId } },
+      ...ctx,
+    });
+
+    return issued;
+  }
+
+  async refresh(input: RefreshRequest, ctx: RequestAuditContext = {}): Promise<IssuedAuthTokens> {
+    const now = new Date();
+    const tokenHash = hashOpaqueToken(input.refresh_token);
+    const record = await this.refreshTokens.findByTokenHash(tokenHash);
+
+    if (!record) {
+      throw new AppError('unauthenticated', 'Invalid refresh token');
+    }
+
+    if (record.usedAt !== null) {
+      await this.refreshTokens.revokeFamily(record.familyId, now);
+      await this.emitAudit({
+        actorType: 'user',
+        actorId: record.userId,
+        action: 'auth.refresh_token_reused',
+        entityType: 'refresh_token',
+        entityId: record.familyId,
+        changes: { before: null, after: { family_id: record.familyId } },
+        ...ctx,
+      });
+      throw new AppError(
+        'refresh_token_reused',
+        'Refresh token reuse detected; session family revoked',
+      );
+    }
+
+    if (record.revokedAt !== null) {
+      throw new AppError('unauthenticated', 'Refresh token has been revoked');
+    }
+
+    if (record.expiresAt.getTime() <= now.getTime()) {
+      throw new AppError('token_expired', 'Refresh token has expired');
+    }
+
+    const marked = await this.refreshTokens.markUsedAtomic(record.id, now);
+    if (!marked) {
+      await this.refreshTokens.revokeFamily(record.familyId, now);
+      await this.emitAudit({
+        actorType: 'user',
+        actorId: record.userId,
+        action: 'auth.refresh_token_reused',
+        entityType: 'refresh_token',
+        entityId: record.familyId,
+        changes: { before: null, after: { family_id: record.familyId, race: true } },
+        ...ctx,
+      });
+      throw new AppError(
+        'refresh_token_reused',
+        'Refresh token reuse detected; session family revoked',
+      );
+    }
+
+    const user = await this.usersService.findById(record.userId);
+    if (!user) {
+      await this.refreshTokens.revokeFamily(record.familyId, now);
+      throw new AppError('unauthenticated', 'User account not found');
+    }
+    if (user.status === 'disabled') {
+      await this.refreshTokens.revokeFamily(record.familyId, now);
+      throw new AppError('account_disabled', 'Account has been disabled');
+    }
+    if (user.status !== 'active') {
+      await this.refreshTokens.revokeFamily(record.familyId, now);
+      throw new AppError('unauthenticated', 'Account is not active');
+    }
+
+    return this.issueTokenPair(user, record.familyId, now, ctx);
+  }
+
+  async logout(
+    actor: AuthenticatedUser,
+    input: LogoutRequest,
+    ctx: RequestAuditContext = {},
+  ): Promise<{ revoked: boolean }> {
+    const now = new Date();
+    let targetFamilyId = actor.sid;
+
+    if (input.refresh_token) {
+      const record = await this.refreshTokens.findByTokenHash(hashOpaqueToken(input.refresh_token));
+      if (record && record.userId === actor.id) {
+        targetFamilyId = record.familyId;
+      }
+    }
+
+    await this.refreshTokens.revokeFamily(targetFamilyId, now);
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: actor.id,
+      action: 'auth.logout',
+      entityType: 'refresh_token',
+      entityId: targetFamilyId,
+      ...ctx,
+    });
+
+    return { revoked: true };
+  }
+
+  async logoutAll(
+    actor: AuthenticatedUser,
+    ctx: RequestAuditContext = {},
+  ): Promise<{ revoked_count: number }> {
+    const count = await this.refreshTokens.revokeAllForUser(actor.id, new Date());
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: actor.id,
+      action: 'auth.logout_all',
+      entityType: 'user',
+      entityId: actor.id,
+      changes: { before: null, after: { revoked_count: count } },
+      ...ctx,
+    });
+
+    return { revoked_count: count };
+  }
+
+  async forgotPassword(
+    input: ForgotPasswordRequest,
+    ctx: RequestAuditContext = {},
+  ): Promise<{ accepted: true }> {
+    const user = await this.usersService.findByEmail(input.email);
+    if (!user || user.status !== 'active') {
+      return { accepted: true };
+    }
+
+    const now = new Date();
+    await this.passwordResets.invalidateUnusedForUser(user.id, 'reset', now);
+
+    const rawToken = generateOpaqueToken(32);
+    const tokenHash = hashOpaqueToken(rawToken);
+    const expiresAt = new Date(now.getTime() + RESET_TOKEN_TTL_MS);
+
+    await this.passwordResets.create({
+      userId: user.id,
+      tokenHash,
+      type: 'reset',
+      expiresAt,
+    });
+
+    const resetUrl = `${this.config.get('DASHBOARD_URL')}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    await this.mailPort.send({
+      to: user.email,
+      subject: 'Reset your KConnect password',
+      text: `Hello ${user.fullName},\n\nUse this link within 30 minutes to reset your password:\n${resetUrl}\n\nIf you did not request a password reset, you can safely ignore this email.`,
+    });
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.password_reset_requested',
+      entityType: 'user',
+      entityId: user.id,
+      ...ctx,
+    });
+
+    return { accepted: true };
+  }
+
+  async resetPassword(
+    input: ResetPasswordRequest,
+    ctx: RequestAuditContext = {},
+  ): Promise<{ reset: true }> {
+    const now = new Date();
+    const record = await this.passwordResets.findByTokenHash(hashOpaqueToken(input.token));
+
+    if (
+      !record ||
+      record.type !== 'reset' ||
+      record.usedAt !== null ||
+      record.expiresAt.getTime() <= now.getTime()
+    ) {
+      throw new AppError('unauthenticated', 'Password reset token is invalid or expired');
+    }
+
+    const user = await this.usersService.findById(record.userId);
+    if (!user || user.status === 'disabled') {
+      throw new AppError('account_disabled', 'Account has been disabled');
+    }
+
+    await this.passwordHasher.validatePolicy(input.new_password);
+
+    const consumed = await this.passwordResets.markUsedAtomic(record.id, now);
+    if (!consumed) {
+      throw new AppError('unauthenticated', 'Password reset token has already been used');
+    }
+
+    const newHash = await this.passwordHasher.hash(input.new_password);
+    await this.usersService.setPasswordAndActivate(user.id, newHash);
+    await this.refreshTokens.revokeAllForUser(user.id, now);
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.password_reset_completed',
+      entityType: 'user',
+      entityId: user.id,
+      ...ctx,
+    });
+
+    return { reset: true };
+  }
+
+  @OnEvent(DOMAIN_EVENTS.USER_INVITED)
+  async handleUserInvited(event: UserInvitedEvent): Promise<string> {
+    const now = new Date();
+    await this.passwordResets.invalidateUnusedForUser(event.userId, 'invite', now);
+
+    const rawToken = generateOpaqueToken(32);
+    const tokenHash = hashOpaqueToken(rawToken);
+    const expiresAt = new Date(now.getTime() + INVITE_TOKEN_TTL_MS);
+
+    await this.passwordResets.create({
+      userId: event.userId,
+      tokenHash,
+      type: 'invite',
+      expiresAt,
+    });
+
+    const inviteUrl = `${this.config.get('DASHBOARD_URL')}/accept-invite?token=${encodeURIComponent(rawToken)}`;
+    await this.mailPort.send({
+      to: event.email,
+      subject: 'You are invited to KConnect',
+      text: `Hello ${event.fullName},\n\nYou have been invited to KConnect. Activate your account within 48 hours:\n${inviteUrl}`,
+    });
+
+    return rawToken;
+  }
+
+  async acceptInvite(
+    input: AcceptInviteRequest,
+    ctx: RequestAuditContext = {},
+  ): Promise<IssuedAuthTokens> {
+    const now = new Date();
+    const record = await this.passwordResets.findByTokenHash(hashOpaqueToken(input.token));
+
+    if (
+      !record ||
+      record.type !== 'invite' ||
+      record.usedAt !== null ||
+      record.expiresAt.getTime() <= now.getTime()
+    ) {
+      throw new AppError('unauthenticated', 'Invite token is invalid or expired');
+    }
+
+    const existingUser = await this.usersService.findById(record.userId);
+    if (!existingUser) {
+      throw new AppError('user_not_found', 'Invited user not found');
+    }
+    if (existingUser.status === 'disabled') {
+      throw new AppError('account_disabled', 'Account has been disabled');
+    }
+
+    await this.passwordHasher.validatePolicy(input.password);
+
+    const consumed = await this.passwordResets.markUsedAtomic(record.id, now);
+    if (!consumed) {
+      throw new AppError('unauthenticated', 'Invite token has already been used');
+    }
+
+    const passwordHash = await this.passwordHasher.hash(input.password);
+    const activated = await this.usersService.setPasswordAndActivate(
+      existingUser.id,
+      passwordHash,
+      input.full_name,
+    );
+    if (!activated) {
+      throw new AppError('user_not_found', 'Invited user not found');
+    }
+
+    await this.usersService.recordLoginSuccess(activated.id, now);
+
+    const familyId = generateOpaqueToken(16);
+    const issued = await this.issueTokenPair(activated, familyId, now, ctx);
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: activated.id,
+      action: 'auth.invite_accepted',
+      entityType: 'user',
+      entityId: activated.id,
+      ...ctx,
+    });
+
+    return issued;
+  }
+
+  async getMe(actor: AuthenticatedUser): Promise<{
+    user: UserEntity;
+    actor: AuthenticatedUser;
+  }> {
+    const user = await this.usersService.getUserById(actor.id);
+    return { user, actor };
+  }
+
+  @OnEvent(DOMAIN_EVENTS.USER_SESSIONS_REVOKED)
+  async handleUserSessionsRevoked(event: UserSessionsRevokedEvent): Promise<void> {
+    await this.refreshTokens.revokeAllForUser(event.userId, new Date());
+  }
+
+  private async issueTokenPair(
+    user: UserEntity,
+    familyId: string,
+    now: Date,
+    ctx: RequestAuditContext,
+  ): Promise<IssuedAuthTokens> {
+    const accessTtl = this.config.get('JWT_ACCESS_TTL_SECONDS');
+    const refreshTtlDays = this.config.get('REFRESH_TOKEN_TTL_DAYS');
+
+    const rawRefreshToken = generateOpaqueToken(32);
+    const tokenHash = hashOpaqueToken(rawRefreshToken);
+
+    await this.refreshTokens.create({
+      userId: user.id,
+      familyId,
+      tokenHash,
+      expiresAt: new Date(now.getTime() + refreshTtlDays * 24 * 60 * 60 * 1000),
+      userAgent: ctx.userAgent ?? null,
+      ip: ctx.ip ?? null,
+    });
+
+    const accessToken = signAccessToken({
+      userId: user.id,
+      role: user.role,
+      sid: familyId,
+      secret: this.config.get('JWT_ACCESS_SECRET'),
+      ttlSeconds: accessTtl,
+    });
+
+    return {
+      accessToken,
+      refreshToken: rawRefreshToken,
+      expiresIn: accessTtl,
+      user,
+    };
+  }
+
+  private async emitAudit(event: AuditRecordEvent): Promise<void> {
+    await this.eventEmitter.emitAsync(DOMAIN_EVENTS.AUDIT_RECORD, event);
+  }
+}

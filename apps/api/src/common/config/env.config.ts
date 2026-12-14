@@ -1,0 +1,129 @@
+import { z } from 'zod';
+
+const MIN_SECRET_LENGTH = 32;
+const AES_256_KEY_BYTES = 32;
+
+const DISALLOWED_PROD_SECRET_PATTERNS = [
+  /changeme/i,
+  /placeholder/i,
+  /example/i,
+  /^dev[-_]/i,
+  /^test[-_]/i,
+  /^(.)\1+$/,
+];
+
+const booleanFromEnvSchema = z.preprocess((value) => {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') {
+      return true;
+    }
+    if (normalized === 'false' || normalized === '0') {
+      return false;
+    }
+  }
+  return value;
+}, z.boolean());
+
+const optionalNonEmptyString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().min(1).optional(),
+);
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
+    DASHBOARD_URL: z.string().url().default('http://localhost:3000'),
+    MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
+    MONGODB_DB_NAME: z.string().min(1).default('kconnect_dev'),
+    REDIS_URL: optionalNonEmptyString,
+    REDIS_KEY_PREFIX: z.string().default('kconnect:dev:'),
+    JWT_ACCESS_SECRET: z
+      .string()
+      .min(MIN_SECRET_LENGTH, `JWT_ACCESS_SECRET must be at least ${MIN_SECRET_LENGTH} characters`),
+    JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+    APP_ENCRYPTION_KEY: z.string().min(1, 'APP_ENCRYPTION_KEY is required'),
+    SMTP_HOST: optionalNonEmptyString,
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    SMTP_USER: optionalNonEmptyString,
+    SMTP_PASSWORD: optionalNonEmptyString,
+    MAIL_FROM: optionalNonEmptyString,
+    STORAGE_DRIVER: z.enum(['local_disk', 's3']).default('local_disk'),
+    UPLOAD_DIR: z.string().min(1).default('./var/uploads'),
+    MAX_UPLOAD_BYTES: z.coerce.number().int().min(1024).default(10_485_760),
+    RATE_LIMIT_GENERAL_PER_MIN: z.coerce.number().int().min(1).default(600),
+    RATE_LIMIT_LOGIN_PER_MIN: z.coerce.number().int().min(1).default(10),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    FEATURE_EMAIL_CHANNEL: booleanFromEnvSchema.default(false),
+    ENABLE_SCHEDULED_JOBS: booleanFromEnvSchema.default(true),
+    TRUST_PROXY: booleanFromEnvSchema.default(false),
+  })
+  .superRefine((env, ctx) => {
+    const decodedKey = Buffer.from(env.APP_ENCRYPTION_KEY, 'base64');
+    if (decodedKey.byteLength !== AES_256_KEY_BYTES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['APP_ENCRYPTION_KEY'],
+        message: `APP_ENCRYPTION_KEY must be a base64-encoded ${AES_256_KEY_BYTES}-byte key`,
+      });
+    }
+
+    if (env.REDIS_URL && env.REDIS_KEY_PREFIX.trim().length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['REDIS_KEY_PREFIX'],
+        message: 'REDIS_KEY_PREFIX is required when REDIS_URL is configured',
+      });
+    }
+
+    if (env.NODE_ENV === 'production') {
+      if (DISALLOWED_PROD_SECRET_PATTERNS.some((re) => re.test(env.JWT_ACCESS_SECRET))) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['JWT_ACCESS_SECRET'],
+          message: 'JWT_ACCESS_SECRET cannot use a default or placeholder value in production',
+        });
+      }
+
+      if (DISALLOWED_PROD_SECRET_PATTERNS.some((re) => re.test(env.APP_ENCRYPTION_KEY))) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['APP_ENCRYPTION_KEY'],
+          message: 'APP_ENCRYPTION_KEY cannot use a default or placeholder value in production',
+        });
+      }
+
+      const usesTls =
+        env.MONGODB_URI.startsWith('mongodb+srv://') ||
+        /[?&](?:tls|ssl)=true(?:&|$)/i.test(env.MONGODB_URI);
+      if (!usesTls) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['MONGODB_URI'],
+          message: 'MONGODB_URI must enable TLS in production',
+        });
+      }
+    }
+  });
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+export function validateEnv(rawEnv: Record<string, unknown>): EnvConfig {
+  const parsed = envSchema.safeParse(rawEnv);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((issue) => {
+      const path = issue.path.length > 0 ? issue.path.join('.') : 'ENV';
+      return `  - ${path}: ${issue.message}`;
+    });
+    throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
+  }
+  return parsed.data;
+}

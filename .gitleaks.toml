@@ -1,0 +1,11 @@
+title = "KConnect Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow placeholder env examples and test fixtures"
+paths = [
+  '''\.env\.example$''',
+  '''packages/config/tests/secret-scan\.test\.mjs$''',
+]

@@ -1,0 +1,67 @@
+{
+  "name": "kconnect",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KConnect customer-care platform monorepo",
+  "engines": {
+    "node": ">=22.12.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,dashboard,widget -c cyan,magenta,yellow \"npm run dev -w apps/api\" \"npm run dev -w apps/dashboard\" \"npm run dev -w apps/widget\"",
+    "build": "npm run build -w packages/shared && npm run build --workspaces --if-present",
+    "lint": "npm run build -w packages/shared && npm run lint --workspaces --if-present && npm run check:schemas",
+    "lint:fix": "npm run lint:fix --workspaces --if-present",
+    "check:schemas": "node scripts/check-schema-naming.mjs",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,json,css,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,json,css,yml,yaml}\"",
+    "typecheck": "npm run build -w packages/shared && npm run typecheck --workspaces --if-present",
+    "test": "npm run build -w packages/shared && npm run test --workspaces --if-present",
+    "test:cov": "npm run build -w packages/shared && npm run test:cov --workspaces --if-present",
+    "test:e2e": "npm run build -w packages/shared && npm run test:e2e --workspaces --if-present",
+    "secret:scan": "node scripts/secret-scan.mjs",
+    "openapi:check": "node scripts/check-openapi-snapshot.mjs",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs,json,css,yml,yaml}": [
+      "prettier --write"
+    ],
+    "apps/api/{src,test}/**/*.ts": [
+      "eslint --config apps/api/eslint.config.mjs"
+    ],
+    "apps/dashboard/src/**/*.{ts,tsx}": [
+      "eslint --config apps/dashboard/eslint.config.mjs"
+    ],
+    "apps/widget/src/**/*.ts": [
+      "eslint --config apps/widget/eslint.config.mjs"
+    ],
+    "packages/shared/src/**/*.ts": [
+      "eslint --config packages/shared/eslint.config.mjs"
+    ]
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@eslint/js": "^10.0.1",
+    "@types/jest": "^30.0.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-import-resolver-typescript": "^4.4.6",
+    "eslint-plugin-boundaries": "^7.4.5",
+    "eslint-plugin-check-file": "^3.3.2",
+    "eslint-plugin-import-x": "^4.20.1",
+    "husky": "^9.1.7",
+    "jest": "^30.0.0",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.5.3",
+    "ts-jest": "^29.4.0",
+    "typescript": "^6.0.2",
+    "typescript-eslint": "^8.75.0"
+  }
+}

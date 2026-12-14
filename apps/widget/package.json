@@ -1,0 +1,22 @@
+{
+  "name": "@kconnect/widget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Embeddable framework-free live chat widget for KConnect (Shadow DOM)",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "lint": "eslint src/",
+    "lint:fix": "eslint --fix src/",
+    "typecheck": "tsc --noEmit",
+    "test": "jest --passWithNoTests",
+    "test:cov": "jest --coverage --passWithNoTests"
+  },
+  "dependencies": {
+    "@kconnect/shared": "*"
+  },
+  "devDependencies": {
+    "@kconnect/config": "*",
+    "esbuild": "^0.25.0"
+  }
+}

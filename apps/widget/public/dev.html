@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KConnect Widget Dev Host</title>
+  </head>
+  <body>
+    <main style="font-family: system-ui, sans-serif; padding: 2rem">
+      <h1>KConnect Widget Dev Host</h1>
+      <p>Sample host page embedding the KConnect live chat widget.</p>
+    </main>
+    <script>
+      window.kconnectSettings = {
+        channel_token: 'ch_pub_dev_placeholder',
+        locale: 'vi',
+        position: 'right',
+      };
+    </script>
+    <script async src="/widget/v1/loader.js"></script>
+  </body>
+</html>

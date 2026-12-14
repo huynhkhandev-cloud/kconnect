@@ -1,0 +1,63 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { UserRole } from '@kconnect/shared';
+import jwt, { TokenExpiredError } from 'jsonwebtoken';
+import { AppError } from '../errors/app-error.util';
+import type { AccessTokenClaims } from './auth-user.types';
+
+export const JWT_ISSUER = 'kconnect-api';
+export const JWT_AUDIENCE = 'kconnect-dashboard';
+export const JWT_ALGORITHM = 'HS256' as const;
+
+export function signAccessToken(params: {
+  userId: string;
+  role: UserRole;
+  sid: string;
+  secret: string;
+  ttlSeconds: number;
+}): string {
+  return jwt.sign({ role: params.role, sid: params.sid }, params.secret, {
+    algorithm: JWT_ALGORITHM,
+    subject: params.userId,
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+    expiresIn: params.ttlSeconds,
+  });
+}
+
+export function verifyAccessToken(token: string, secret: string): AccessTokenClaims {
+  try {
+    const decoded = jwt.verify(token, secret, {
+      algorithms: [JWT_ALGORITHM],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
+
+    if (
+      typeof decoded !== 'object' ||
+      decoded === null ||
+      typeof decoded.sub !== 'string' ||
+      typeof (decoded as Record<string, unknown>).role !== 'string' ||
+      typeof (decoded as Record<string, unknown>).sid !== 'string'
+    ) {
+      throw new AppError('unauthenticated', 'Invalid access token');
+    }
+
+    return decoded as unknown as AccessTokenClaims;
+  } catch (err) {
+    if (err instanceof AppError) {
+      throw err;
+    }
+    if (err instanceof TokenExpiredError) {
+      throw new AppError('token_expired', 'Access token has expired');
+    }
+    throw new AppError('unauthenticated', 'Invalid access token');
+  }
+}
+
+export function generateOpaqueToken(bytes = 32): string {
+  return randomBytes(bytes).toString('base64url');
+}
+
+export function hashOpaqueToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}

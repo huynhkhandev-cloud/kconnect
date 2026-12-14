@@ -1,0 +1,171 @@
+/*
+ * KConnect Dashboard Design Tokens — Visual Direction: "Warm Slate Workbench"
+ *
+ * Deliberate aesthetic for long-shift customer support operations:
+ * - Calm, low-glare neutral surfaces with subtle pane depth (canvas -> recessed -> elevated)
+ * - Crisp typographic hierarchy with max two families (Plus Jakarta Sans + JetBrains Mono, display: swap)
+ * - Tabular numerals for ticket counters, SLA countdowns, and metrics
+ * - Semantic status colors always paired with iconography/labels (never color-only)
+ * - WCAG AA contrast in both Light and Dark themes; full prefers-reduced-motion compliance
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Surface hierarchy */
+  --color-canvas: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f1f4f8;
+  --color-surface-elevated: #ffffff;
+  --color-rail: #eef2f6;
+
+  /* Borders & dividers */
+  --color-border: #dce2ea;
+  --color-border-strong: #c2ccd8;
+  --color-border-focus: #1d4ed8;
+
+  /* Typography colors */
+  --color-ink: #0f172a;
+  --color-ink-secondary: #334155;
+  --color-ink-muted: #5b697c;
+  --color-ink-inverse: #ffffff;
+
+  /* Brand / primary interactive */
+  --color-accent: #1d4ed8;
+  --color-accent-hover: #1e40af;
+  --color-accent-active: #1e3a8a;
+  --color-accent-soft: #eff6ff;
+  --color-accent-ink: #1e40af;
+
+  /* Semantic status palette (AA contrast pairs) */
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-success-border: #a7f3d0;
+
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fde68a;
+
+  --color-danger: #be123c;
+  --color-danger-hover: #9f1239;
+  --color-danger-soft: #fff1f2;
+  --color-danger-border: #fecdd3;
+
+  --color-info: #0369a1;
+  --color-info-soft: #f0f9ff;
+  --color-info-border: #bae6fd;
+
+  /* Presence status indicators */
+  --color-presence-online: #10b981;
+  --color-presence-busy: #f59e0b;
+  --color-presence-offline: #64748b;
+
+  /* Typography scale */
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.875rem; /* 14px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-lg: 1.125rem; /* 18px */
+  --text-xl: 1.375rem; /* 22px */
+  --text-2xl: 1.75rem; /* 28px */
+
+  --leading-tight: 1.25;
+  --leading-snug: 1.375;
+  --leading-normal: 1.5;
+
+  /* Spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  /* Radii */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 20px 44px rgba(15, 23, 42, 0.14);
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-canvas: #0b101b;
+  --color-surface: #111827;
+  --color-surface-subtle: #172133;
+  --color-surface-elevated: #1b263b;
+  --color-rail: #0e1525;
+
+  --color-border: #243044;
+  --color-border-strong: #33435e;
+  --color-border-focus: #60a5fa;
+
+  --color-ink: #f1f5f9;
+  --color-ink-secondary: #cbd5e1;
+  --color-ink-muted: #94a3b8;
+  --color-ink-inverse: #0b101b;
+
+  --color-accent: #3b82f6;
+  --color-accent-hover: #60a5fa;
+  --color-accent-active: #2563eb;
+  --color-accent-soft: rgba(59, 130, 246, 0.16);
+  --color-accent-ink: #93c5fd;
+
+  --color-success: #34d399;
+  --color-success-soft: rgba(16, 185, 129, 0.14);
+  --color-success-border: rgba(52, 211, 153, 0.32);
+
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgba(245, 158, 11, 0.15);
+  --color-warning-border: rgba(251, 191, 36, 0.34);
+
+  --color-danger: #fb7185;
+  --color-danger-hover: #f43f5e;
+  --color-danger-soft: rgba(244, 63, 94, 0.16);
+  --color-danger-border: rgba(251, 113, 133, 0.35);
+
+  --color-info: #38bdf8;
+  --color-info-soft: rgba(56, 189, 248, 0.15);
+  --color-info-border: rgba(56, 189, 248, 0.34);
+
+  --color-presence-online: #34d399;
+  --color-presence-busy: #fbbf24;
+  --color-presence-offline: #64748b;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.34);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "@kconnect/config/tsconfig/node.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "declarationMap": true,
+    "types": ["jest"]
+  },
+  "include": ["src/**/*.ts"]
+}
