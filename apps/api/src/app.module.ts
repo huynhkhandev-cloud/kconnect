@@ -16,6 +16,7 @@ import { DatabaseModule } from './infrastructure/database/database.module';
 import { MailModule } from './infrastructure/mail/mail.module';
 import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
+import { ChannelsModule } from './modules/channels';
 import { TeamsModule } from './modules/teams';
 import { UsersModule } from './modules/users';
 
@@ -29,6 +30,7 @@ import { UsersModule } from './modules/users';
     AuditModule,
     UsersModule,
     TeamsModule,
+    ChannelsModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
