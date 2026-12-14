@@ -12,6 +12,8 @@ export const DOMAIN_EVENTS = {
   TICKET_UPDATED: 'ticket.updated',
   TICKET_STATUS_CHANGED: 'ticket.status_changed',
   TICKET_PRIORITY_CHANGED: 'ticket.priority_changed',
+  TICKET_ASSIGNED: 'ticket.assigned',
+  TICKET_TRANSFERRED: 'ticket.transferred',
   MESSAGE_CREATED: 'message.created',
   MESSAGE_UPDATED: 'message.updated',
 } as const;
@@ -110,6 +112,24 @@ export interface TicketPriorityChangedEvent {
   assigneeId: string | null;
   from: string;
   to: string;
+  actorId: string | null;
+}
+
+export interface TicketAssignedEvent {
+  ticketId: string;
+  teamId: string | null;
+  assigneeId: string | null;
+  previousAssigneeId: string | null;
+  actorId: string | null;
+}
+
+export interface TicketTransferredEvent {
+  ticketId: string;
+  fromTeamId: string | null;
+  toTeamId: string | null;
+  fromAssigneeId: string | null;
+  toAssigneeId: string | null;
+  note: string;
   actorId: string | null;
 }
 

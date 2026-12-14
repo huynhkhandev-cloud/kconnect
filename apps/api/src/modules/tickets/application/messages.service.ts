@@ -15,6 +15,7 @@ import {
   type TicketUpdatedEvent,
 } from '../../../common/events/domain-events.constants';
 import { CONTACT_REPOSITORY, type ContactRepository } from '../../contacts';
+import { USER_REPOSITORY, type UserRepository } from '../../users';
 import {
   TicketAggregate,
   truncateMessagePreview,
@@ -56,6 +57,8 @@ export class MessagesService {
     private readonly messageRepo: TicketMessageRepository,
     @Inject(CONTACT_REPOSITORY)
     private readonly contactRepo: ContactRepository,
+    @Inject(USER_REPOSITORY)
+    private readonly userRepo: UserRepository,
     private readonly ticketsService: TicketsService,
     private readonly events: EventEmitter2,
   ) {}
@@ -278,6 +281,9 @@ export class MessagesService {
         resolvedAt: nextState.resolvedAt,
         sla: nextState.sla,
       });
+      if (transition.isReopen && latestTicket.assigneeId) {
+        await this.userRepo.adjustOpenTicketCount(latestTicket.assigneeId, 1);
+      }
       await this.ticketRepo.recordActivity({
         ticketId: targetTicket.id,
         type: transition.isReopen ? 'reopened' : 'status_changed',

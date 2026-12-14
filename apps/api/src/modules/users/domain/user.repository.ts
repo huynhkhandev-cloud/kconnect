@@ -34,4 +34,5 @@ export interface UserRepository {
     availability: UserAvailability,
     now: Date,
   ): Promise<UserEntity | null>;
+  adjustOpenTicketCount(id: string, delta: number, assignedAt?: Date): Promise<void>;
 }

@@ -1,10 +1,12 @@
 import {
+  assignTicketRequestSchema,
   changeTicketStatusRequestSchema,
   createTicketRequestSchema,
   listTicketsQuerySchema,
   ticketActivityResponseSchema,
   ticketCountsResponseSchema,
   ticketResponseSchema,
+  transferTicketRequestSchema,
   updateTicketRequestSchema,
 } from './tickets.schema';
 
@@ -36,6 +38,17 @@ describe('Tickets schemas (FR-TKT-001..012)', () => {
       expected_version: 3,
     });
     expect(status.status).toBe('resolved');
+
+    expect(assignTicketRequestSchema.parse({ assignee_id: null }).assignee_id).toBeNull();
+    expect(assignTicketRequestSchema.parse({ assignee_id: idA }).assignee_id).toBe(idA);
+
+    expect(
+      transferTicketRequestSchema.parse({
+        team_id: idB,
+        note: 'Needs billing team',
+      }).team_id,
+    ).toBe(idB);
+    expect(transferTicketRequestSchema.safeParse({ note: 'Missing target' }).success).toBe(false);
 
     expect(
       updateTicketRequestSchema.safeParse({

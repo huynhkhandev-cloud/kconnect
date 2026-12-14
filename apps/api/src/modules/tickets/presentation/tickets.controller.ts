@@ -10,29 +10,37 @@ import {
   Query,
 } from '@nestjs/common';
 import {
+  assignTicketRequestSchema,
   changeTicketStatusRequestSchema,
   createTicketRequestSchema,
   listTicketsQuerySchema,
   objectIdSchema,
+  transferTicketRequestSchema,
   updateTicketRequestSchema,
+  type AssignTicketRequest,
   type ChangeTicketStatusRequest,
   type CreateTicketRequest,
   type ListTicketsQuery,
   type TicketActivityResponse,
   type TicketCountsResponse,
   type TicketResponse,
+  type TransferTicketRequest,
   type UpdateTicketRequest,
 } from '@kconnect/shared';
 import { CurrentUser } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { withCursorMeta, type PaginatedResult } from '../../../common/http/envelope.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
+import { TicketAssignmentService } from '../application/ticket-assignment.service';
 import { TicketsService } from '../application/tickets.service';
 import { presentTicket, presentTicketActivity } from './tickets.presenter';
 
 @Controller('tickets')
 export class TicketsController {
-  constructor(private readonly ticketsService: TicketsService) {}
+  constructor(
+    private readonly ticketsService: TicketsService,
+    private readonly assignmentService: TicketAssignmentService,
+  ) {}
 
   @Get()
   async listTickets(
@@ -97,6 +105,38 @@ export class TicketsController {
     @Body(new ZodValidationPipe(changeTicketStatusRequestSchema)) body: ChangeTicketStatusRequest,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.ticketsService.changeStatus(actor, id, body);
+    return presentTicket(ticket, contact);
+  }
+
+  @Post(':id/claim')
+  @HttpCode(HttpStatus.OK)
+  async claimTicket(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+  ): Promise<TicketResponse> {
+    const { ticket, contact } = await this.assignmentService.claimTicket(actor, id);
+    return presentTicket(ticket, contact);
+  }
+
+  @Post(':id/assign')
+  @HttpCode(HttpStatus.OK)
+  async assignTicket(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+    @Body(new ZodValidationPipe(assignTicketRequestSchema)) body: AssignTicketRequest,
+  ): Promise<TicketResponse> {
+    const { ticket, contact } = await this.assignmentService.assignTicket(actor, id, body);
+    return presentTicket(ticket, contact);
+  }
+
+  @Post(':id/transfer')
+  @HttpCode(HttpStatus.OK)
+  async transferTicket(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+    @Body(new ZodValidationPipe(transferTicketRequestSchema)) body: TransferTicketRequest,
+  ): Promise<TicketResponse> {
+    const { ticket, contact } = await this.assignmentService.transferTicket(actor, id, body);
     return presentTicket(ticket, contact);
   }
 

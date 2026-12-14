@@ -126,6 +126,29 @@ export const changeTicketStatusRequestSchema = z
 
 export type ChangeTicketStatusRequest = z.infer<typeof changeTicketStatusRequestSchema>;
 
+export const assignTicketRequestSchema = z
+  .object({
+    assignee_id: objectIdSchema.nullable(),
+    expected_version: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+export type AssignTicketRequest = z.infer<typeof assignTicketRequestSchema>;
+
+export const transferTicketRequestSchema = z
+  .object({
+    team_id: objectIdSchema.nullable().optional(),
+    assignee_id: objectIdSchema.nullable().optional(),
+    note: z.string().trim().min(1).max(2000),
+    expected_version: z.number().int().min(0).optional(),
+  })
+  .strict()
+  .refine((val) => val.team_id !== undefined || val.assignee_id !== undefined, {
+    message: 'at least one of team_id or assignee_id must be provided',
+  });
+
+export type TransferTicketRequest = z.infer<typeof transferTicketRequestSchema>;
+
 function makeCommaEnumArraySchema<T extends z.ZodTypeAny>(itemSchema: T) {
   return z.preprocess((value) => {
     if (typeof value === 'string') {

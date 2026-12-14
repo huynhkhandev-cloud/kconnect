@@ -4,6 +4,7 @@ import { ChannelsModule } from '../channels';
 import { CONTACT_TICKETS_LOOKUP, type ContactTicketsLookupPort } from '../contacts';
 import { TEAM_OPEN_TICKETS_CHECKER, type TeamOpenTicketsChecker } from '../teams';
 import { MessagesService } from './application/messages.service';
+import { TicketAssignmentService } from './application/ticket-assignment.service';
 import { TicketsService } from './application/tickets.service';
 import { TICKET_REPOSITORY } from './domain/ticket.repository';
 import { TICKET_MESSAGE_REPOSITORY } from './domain/ticket-message.repository';
@@ -48,8 +49,15 @@ interface BindablePort<T> {
     },
     TicketsService,
     MessagesService,
+    TicketAssignmentService,
   ],
-  exports: [TICKET_REPOSITORY, TICKET_MESSAGE_REPOSITORY, TicketsService, MessagesService],
+  exports: [
+    TICKET_REPOSITORY,
+    TICKET_MESSAGE_REPOSITORY,
+    TicketsService,
+    MessagesService,
+    TicketAssignmentService,
+  ],
 })
 export class TicketsModule implements OnModuleInit {
   constructor(

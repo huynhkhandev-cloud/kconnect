@@ -24,6 +24,8 @@ import type {
 } from '../domain/ticket-activity.entity';
 import type {
   ApplyPublicMessageCountersInput,
+  AtomicAssignmentUpdateInput,
+  AtomicAssignmentUpdateResult,
   CreateTicketWithFirstMessageInput,
   CursorTicketsPage,
   ListTicketsFilter,
@@ -622,6 +624,177 @@ export class TicketMongoRepository
       );
     }
     throw new AppError('ticket_not_found', 'Ticket not found');
+  }
+
+  async claimAtomically(
+    ticketId: string,
+    assigneeId: string,
+    now: Date,
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(ticketId) || !isValidObjectId(assigneeId)) {
+      return null;
+    }
+
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        applySoftDeleteFilter({
+          _id: new Types.ObjectId(ticketId),
+          assignee_id: null,
+          status: trusted({ $in: [...OPEN_TICKET_STATUSES] }),
+        }),
+        [
+          {
+            $set: {
+              assignee_id: new Types.ObjectId(assigneeId),
+              assigned_at: now,
+              queued_at: null,
+              status: {
+                $cond: [{ $eq: ['$status', 'new'] }, 'open', '$status'],
+              },
+              version: { $add: [{ $ifNull: ['$version', 0] }, 1] },
+              updated_at: now,
+            },
+          },
+        ],
+        { returnDocument: 'after', updatePipeline: true },
+      )
+      .exec();
+
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async assignOrTransferAtomically(
+    ticketId: string,
+    input: AtomicAssignmentUpdateInput,
+  ): Promise<AtomicAssignmentUpdateResult> {
+    if (!isValidObjectId(ticketId)) {
+      throw new AppError('ticket_not_found', 'Ticket not found');
+    }
+
+    const now = new Date();
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      _id: new Types.ObjectId(ticketId),
+    });
+    if (input.expectedVersion !== undefined) {
+      filter.version = input.expectedVersion;
+    }
+
+    const setStage: Record<string, unknown> = {
+      assignee_id: input.assigneeId ? new Types.ObjectId(input.assigneeId) : null,
+      assigned_at: input.assignedAt,
+      queued_at: input.queuedAt,
+      version: { $add: [{ $ifNull: ['$version', 0] }, 1] },
+      updated_at: now,
+    };
+    if (input.teamId !== undefined) {
+      setStage.team_id = input.teamId ? new Types.ObjectId(input.teamId) : null;
+    }
+    if (input.openIfNew && input.assigneeId !== null) {
+      setStage.status = {
+        $cond: [{ $eq: ['$status', 'new'] }, 'open', '$status'],
+      };
+    }
+
+    const runSwap = async (session?: ClientSession): Promise<AtomicAssignmentUpdateResult> => {
+      const beforeDoc = await this.ticketModel
+        .findOneAndUpdate(filter, [{ $set: setStage }], {
+          returnDocument: 'before',
+          updatePipeline: true,
+          ...(session ? { session } : {}),
+        })
+        .exec();
+
+      if (!beforeDoc) {
+        const exists = await this.ticketModel
+          .exists(applySoftDeleteFilter({ _id: new Types.ObjectId(ticketId) }))
+          .session(session ?? null)
+          .exec();
+        if (exists) {
+          throw new AppError(
+            'version_conflict',
+            'Ticket was modified concurrently; reload the latest version and retry',
+          );
+        }
+        throw new AppError('ticket_not_found', 'Ticket not found');
+      }
+
+      const previous = mapTicketDocToEntity(beforeDoc);
+      const nextStatus =
+        input.openIfNew && input.assigneeId !== null && previous.status === 'new'
+          ? 'open'
+          : previous.status;
+
+      const isActiveStatus =
+        nextStatus === 'new' || nextStatus === 'open' || nextStatus === 'pending';
+
+      if (isActiveStatus && previous.assigneeId !== input.assigneeId) {
+        const usersCol = this.connection.collection('users');
+        if (previous.assigneeId && isValidObjectId(previous.assigneeId)) {
+          await usersCol.updateOne(
+            { _id: new Types.ObjectId(previous.assigneeId), deleted_at: null },
+            [
+              {
+                $set: {
+                  open_ticket_count: {
+                    $max: [0, { $add: [{ $ifNull: ['$open_ticket_count', 0] }, -1] }],
+                  },
+                },
+              },
+            ],
+            session ? { session } : undefined,
+          );
+        }
+        if (input.assigneeId && isValidObjectId(input.assigneeId)) {
+          await usersCol.updateOne(
+            { _id: new Types.ObjectId(input.assigneeId), deleted_at: null },
+            [
+              {
+                $set: {
+                  open_ticket_count: {
+                    $max: [0, { $add: [{ $ifNull: ['$open_ticket_count', 0] }, 1] }],
+                  },
+                  last_assigned_at: now,
+                },
+              },
+            ],
+            session ? { session } : undefined,
+          );
+        }
+      }
+
+      const updated: TicketEntity = {
+        ...previous,
+        teamId: input.teamId !== undefined ? input.teamId : previous.teamId,
+        assigneeId: input.assigneeId,
+        assignedAt: input.assignedAt,
+        queuedAt: input.queuedAt,
+        status: nextStatus,
+        version: previous.version + 1,
+        updatedAt: now,
+      };
+
+      return { previous, updated };
+    };
+
+    const session = await this.connection.startSession();
+    try {
+      let result: AtomicAssignmentUpdateResult | undefined;
+      await session.withTransaction(async () => {
+        result = await runSwap(session);
+      });
+      if (!result) {
+        throw new AppError('internal_error', 'Assignment transaction completed without result');
+      }
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('Transaction numbers are only allowed on a replica set')) {
+        return runSwap();
+      }
+      throw err;
+    } finally {
+      await session.endSession();
+    }
   }
 
   async applyPublicMessageCounters(

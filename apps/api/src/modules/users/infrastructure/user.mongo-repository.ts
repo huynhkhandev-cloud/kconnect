@@ -279,4 +279,23 @@ export class UserMongoRepository implements UserRepository {
 
     return doc ? mapUserDocumentToEntity(doc) : null;
   }
+
+  async adjustOpenTicketCount(id: string, delta: number, assignedAt?: Date): Promise<void> {
+    if (!isValidObjectId(id) || delta === 0) {
+      return;
+    }
+    const setStage: Record<string, unknown> = {
+      open_ticket_count: {
+        $max: [0, { $add: [{ $ifNull: ['$open_ticket_count', 0] }, delta] }],
+      },
+    };
+    if (assignedAt && delta > 0) {
+      setStage.last_assigned_at = assignedAt;
+    }
+    await this.model
+      .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(id) }), [{ $set: setStage }], {
+        updatePipeline: true,
+      })
+      .exec();
+  }
 }

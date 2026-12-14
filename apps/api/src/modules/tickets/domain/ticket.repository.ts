@@ -93,6 +93,20 @@ export interface ApplyPublicMessageCountersInput {
   setFirstResponseAtIfNull?: Date;
 }
 
+export interface AtomicAssignmentUpdateInput {
+  expectedVersion?: number;
+  teamId?: string | null;
+  assigneeId: string | null;
+  assignedAt: Date | null;
+  queuedAt: Date | null;
+  openIfNew?: boolean;
+}
+
+export interface AtomicAssignmentUpdateResult {
+  previous: TicketEntity;
+  updated: TicketEntity;
+}
+
 export interface TicketRepository {
   nextTicketCode(): Promise<string>;
   findTicketByClientMessageId(
@@ -115,6 +129,11 @@ export interface TicketRepository {
     expectedVersion: number | undefined,
     patch: UpdateTicketOptimisticPatch,
   ): Promise<TicketEntity>;
+  claimAtomically(ticketId: string, assigneeId: string, now: Date): Promise<TicketEntity | null>;
+  assignOrTransferAtomically(
+    ticketId: string,
+    input: AtomicAssignmentUpdateInput,
+  ): Promise<AtomicAssignmentUpdateResult>;
   applyPublicMessageCounters(
     ticketId: string,
     input: ApplyPublicMessageCountersInput,

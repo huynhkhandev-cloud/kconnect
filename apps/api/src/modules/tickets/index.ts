@@ -9,6 +9,7 @@ export {
   type SendContactMessageInput,
   type SendMessageResult,
 } from './application/messages.service';
+export { TicketAssignmentService } from './application/ticket-assignment.service';
 export {
   TICKET_REPOSITORY,
   type ApplyPublicMessageCountersInput,

@@ -20,6 +20,7 @@ import {
 } from '../../../common/events/domain-events.constants';
 import { CHANNEL_REPOSITORY, type ChannelRepository } from '../../channels';
 import { CONTACT_REPOSITORY, type ContactEntity, type ContactRepository } from '../../contacts';
+import { USER_REPOSITORY, type UserRepository } from '../../users';
 import {
   EMPTY_TICKET_SOURCE_META,
   TicketAggregate,
@@ -58,6 +59,8 @@ export class TicketsService {
     private readonly contactRepo: ContactRepository,
     @Inject(CHANNEL_REPOSITORY)
     private readonly channelRepo: ChannelRepository,
+    @Inject(USER_REPOSITORY)
+    private readonly userRepo: UserRepository,
     private readonly events: EventEmitter2,
   ) {}
 
@@ -129,6 +132,9 @@ export class TicketsService {
     });
 
     await this.contactRepo.incrementTicketCount(contact.id, 1, assigneeId ?? undefined);
+    if (assigneeId) {
+      await this.userRepo.adjustOpenTicketCount(assigneeId, 1, now);
+    }
 
     const createdEvent: TicketCreatedEvent = {
       ticketId: ticket.id,
@@ -415,6 +421,16 @@ export class TicketsService {
         sla: nextState.sla,
       },
     );
+
+    const wasActive =
+      existing.status === 'new' || existing.status === 'open' || existing.status === 'pending';
+    const isNowActive =
+      updated.status === 'new' || updated.status === 'open' || updated.status === 'pending';
+    if (updated.assigneeId && wasActive && !isNowActive) {
+      await this.userRepo.adjustOpenTicketCount(updated.assigneeId, -1);
+    } else if (updated.assigneeId && !wasActive && isNowActive) {
+      await this.userRepo.adjustOpenTicketCount(updated.assigneeId, 1);
+    }
 
     await this.ticketRepo.recordActivity({
       ticketId: updated.id,
