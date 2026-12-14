@@ -23,6 +23,7 @@ import type {
   TicketActivityEntity,
 } from '../domain/ticket-activity.entity';
 import type {
+  ApplyPublicMessageCountersInput,
   CreateTicketWithFirstMessageInput,
   CursorTicketsPage,
   ListTicketsFilter,
@@ -621,6 +622,88 @@ export class TicketMongoRepository
       );
     }
     throw new AppError('ticket_not_found', 'Ticket not found');
+  }
+
+  async applyPublicMessageCounters(
+    ticketId: string,
+    input: ApplyPublicMessageCountersInput,
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(ticketId)) {
+      return null;
+    }
+    const oid = new Types.ObjectId(ticketId);
+    const $inc: Record<string, number> = {
+      message_count: 1,
+      version: 1,
+    };
+    if (input.incrementUnreadAgent) {
+      $inc.unread_agent_count = input.incrementUnreadAgent;
+    }
+    if (input.incrementUnreadContact) {
+      $inc.unread_contact_count = input.incrementUnreadContact;
+    }
+
+    const $set: Record<string, unknown> = {
+      last_message_at: input.sentAt,
+      last_message_preview: input.preview,
+      last_message_sender_type: input.senderType,
+    };
+    if (input.senderType === 'contact') {
+      $set.last_customer_message_at = input.sentAt;
+    }
+
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: oid }),
+        { $inc, $set },
+        { returnDocument: 'after' },
+      )
+      .exec();
+
+    if (updated && input.setFirstResponseAtIfNull && updated.first_response_at === null) {
+      const withFirstResponse = await this.ticketModel
+        .findOneAndUpdate(
+          applySoftDeleteFilter({ _id: oid, first_response_at: null }),
+          { $set: { first_response_at: input.setFirstResponseAtIfNull } },
+          { returnDocument: 'after' },
+        )
+        .exec();
+      if (withFirstResponse) {
+        return mapTicketDocToEntity(withFirstResponse);
+      }
+    }
+
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async transitionStatusIfEquals(
+    ticketId: string,
+    expectedStatus: TicketStatus,
+    nextStatus: TicketStatus,
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(ticketId)) {
+      return null;
+    }
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(ticketId), status: expectedStatus }),
+        { $set: { status: nextStatus }, $inc: { version: 1 } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async resetUnreadCounter(ticketId: string, audience: 'agent' | 'contact'): Promise<void> {
+    if (!isValidObjectId(ticketId)) {
+      return;
+    }
+    const field = audience === 'agent' ? 'unread_agent_count' : 'unread_contact_count';
+    await this.ticketModel
+      .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(ticketId) }), {
+        $set: { [field]: 0 },
+      })
+      .exec();
   }
 
   async recordActivity(input: CreateTicketActivityInput): Promise<TicketActivityEntity> {

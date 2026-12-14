@@ -5,13 +5,32 @@ export {
   type HydratedTicketResult,
 } from './application/tickets.service';
 export {
+  MessagesService,
+  type SendContactMessageInput,
+  type SendMessageResult,
+} from './application/messages.service';
+export {
   TICKET_REPOSITORY,
+  type ApplyPublicMessageCountersInput,
   type CreateTicketWithFirstMessageInput,
   type CursorTicketsPage,
   type ListTicketsFilter,
   type TicketRepository,
   type UpdateTicketOptimisticPatch,
 } from './domain/ticket.repository';
+export {
+  TICKET_MESSAGE_REPOSITORY,
+  type CreateMessageIdempotentResult,
+  type TicketMessageRepository,
+} from './domain/ticket-message.repository';
+export {
+  extractMentionUserIds,
+  type CreateTicketMessageInput,
+  type CursorMessagesPage,
+  type ListTicketMessagesFilter,
+  type TicketMessageEntity,
+} from './domain/ticket-message.entity';
+export { presentTicketMessage } from './presentation/messages.presenter';
 export {
   ALLOWED_TICKET_STATUS_TRANSITIONS,
   EMPTY_TICKET_SOURCE_META,

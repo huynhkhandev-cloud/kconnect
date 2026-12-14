@@ -12,6 +12,8 @@ export const DOMAIN_EVENTS = {
   TICKET_UPDATED: 'ticket.updated',
   TICKET_STATUS_CHANGED: 'ticket.status_changed',
   TICKET_PRIORITY_CHANGED: 'ticket.priority_changed',
+  MESSAGE_CREATED: 'message.created',
+  MESSAGE_UPDATED: 'message.updated',
 } as const;
 
 export type AuditActorType = 'user' | 'system' | 'contact';
@@ -109,4 +111,31 @@ export interface TicketPriorityChangedEvent {
   from: string;
   to: string;
   actorId: string | null;
+}
+
+export interface MessageCreatedEvent {
+  ticketId: string;
+  teamId: string | null;
+  assigneeId: string | null;
+  contactId: string;
+  messageId: string;
+  senderType: 'contact' | 'agent' | 'bot' | 'system';
+  senderId: string | null;
+  type: 'text' | 'file' | 'note' | 'event';
+  content: string;
+  isInternal: boolean;
+  mentionUserIds: string[];
+  attachmentIds: string[];
+  clientMessageId: string | null;
+  deliveryStatus: 'sent' | 'delivered' | 'read' | 'failed';
+  createdAt: Date;
+}
+
+export interface MessageUpdatedEvent {
+  ticketId: string;
+  contactId: string;
+  messageIds: string[];
+  deliveryStatus: 'delivered' | 'read';
+  deliveredAt?: Date | null;
+  readAt?: Date | null;
 }

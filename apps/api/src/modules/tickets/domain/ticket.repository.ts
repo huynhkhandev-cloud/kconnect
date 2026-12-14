@@ -84,6 +84,15 @@ export interface CursorTicketsPage {
   hasMore: boolean;
 }
 
+export interface ApplyPublicMessageCountersInput {
+  sentAt: Date;
+  preview: string;
+  senderType: MessageSenderType;
+  incrementUnreadAgent?: number;
+  incrementUnreadContact?: number;
+  setFirstResponseAtIfNull?: Date;
+}
+
 export interface TicketRepository {
   nextTicketCode(): Promise<string>;
   findTicketByClientMessageId(
@@ -106,6 +115,16 @@ export interface TicketRepository {
     expectedVersion: number | undefined,
     patch: UpdateTicketOptimisticPatch,
   ): Promise<TicketEntity>;
+  applyPublicMessageCounters(
+    ticketId: string,
+    input: ApplyPublicMessageCountersInput,
+  ): Promise<TicketEntity | null>;
+  transitionStatusIfEquals(
+    ticketId: string,
+    expectedStatus: TicketStatus,
+    nextStatus: TicketStatus,
+  ): Promise<TicketEntity | null>;
+  resetUnreadCounter(ticketId: string, audience: 'agent' | 'contact'): Promise<void>;
   recordActivity(input: CreateTicketActivityInput): Promise<TicketActivityEntity>;
   listActivities(ticketId: string): Promise<TicketActivityEntity[]>;
   countOpenTicketsForTeam(teamId: string): Promise<number>;

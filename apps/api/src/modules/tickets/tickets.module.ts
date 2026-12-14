@@ -3,8 +3,10 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ChannelsModule } from '../channels';
 import { CONTACT_TICKETS_LOOKUP, type ContactTicketsLookupPort } from '../contacts';
 import { TEAM_OPEN_TICKETS_CHECKER, type TeamOpenTicketsChecker } from '../teams';
+import { MessagesService } from './application/messages.service';
 import { TicketsService } from './application/tickets.service';
 import { TICKET_REPOSITORY } from './domain/ticket.repository';
+import { TICKET_MESSAGE_REPOSITORY } from './domain/ticket-message.repository';
 import { TicketDocument, TicketSchema } from './infrastructure/schemas/ticket.schema';
 import {
   TicketActivityDocument,
@@ -15,6 +17,8 @@ import {
   TicketMessageSchema,
 } from './infrastructure/schemas/ticket-message.schema';
 import { TicketMongoRepository } from './infrastructure/ticket.mongo-repository';
+import { TicketMessageMongoRepository } from './infrastructure/ticket-message.mongo-repository';
+import { MessagesController } from './presentation/messages.controller';
 import { TicketsController } from './presentation/tickets.controller';
 
 interface BindablePort<T> {
@@ -30,16 +34,22 @@ interface BindablePort<T> {
       { name: TicketMessageDocument.name, schema: TicketMessageSchema },
     ]),
   ],
-  controllers: [TicketsController],
+  controllers: [TicketsController, MessagesController],
   providers: [
     TicketMongoRepository,
     {
       provide: TICKET_REPOSITORY,
       useExisting: TicketMongoRepository,
     },
+    TicketMessageMongoRepository,
+    {
+      provide: TICKET_MESSAGE_REPOSITORY,
+      useExisting: TicketMessageMongoRepository,
+    },
     TicketsService,
+    MessagesService,
   ],
-  exports: [TICKET_REPOSITORY, TicketsService],
+  exports: [TICKET_REPOSITORY, TICKET_MESSAGE_REPOSITORY, TicketsService, MessagesService],
 })
 export class TicketsModule implements OnModuleInit {
   constructor(
