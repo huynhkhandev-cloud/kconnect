@@ -6,6 +6,8 @@ export const DOMAIN_EVENTS = {
   USER_INVITED: 'user.invited',
   USER_PRESENCE_CHANGED: 'user.presence_changed',
   USER_DISABLED: 'user.disabled',
+  CONTACT_IDENTIFIED: 'contact.identified',
+  CONTACT_UPDATED: 'contact.updated',
 } as const;
 
 export type AuditActorType = 'user' | 'system' | 'contact';
@@ -48,4 +50,18 @@ export interface UserPresenceChangedEvent {
 export interface UserDisabledEvent {
   userId: string;
   disabledByUserId: string;
+}
+
+export interface ContactIdentifiedEvent {
+  contactId: string;
+  previousContactId: string | null;
+  externalId: string | null;
+  email: string | null;
+  isIdentityVerified: boolean;
+  merged: boolean;
+}
+
+export interface ContactUpdatedEvent {
+  contactId: string;
+  changes: Record<string, unknown>;
 }

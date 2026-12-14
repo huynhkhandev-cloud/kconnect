@@ -1,0 +1,119 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import {
+  contactTicketsQuerySchema,
+  createContactRequestSchema,
+  listContactsQuerySchema,
+  objectIdSchema,
+  updateContactRequestSchema,
+  type ContactDetailResponse,
+  type ContactRecentTicketSummary,
+  type ContactResponse,
+  type ContactTicketsQuery,
+  type CreateContactRequest,
+  type ListContactsQuery,
+  type UpdateContactRequest,
+} from '@kconnect/shared';
+import type { Request } from 'express';
+import { CurrentUser } from '../../../common/auth/auth.decorator';
+import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import {
+  withCursorMeta,
+  withPageMeta,
+  type PaginatedResult,
+} from '../../../common/http/envelope.decorator';
+import { extractHttpAuditContext } from '../../../common/http/request-audit.util';
+import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
+import { ContactsService } from '../application/contacts.service';
+import { presentContact, presentContactDetail } from './contacts.presenter';
+
+@Controller('contacts')
+export class ContactsController {
+  constructor(private readonly contactsService: ContactsService) {}
+
+  @Get()
+  async listContacts(
+    @Query(new ZodValidationPipe(listContactsQuerySchema)) query: ListContactsQuery,
+  ): Promise<PaginatedResult<ContactResponse, { page: number; limit: number; total: number }>> {
+    const result = await this.contactsService.listContacts(query);
+    return withPageMeta(result.items.map(presentContact), {
+      page: result.page,
+      limit: result.limit,
+      total: result.total,
+    });
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async createContact(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createContactRequestSchema)) body: CreateContactRequest,
+    @Req() req: Request,
+  ): Promise<ContactResponse> {
+    const contact = await this.contactsService.createContact(
+      actor,
+      body,
+      extractHttpAuditContext(req),
+    );
+    return presentContact(contact);
+  }
+
+  @Get(':id')
+  async getContact(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+  ): Promise<ContactDetailResponse> {
+    const { contact, recentTickets } = await this.contactsService.getContactDetail(actor, id);
+    return presentContactDetail(contact, recentTickets);
+  }
+
+  @Patch(':id')
+  async updateContact(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+    @Body(new ZodValidationPipe(updateContactRequestSchema)) body: UpdateContactRequest,
+    @Req() req: Request,
+  ): Promise<ContactResponse> {
+    const contact = await this.contactsService.updateContact(
+      actor,
+      id,
+      body,
+      extractHttpAuditContext(req),
+    );
+    return presentContact(contact);
+  }
+
+  @Get(':id/tickets')
+  async listContactTickets(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+    @Query(new ZodValidationPipe(contactTicketsQuerySchema)) query: ContactTicketsQuery,
+  ): Promise<
+    PaginatedResult<
+      ContactRecentTicketSummary,
+      { limit: number; next_cursor: string | null; has_more: boolean }
+    >
+  > {
+    const page = await this.contactsService.listContactTickets(
+      actor,
+      id,
+      query.cursor,
+      query.limit,
+    );
+    return withCursorMeta(page.items, {
+      limit: query.limit,
+      next_cursor: page.nextCursor,
+      has_more: page.hasMore,
+    });
+  }
+}

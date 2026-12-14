@@ -17,6 +17,7 @@ import { MailModule } from './infrastructure/mail/mail.module';
 import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
 import { ChannelsModule } from './modules/channels';
+import { ContactsModule } from './modules/contacts';
 import { TeamsModule } from './modules/teams';
 import { UsersModule } from './modules/users';
 
@@ -31,6 +32,7 @@ import { UsersModule } from './modules/users';
     UsersModule,
     TeamsModule,
     ChannelsModule,
+    ContactsModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
