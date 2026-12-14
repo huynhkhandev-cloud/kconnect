@@ -7,3 +7,4 @@ export * from './channels.schema';
 export * from './contacts.schema';
 export * from './tickets.schema';
 export * from './messages.schema';
+export * from './realtime.schema';

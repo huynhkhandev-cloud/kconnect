@@ -303,6 +303,11 @@ export class AuthService {
   ): Promise<{ revoked_count: number }> {
     const count = await this.refreshTokens.revokeAllForUser(actor.id, new Date());
 
+    this.eventEmitter.emit(DOMAIN_EVENTS.USER_SESSIONS_REVOKED, {
+      userId: actor.id,
+      reason: 'logout_all',
+    } satisfies UserSessionsRevokedEvent);
+
     await this.emitAudit({
       actorType: 'user',
       actorId: actor.id,
@@ -389,6 +394,11 @@ export class AuthService {
     const newHash = await this.passwordHasher.hash(input.new_password);
     await this.usersService.setPasswordAndActivate(user.id, newHash);
     await this.refreshTokens.revokeAllForUser(user.id, now);
+
+    this.eventEmitter.emit(DOMAIN_EVENTS.USER_SESSIONS_REVOKED, {
+      userId: user.id,
+      reason: 'password_reset',
+    } satisfies UserSessionsRevokedEvent);
 
     await this.emitAudit({
       actorType: 'user',

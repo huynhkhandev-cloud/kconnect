@@ -1,13 +1,14 @@
 import { ExecutionContext, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard } from './common/auth/auth.guard';
 import { RolesGuard } from './common/auth/roles.guard';
 import { AppConfigModule } from './common/config/app-config.module';
 import { AppConfigService } from './common/config/app-config.service';
 import { AppExceptionFilter } from './common/errors/app-exception.filter';
 import { SystemController } from './common/health/system.controller';
+import { HttpThrottlerGuard } from './common/http/http-throttler.guard';
 import { ResponseEnvelopeInterceptor } from './common/http/response-envelope.interceptor';
 import { THROTTLE_PROFILE_KEY } from './common/http/throttle-profile.decorator';
 import { LoggingModule } from './common/logging/logging.module';
@@ -18,6 +19,7 @@ import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
+import { RealtimeModule } from './modules/realtime';
 import { TeamsModule } from './modules/teams';
 import { TicketsModule } from './modules/tickets';
 import { UsersModule } from './modules/users';
@@ -35,6 +37,7 @@ import { UsersModule } from './modules/users';
     ChannelsModule,
     ContactsModule,
     TicketsModule,
+    RealtimeModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
@@ -61,7 +64,7 @@ import { UsersModule } from './modules/users';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: HttpThrottlerGuard,
     },
     {
       provide: APP_GUARD,
