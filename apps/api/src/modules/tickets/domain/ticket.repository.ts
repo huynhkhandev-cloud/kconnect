@@ -1,0 +1,117 @@
+import type {
+  ChannelType,
+  MessageSenderType,
+  SlaStatus,
+  TicketCountsResponse,
+  TicketPriority,
+  TicketSort,
+  TicketStatus,
+  TicketView,
+} from '@kconnect/shared';
+import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import type { TicketEntity, TicketSlaStateEntity, TicketSourceMetaEntity } from './ticket.entity';
+import type { CreateTicketActivityInput, TicketActivityEntity } from './ticket-activity.entity';
+
+export const TICKET_REPOSITORY = Symbol('TICKET_REPOSITORY');
+
+export interface CreateTicketWithFirstMessageInput {
+  code: string;
+  subject: string;
+  channelId: string;
+  channelType: ChannelType;
+  contactId: string;
+  status: TicketStatus;
+  priority: TicketPriority;
+  categoryId: string | null;
+  tagIds: string[];
+  teamId: string | null;
+  assigneeId: string | null;
+  assignedAt: Date | null;
+  queuedAt: Date | null;
+  customFields: Record<string, unknown>;
+  sourceMeta: TicketSourceMetaEntity;
+  relatedTicketId: string | null;
+  firstMessage: {
+    senderType: MessageSenderType;
+    senderId: string | null;
+    content: string;
+    attachmentIds?: string[];
+    clientMessageId?: string | null;
+  };
+  activityActorType: 'user' | 'contact' | 'system';
+  activityActorId: string | null;
+}
+
+export interface UpdateTicketOptimisticPatch {
+  subject?: string;
+  priority?: TicketPriority;
+  categoryId?: string | null;
+  tagIds?: string[];
+  customFields?: Record<string, unknown>;
+  status?: TicketStatus;
+  resolvedAt?: Date | null;
+  closedAt?: Date | null;
+  sla?: TicketSlaStateEntity;
+  teamId?: string | null;
+  assigneeId?: string | null;
+  assignedAt?: Date | null;
+  queuedAt?: Date | null;
+}
+
+export interface ListTicketsFilter {
+  status?: TicketStatus[];
+  priority?: TicketPriority[];
+  /** 'me' | 'none' | 24-hex ObjectId */
+  assigneeId?: string;
+  teamId?: string;
+  channelId?: string;
+  categoryId?: string;
+  tagIds?: string[];
+  contactId?: string;
+  slaStatus?: SlaStatus[];
+  q?: string;
+  createdFrom?: Date;
+  createdTo?: Date;
+  view?: TicketView;
+  sort: TicketSort;
+  cursor?: string;
+  limit: number;
+}
+
+export interface CursorTicketsPage {
+  items: TicketEntity[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface TicketRepository {
+  nextTicketCode(): Promise<string>;
+  findTicketByClientMessageId(
+    contactId: string,
+    channelId: string,
+    clientMessageId: string,
+  ): Promise<TicketEntity | null>;
+  createWithFirstMessage(
+    input: CreateTicketWithFirstMessageInput,
+  ): Promise<{ ticket: TicketEntity; firstMessageId: string }>;
+  findById(id: string): Promise<TicketEntity | null>;
+  findLatestActiveByContactAndChannel(
+    contactId: string,
+    channelId: string,
+  ): Promise<TicketEntity | null>;
+  list(actor: AuthenticatedUser, filter: ListTicketsFilter): Promise<CursorTicketsPage>;
+  counts(actor: AuthenticatedUser): Promise<TicketCountsResponse>;
+  updateWithOptimisticLock(
+    id: string,
+    expectedVersion: number | undefined,
+    patch: UpdateTicketOptimisticPatch,
+  ): Promise<TicketEntity>;
+  recordActivity(input: CreateTicketActivityInput): Promise<TicketActivityEntity>;
+  listActivities(ticketId: string): Promise<TicketActivityEntity[]>;
+  countOpenTicketsForTeam(teamId: string): Promise<number>;
+  reassignOpenTickets(fromTeamId: string, toTeamId: string): Promise<number>;
+  explainInboxQuery(
+    actor: AuthenticatedUser,
+    filter: ListTicketsFilter,
+  ): Promise<Record<string, unknown>>;
+}

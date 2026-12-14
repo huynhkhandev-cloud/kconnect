@@ -5,3 +5,4 @@ export * from './users.schema';
 export * from './teams.schema';
 export * from './channels.schema';
 export * from './contacts.schema';
+export * from './tickets.schema';

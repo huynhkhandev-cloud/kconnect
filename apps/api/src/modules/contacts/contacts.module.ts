@@ -10,10 +10,23 @@ import { ContactMongoRepository } from './infrastructure/contact.mongo-repositor
 import { ContactDocument, ContactSchema } from './infrastructure/schemas/contact.schema';
 import { ContactsController } from './presentation/contacts.controller';
 
-const NOOP_CONTACT_TICKETS_LOOKUP: ContactTicketsLookupPort = {
-  findRecentTicketsForContact: () => Promise.resolve([]),
-  listTicketsForContact: () => Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
-};
+function createBindableContactTicketsLookup(): ContactTicketsLookupPort & {
+  bindImplementation: (impl: ContactTicketsLookupPort) => void;
+} {
+  let delegate: ContactTicketsLookupPort = {
+    findRecentTicketsForContact: () => Promise.resolve([]),
+    listTicketsForContact: () => Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
+  };
+  return {
+    bindImplementation(impl: ContactTicketsLookupPort): void {
+      delegate = impl;
+    },
+    findRecentTicketsForContact: (contactId, actor, limit) =>
+      delegate.findRecentTicketsForContact(contactId, actor, limit),
+    listTicketsForContact: (contactId, actor, cursor, limit) =>
+      delegate.listTicketsForContact(contactId, actor, cursor, limit),
+  };
+}
 
 @Global()
 @Module({
@@ -27,7 +40,7 @@ const NOOP_CONTACT_TICKETS_LOOKUP: ContactTicketsLookupPort = {
     },
     {
       provide: CONTACT_TICKETS_LOOKUP,
-      useValue: NOOP_CONTACT_TICKETS_LOOKUP,
+      useFactory: createBindableContactTicketsLookup,
     },
     ContactsService,
   ],

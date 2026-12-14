@@ -8,6 +8,10 @@ export const DOMAIN_EVENTS = {
   USER_DISABLED: 'user.disabled',
   CONTACT_IDENTIFIED: 'contact.identified',
   CONTACT_UPDATED: 'contact.updated',
+  TICKET_CREATED: 'ticket.created',
+  TICKET_UPDATED: 'ticket.updated',
+  TICKET_STATUS_CHANGED: 'ticket.status_changed',
+  TICKET_PRIORITY_CHANGED: 'ticket.priority_changed',
 } as const;
 
 export type AuditActorType = 'user' | 'system' | 'contact';
@@ -64,4 +68,45 @@ export interface ContactIdentifiedEvent {
 export interface ContactUpdatedEvent {
   contactId: string;
   changes: Record<string, unknown>;
+}
+
+export interface TicketCreatedEvent {
+  ticketId: string;
+  code: string;
+  teamId: string | null;
+  assigneeId: string | null;
+  contactId: string;
+  channelId: string;
+  actorType: 'user' | 'contact' | 'system';
+  actorId: string | null;
+}
+
+export interface TicketUpdatedEvent {
+  ticketId: string;
+  teamId: string | null;
+  assigneeId: string | null;
+  changes: Record<string, unknown>;
+  version: number;
+}
+
+export interface TicketStatusChangedEvent {
+  ticketId: string;
+  teamId: string | null;
+  assigneeId: string | null;
+  contactId: string;
+  from: string;
+  to: string;
+  isReopen: boolean;
+  reason?: string | null;
+  actorType: 'user' | 'contact' | 'system' | 'automation';
+  actorId: string | null;
+}
+
+export interface TicketPriorityChangedEvent {
+  ticketId: string;
+  teamId: string | null;
+  assigneeId: string | null;
+  from: string;
+  to: string;
+  actorId: string | null;
 }

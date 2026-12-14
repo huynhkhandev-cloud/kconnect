@@ -13,10 +13,22 @@ import { TeamMemberDocument, TeamMemberSchema } from './infrastructure/schemas/t
 import { TeamMongoRepository } from './infrastructure/team.mongo-repository';
 import { TeamsController } from './presentation/teams.controller';
 
-const NOOP_OPEN_TICKETS_CHECKER: TeamOpenTicketsChecker = {
-  countOpenTicketsForTeam: () => Promise.resolve(0),
-  reassignOpenTickets: () => Promise.resolve(0),
-};
+function createBindableTeamOpenTicketsChecker(): TeamOpenTicketsChecker & {
+  bindImplementation: (impl: TeamOpenTicketsChecker) => void;
+} {
+  let delegate: TeamOpenTicketsChecker = {
+    countOpenTicketsForTeam: () => Promise.resolve(0),
+    reassignOpenTickets: () => Promise.resolve(0),
+  };
+  return {
+    bindImplementation(impl: TeamOpenTicketsChecker): void {
+      delegate = impl;
+    },
+    countOpenTicketsForTeam: (teamId) => delegate.countOpenTicketsForTeam(teamId),
+    reassignOpenTickets: (fromTeamId, toTeamId) =>
+      delegate.reassignOpenTickets(fromTeamId, toTeamId),
+  };
+}
 
 @Global()
 @Module({
@@ -40,7 +52,7 @@ const NOOP_OPEN_TICKETS_CHECKER: TeamOpenTicketsChecker = {
     },
     {
       provide: TEAM_OPEN_TICKETS_CHECKER,
-      useValue: NOOP_OPEN_TICKETS_CHECKER,
+      useFactory: createBindableTeamOpenTicketsChecker,
     },
     TeamsService,
   ],

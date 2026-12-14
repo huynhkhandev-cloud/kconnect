@@ -19,6 +19,7 @@ import { AuthModule } from './modules/auth';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
 import { TeamsModule } from './modules/teams';
+import { TicketsModule } from './modules/tickets';
 import { UsersModule } from './modules/users';
 
 @Module({
@@ -33,6 +34,7 @@ import { UsersModule } from './modules/users';
     TeamsModule,
     ChannelsModule,
     ContactsModule,
+    TicketsModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
