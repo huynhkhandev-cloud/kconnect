@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { configureApplication } from './bootstrap.util';
 import { AppConfigService } from './common/config/app-config.service';
+import { RedisIoAdapter } from './infrastructure/realtime/redis-io.adapter';
 
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
@@ -11,6 +12,18 @@ async function bootstrap(): Promise<void> {
     bodyParser: false,
   });
   configureApplication(app);
+
+  const config = app.get(AppConfigService);
+  const redisUrl = config.get('REDIS_URL');
+  let redisIoAdapter: RedisIoAdapter | null = null;
+  if (redisUrl) {
+    redisIoAdapter = new RedisIoAdapter(app, {
+      redisUrl,
+      keyPrefix: config.get('REDIS_KEY_PREFIX'),
+    });
+    await redisIoAdapter.connectToRedis();
+    app.useWebSocketAdapter(redisIoAdapter);
+  }
 
   let isShuttingDown = false;
   const shutdown = (signal: NodeJS.Signals): void => {
@@ -24,8 +37,7 @@ async function bootstrap(): Promise<void> {
     }, SHUTDOWN_TIMEOUT_MS);
     forceExitTimer.unref();
 
-    void app
-      .close()
+    void Promise.allSettled([redisIoAdapter?.dispose(), app.close()])
       .then(() => {
         clearTimeout(forceExitTimer);
         process.exit(0);
@@ -39,7 +51,6 @@ async function bootstrap(): Promise<void> {
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   process.once('SIGINT', () => shutdown('SIGINT'));
 
-  const config = app.get(AppConfigService);
   await app.listen(config.get('PORT'));
 }
 

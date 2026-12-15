@@ -15,6 +15,7 @@ import { LoggingModule } from './common/logging/logging.module';
 import { RequestIdMiddleware } from './common/logging/request-id.middleware';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { MailModule } from './infrastructure/mail/mail.module';
+import { OutboxModule } from './infrastructure/outbox/outbox.module';
 import { StorageModule } from './infrastructure/storage/storage.module';
 import { AiClassificationModule } from './modules/ai-classification';
 import { AuditModule } from './modules/audit';
@@ -48,6 +49,7 @@ import { WidgetModule } from './modules/widget';
     DatabaseModule,
     MailModule,
     StorageModule,
+    OutboxModule,
     AuditModule,
     UsersModule,
     TeamsModule,

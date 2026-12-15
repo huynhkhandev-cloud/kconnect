@@ -171,6 +171,25 @@ Every request logs `request_id`, route, status, duration, `user_id` (when authen
 
 Baseline sizing for 50 agents / 500 concurrent visitors / 20 msg/s peak: 2 vCPU, 4 GB RAM app server; MongoDB shared tier upgraded as data grows. Revisit when any of the following holds: CPU > 70 % sustained, event-loop lag > 100 ms, > 1 000 concurrent sockets, need for zero-downtime deploys, or availability target above 99.5 %. Then execute the scale-out path in [03 §8](03-architecture.md).
 
+### 10.1 Zero-data-loss horizontal scale-out & rollback runbook (S4.9)
+
+Execute in order when scaling from 1 API instance to N instances:
+
+1. **Redis & sticky sessions (T4.9.1):**
+   - Provision Redis with AOF persistence and `maxmemory-policy noeviction`.
+   - Set environment-isolated `REDIS_URL` and `REDIS_KEY_PREFIX` (e.g., `kconnect:prod:`) and install `@socket.io/redis-adapter` + `ioredis`; `apps/api/src/main.ts` automatically attaches `RedisIoAdapter`.
+   - Enable sticky sessions on nginx upstream (`ip_hash;` or `hash $cookie_kconnect_sid consistent;`) for `/socket.io/`.
+2. **Job scheduler & durable outbox (T4.9.2):**
+   - Run migration `202612150012-outbox-indexes.migration.ts` so `domain_event_outbox` enforces unique `event_id` idempotency.
+   - Switch `JOB_SCHEDULER_DRIVER=bullmq` once Redis `noeviction` is verified; `OutboxRelayJob` acquires `job_locks` so multi-instance polls never double-relay.
+3. **S3 / MinIO shared uploads migration (T4.9.3):**
+   - Dry-run first: `node apps/api/scripts/migrate-uploads-to-s3.mjs --dry-run`.
+   - Copy existing local files to S3 while keeping local files untouched: `node apps/api/scripts/migrate-uploads-to-s3.mjs --apply`.
+   - Switch `STORAGE_DRIVER=s3` + `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and bring up Instance 2..N.
+4. **Rollback plan (zero data loss):**
+   - Keep local `UPLOAD_DIR` intact for at least 7 days after S3 cutover; to roll back to single-instance, scale down to 1 API instance, set `STORAGE_DRIVER=local_disk` and `JOB_SCHEDULER_DRIVER=in_process`, unset `REDIS_URL`, and sync any newly uploaded S3 objects back to `UPLOAD_DIR`.
+   - All migrations are additive (`expand → migrate → contract`) so rolling back the API binary requires zero destructive schema reverts.
+
 ## 11. Release checklist
 
 - [ ] CI green on the release commit (lint, types, tests, build, size budget)
