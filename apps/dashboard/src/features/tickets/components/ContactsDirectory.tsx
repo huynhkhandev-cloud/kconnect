@@ -1,16 +1,30 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Search, Users } from 'lucide-react';
-import { Badge, EmptyState, Input, Skeleton } from '@/components/ui';
-import { listContacts } from '../api/tickets.api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ban, CheckCircle, Search, Users } from 'lucide-react';
+import { Badge, Button, EmptyState, Input, Skeleton, useToastContext } from '@/components/ui';
+import { listContacts, setContactBlocked } from '../api/tickets.api';
 
 export function ContactsDirectory() {
+  const queryClient = useQueryClient();
+  const { pushToast } = useToastContext();
   const [q, setQ] = useState('');
   const { data: contacts = [], isLoading } = useQuery({
     queryKey: ['contacts', q],
     queryFn: () => listContacts(q || undefined),
+  });
+
+  const blockMutation = useMutation({
+    mutationFn: ({ id, blocked }: { id: string; blocked: boolean }) =>
+      setContactBlocked(id, blocked),
+    onSuccess: (updated) => {
+      pushToast({
+        title: updated.is_blocked ? 'Contact blocked' : 'Contact unblocked',
+        tone: updated.is_blocked ? 'warning' : 'success',
+      });
+      void queryClient.invalidateQueries({ queryKey: ['contacts'] });
+    },
   });
 
   return (
@@ -58,6 +72,7 @@ export function ContactsDirectory() {
                 <th className="px-4 py-2.5 font-medium">Status</th>
                 <th className="px-4 py-2.5 font-medium">Tickets</th>
                 <th className="px-4 py-2.5 font-medium">Last seen</th>
+                <th className="px-4 py-2.5 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-border)]">
@@ -70,13 +85,33 @@ export function ContactsDirectory() {
                     {c.email ?? '—'}
                   </td>
                   <td className="px-4 py-2.5">
-                    <Badge tone={c.is_identity_verified ? 'success' : 'neutral'}>
-                      {c.is_identity_verified ? 'Verified' : 'Visitor'}
-                    </Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone={c.is_identity_verified ? 'success' : 'neutral'}>
+                        {c.is_identity_verified ? 'Verified' : 'Visitor'}
+                      </Badge>
+                      {c.is_blocked && <Badge tone="danger">Blocked</Badge>}
+                    </div>
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs">{c.ticket_count}</td>
                   <td className="px-4 py-2.5 text-xs text-[var(--color-ink-muted)]">
                     {new Date(c.last_seen_at).toLocaleString()}
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      isLoading={blockMutation.isPending}
+                      leftIcon={
+                        c.is_blocked ? (
+                          <CheckCircle className="h-3.5 w-3.5" />
+                        ) : (
+                          <Ban className="h-3.5 w-3.5" />
+                        )
+                      }
+                      onClick={() => blockMutation.mutate({ id: c.id, blocked: !c.is_blocked })}
+                    >
+                      {c.is_blocked ? 'Unblock' : 'Block'}
+                    </Button>
                   </td>
                 </tr>
               ))}

@@ -1,16 +1,16 @@
 import { Global, Module } from '@nestjs/common';
 import { MAIL_PORT } from '../../common/mail/mail.port';
-import { SmtpMailAdapter } from './smtp-mail.adapter';
+import { CloudflareMailAdapter } from './cloudflare-mail.adapter';
 
 @Global()
 @Module({
   providers: [
-    SmtpMailAdapter,
+    CloudflareMailAdapter,
     {
       provide: MAIL_PORT,
-      useExisting: SmtpMailAdapter,
+      useExisting: CloudflareMailAdapter,
     },
   ],
-  exports: [MAIL_PORT, SmtpMailAdapter],
+  exports: [MAIL_PORT, CloudflareMailAdapter],
 })
 export class MailModule {}

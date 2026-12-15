@@ -27,7 +27,7 @@ const SECRET_RULES = [
   {
     id: 'generic-hardcoded-secret',
     pattern:
-      /\b(?:JWT_ACCESS_SECRET|APP_ENCRYPTION_KEY|SESSION_COOKIE_SECRET|SMTP_PASSWORD|API_KEY|SECRET_KEY)\s*(?:=\s*['"]?|:\s*['"`])(?!<|YOUR_|PLACEHOLDER|REPLACE_ME|changeme|example)[A-Za-z0-9+/=_-]{16,}/,
+      /\b(?:JWT_ACCESS_SECRET|APP_ENCRYPTION_KEY|SESSION_COOKIE_SECRET|CLOUDFLARE_EMAIL_API_TOKEN|API_KEY|SECRET_KEY)\s*(?:=\s*['"]?|:\s*['"`])(?!<|YOUR_|PLACEHOLDER|REPLACE_ME|changeme|example)[A-Za-z0-9+/=_-]{16,}/,
     message: 'Possible hardcoded secret assignment detected',
   },
 ];

@@ -153,3 +153,11 @@ export type ContactDetailResponse = z.infer<typeof contactDetailResponseSchema>;
 
 export const contactTicketsQuerySchema = cursorPaginationQuerySchema.strict();
 export type ContactTicketsQuery = z.infer<typeof contactTicketsQuerySchema>;
+
+export const mergeContactRequestSchema = z
+  .object({
+    source_contact_id: objectIdSchema,
+  })
+  .strict();
+
+export type MergeContactRequest = z.infer<typeof mergeContactRequestSchema>;

@@ -2,36 +2,46 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import {
   assignTicketRequestSchema,
+  bulkTicketsRequestSchema,
   changeTicketStatusRequestSchema,
   createTicketRequestSchema,
   listTicketsQuerySchema,
+  mergeTicketRequestSchema,
   objectIdSchema,
   transferTicketRequestSchema,
   updateTicketRequestSchema,
   type AssignTicketRequest,
+  type BulkTicketsRequest,
+  type BulkTicketsResponse,
   type ChangeTicketStatusRequest,
   type CreateTicketRequest,
   type ListTicketsQuery,
+  type MergeTicketRequest,
   type TicketActivityResponse,
   type TicketCountsResponse,
   type TicketResponse,
   type TransferTicketRequest,
   type UpdateTicketRequest,
 } from '@kconnect/shared';
-import { CurrentUser } from '../../../common/auth/auth.decorator';
+import type { Request } from 'express';
+import { CurrentUser, RequirePermissions } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { withCursorMeta, type PaginatedResult } from '../../../common/http/envelope.decorator';
+import { extractHttpAuditContext } from '../../../common/http/request-audit.util';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { TicketAssignmentService } from '../application/ticket-assignment.service';
+import { TicketOperationsService } from '../application/ticket-operations.service';
 import { TicketsService } from '../application/tickets.service';
 import { presentTicket, presentTicketActivity } from './tickets.presenter';
 
@@ -40,6 +50,7 @@ export class TicketsController {
   constructor(
     private readonly ticketsService: TicketsService,
     private readonly assignmentService: TicketAssignmentService,
+    private readonly operationsService: TicketOperationsService,
   ) {}
 
   @Get()
@@ -66,6 +77,17 @@ export class TicketsController {
   @Get('counts')
   async getCounts(@CurrentUser() actor: AuthenticatedUser): Promise<TicketCountsResponse> {
     return this.ticketsService.getCounts(actor);
+  }
+
+  @Post('bulk')
+  @RequirePermissions('tickets:bulk')
+  @HttpCode(HttpStatus.OK)
+  async bulkAction(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(bulkTicketsRequestSchema)) body: BulkTicketsRequest,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ): Promise<BulkTicketsResponse> {
+    return this.operationsService.executeBulkAction(actor, body, idempotencyKey);
   }
 
   @Post()
@@ -137,6 +159,24 @@ export class TicketsController {
     @Body(new ZodValidationPipe(transferTicketRequestSchema)) body: TransferTicketRequest,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.assignmentService.transferTicket(actor, id, body);
+    return presentTicket(ticket, contact);
+  }
+
+  @Post(':id/merge')
+  @RequirePermissions('tickets:merge')
+  @HttpCode(HttpStatus.OK)
+  async mergeTicket(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+    @Body(new ZodValidationPipe(mergeTicketRequestSchema)) body: MergeTicketRequest,
+    @Req() req: Request,
+  ): Promise<TicketResponse> {
+    const { ticket, contact } = await this.operationsService.mergeTickets(
+      actor,
+      id,
+      body.target_ticket_id,
+      extractHttpAuditContext(req),
+    );
     return presentTicket(ticket, contact);
   }
 

@@ -47,11 +47,15 @@ import {
   TICKET_COUNTS_QUERY_KEY,
   changeTicketStatus,
   claimTicket,
+  createSavedView,
+  deleteSavedView,
+  executeBulkTicketAction,
   getContactDetail,
   getTicketById,
   getTicketCounts,
   listCannedResponses,
   listCategories,
+  listSavedViews,
   listTags,
   listTeamsForTransfer,
   listTicketCustomFields,
@@ -141,6 +145,10 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
   const [tagFilter, setTagFilter] = useState<string>('__all__');
   const [searchText, setSearchText] = useState('');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(initialTicketId);
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<string[]>([]);
+  const [saveViewName, setSaveViewName] = useState('');
+  const [showSaveView, setShowSaveView] = useState(false);
+  const canBulk = useAuthStore((s) => s.permissions.includes('tickets:bulk'));
   const [customFieldDrafts, setCustomFieldDrafts] = useState<
     Record<string, Record<string, unknown>>
   >({});
@@ -204,6 +212,60 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
   const { data: ticketCustomFields = [] } = useQuery({
     queryKey: ['inbox-ticket-custom-fields'],
     queryFn: listTicketCustomFields,
+  });
+
+  const { data: savedViews = [] } = useQuery({
+    queryKey: ['inbox-saved-views'],
+    queryFn: listSavedViews,
+  });
+
+  const saveViewMutation = useMutation({
+    mutationFn: () =>
+      createSavedView({
+        name: saveViewName.trim(),
+        scope: 'personal',
+        position: savedViews.length,
+        filters: {
+          view: activeView,
+          ...(statusFilter !== '__all__' ? { status: [statusFilter as TicketStatus] } : {}),
+          ...(categoryFilter !== '__all__' ? { category_id: categoryFilter } : {}),
+          ...(tagFilter !== '__all__' ? { tag_ids: [tagFilter] } : {}),
+          ...(searchText.trim() ? { q: searchText.trim() } : {}),
+        },
+      }),
+    onSuccess: () => {
+      setSaveViewName('');
+      setShowSaveView(false);
+      pushToast({ tone: 'success', title: 'Saved view created' });
+      void queryClient.invalidateQueries({ queryKey: ['inbox-saved-views'] });
+    },
+  });
+
+  const deleteSavedViewMutation = useMutation({
+    mutationFn: deleteSavedView,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['inbox-saved-views'] });
+    },
+  });
+
+  const bulkMutation = useMutation({
+    mutationFn: executeBulkTicketAction,
+    onSuccess: (res) => {
+      setBulkSelectedIds([]);
+      pushToast({
+        tone: 'success',
+        title: `Updated ${res.updated_count} ticket(s)`,
+        description: res.failed.length > 0 ? `${res.failed.length} failed` : undefined,
+      });
+      refreshTicketQueries();
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Bulk action failed',
+        description: err instanceof ApiClientError ? err.message : 'Unable to execute bulk action',
+      });
+    },
   });
 
   const activeTicketFromList = useMemo(
@@ -659,6 +721,113 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
               />
             </div>
           )}
+
+          {/* Saved Views bar (S2.7) */}
+          <div className="space-y-1.5 pt-0.5">
+            <div className="flex items-center justify-between text-[11px] text-[var(--color-ink-muted)]">
+              <span>Saved views</span>
+              <button
+                type="button"
+                onClick={() => setShowSaveView((v) => !v)}
+                className="text-[var(--color-accent)] hover:underline cursor-pointer"
+              >
+                {showSaveView ? 'Cancel' : '+ Save current'}
+              </button>
+            </div>
+            {showSaveView && (
+              <div className="flex items-center gap-1.5">
+                <Input
+                  aria-label="Saved view name"
+                  value={saveViewName}
+                  onChange={(e) => setSaveViewName(e.target.value)}
+                  placeholder="View name…"
+                  className="h-7 text-xs"
+                />
+                <Button
+                  size="sm"
+                  disabled={!saveViewName.trim()}
+                  isLoading={saveViewMutation.isPending}
+                  onClick={() => saveViewMutation.mutate()}
+                >
+                  Save
+                </Button>
+              </div>
+            )}
+            {savedViews.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {savedViews.map((sv) => (
+                  <span
+                    key={sv.id}
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 py-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (sv.filters.view) setActiveView(sv.filters.view);
+                        setStatusFilter(sv.filters.status?.[0] ?? '__all__');
+                        setCategoryFilter(sv.filters.category_id ?? '__all__');
+                        setTagFilter(sv.filters.tag_ids?.[0] ?? '__all__');
+                        setSearchText(sv.filters.q ?? '');
+                      }}
+                      className="cursor-pointer hover:text-[var(--color-accent)]"
+                    >
+                      {sv.name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete view ${sv.name}`}
+                      onClick={() => deleteSavedViewMutation.mutate(sv.id)}
+                      className="text-[var(--color-ink-muted)] hover:text-rose-500 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Bulk Action Bar (S2.7) */}
+          {canBulk && bulkSelectedIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-accent)] bg-[var(--color-accent-soft)]/40 px-2.5 py-1.5 text-[11px]">
+              <span className="font-semibold text-[var(--color-ink)]">
+                {bulkSelectedIds.length} selected
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isLoading={bulkMutation.isPending}
+                  onClick={() =>
+                    bulkMutation.mutate({
+                      ticket_ids: bulkSelectedIds,
+                      action: 'priority',
+                      params: { priority: 'high' },
+                    })
+                  }
+                >
+                  High
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isLoading={bulkMutation.isPending}
+                  onClick={() =>
+                    bulkMutation.mutate({
+                      ticket_ids: bulkSelectedIds,
+                      action: 'status',
+                      params: { status: 'resolved' },
+                    })
+                  }
+                >
+                  Resolve
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setBulkSelectedIds([])}>
+                  Clear
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div ref={listParentRef} className="flex-1 overflow-y-auto">
@@ -712,9 +881,27 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
-                        {ticket.contact?.name ?? ticket.contact?.email ?? 'Anonymous visitor'}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {canBulk && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ticket ${ticket.code}`}
+                            checked={bulkSelectedIds.includes(ticket.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              setBulkSelectedIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, ticket.id]
+                                  : prev.filter((id) => id !== ticket.id),
+                              );
+                            }}
+                          />
+                        )}
+                        <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                          {ticket.contact?.name ?? ticket.contact?.email ?? 'Anonymous visitor'}
+                        </span>
+                      </div>
                       <span className="shrink-0 font-mono text-[10px] text-[var(--color-ink-muted)]">
                         {formatRelativeTime(ticket.last_message_at)}
                       </span>

@@ -25,6 +25,10 @@ function createBindableContactTicketsLookup(): ContactTicketsLookupPort & {
       delegate.findRecentTicketsForContact(contactId, actor, limit),
     listTicketsForContact: (contactId, actor, cursor, limit) =>
       delegate.listTicketsForContact(contactId, actor, cursor, limit),
+    reassignTicketsForMergedContact: (sourceContactId, targetContactId) =>
+      delegate.reassignTicketsForMergedContact
+        ? delegate.reassignTicketsForMergedContact(sourceContactId, targetContactId)
+        : Promise.resolve(0),
   };
 }
 

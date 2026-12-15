@@ -13,7 +13,7 @@ flowchart LR
     API --> MDB[(MongoDB cloud<br/>replica set)]
     API -.optional.-> RDS[(Redis cloud)]
     API --> DISK[(/var/lib/kconnect/uploads)]
-    API --> SMTP[SMTP provider]
+    API --> SMTP[Cloudflare Email Service]
 ```
 
 Suggested domains: `app.example.com` (dashboard), `api.example.com` (API + Socket.IO), `chat.example.com` (widget assets) — or a single domain with path routing. Choose one and keep CORS/cookies consistent.

@@ -247,6 +247,31 @@ export class WidgetService {
     ticket: { id: string; code: string; status: string };
     isDuplicate: boolean;
   }> {
+    // FR-CON-005 / docs/11-security.md §9: blocked contact messages silently rejected with generic response
+    const contact = await this.contactRepo.findById(session.contactId);
+    if (contact?.isBlocked) {
+      const nowIso = new Date().toISOString();
+      return {
+        message: {
+          id: '000000000000000000000000',
+          ticket_id: '000000000000000000000000',
+          sender_type: 'contact',
+          type: 'text',
+          content: input.content,
+          attachment_ids: [],
+          client_message_id: input.client_message_id ?? null,
+          delivery_status: 'sent',
+          created_at: nowIso,
+        },
+        ticket: {
+          id: '000000000000000000000000',
+          code: 'KC-000000',
+          status: 'open',
+        },
+        isDuplicate: false,
+      };
+    }
+
     const result = await this.messagesService.sendMessageAsContact({
       contactId: session.contactId,
       channelId: session.channelId,

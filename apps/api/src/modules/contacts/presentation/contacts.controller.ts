@@ -14,6 +14,7 @@ import {
   contactTicketsQuerySchema,
   createContactRequestSchema,
   listContactsQuerySchema,
+  mergeContactRequestSchema,
   objectIdSchema,
   updateContactRequestSchema,
   type ContactDetailResponse,
@@ -22,10 +23,11 @@ import {
   type ContactTicketsQuery,
   type CreateContactRequest,
   type ListContactsQuery,
+  type MergeContactRequest,
   type UpdateContactRequest,
 } from '@kconnect/shared';
 import type { Request } from 'express';
-import { CurrentUser } from '../../../common/auth/auth.decorator';
+import { CurrentUser, Roles } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import {
   withCursorMeta,
@@ -115,5 +117,23 @@ export class ContactsController {
       next_cursor: page.nextCursor,
       has_more: page.hasMore,
     });
+  }
+
+  @Post(':id/merge')
+  @Roles('manager', 'admin')
+  @HttpCode(HttpStatus.OK)
+  async mergeContact(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
+    @Body(new ZodValidationPipe(mergeContactRequestSchema)) body: MergeContactRequest,
+    @Req() req: Request,
+  ): Promise<ContactResponse> {
+    const { contact } = await this.contactsService.mergeContacts(
+      actor,
+      id,
+      body.source_contact_id,
+      extractHttpAuditContext(req),
+    );
+    return presentContact(contact);
   }
 }

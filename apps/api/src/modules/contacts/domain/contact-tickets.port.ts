@@ -21,4 +21,8 @@ export interface ContactTicketsLookupPort {
     cursor: string | undefined,
     limit: number,
   ): Promise<ContactTicketsCursorPage>;
+  reassignTicketsForMergedContact?(
+    sourceContactId: string,
+    targetContactId: string,
+  ): Promise<number>;
 }

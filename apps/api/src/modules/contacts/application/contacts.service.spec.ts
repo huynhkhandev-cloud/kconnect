@@ -112,6 +112,25 @@ class InMemoryContactRepository implements ContactRepository {
     });
   }
 
+  async findIdsByQuery(q: string, limit = 50): Promise<string[]> {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return Promise.resolve([]);
+    const matches: string[] = [];
+    for (const contact of this.store.values()) {
+      if (contact.deletedAt || contact.mergedIntoContactId) continue;
+      if (
+        contact.name?.toLowerCase().includes(needle) ||
+        contact.email?.toLowerCase().includes(needle) ||
+        contact.phone?.toLowerCase().includes(needle) ||
+        contact.externalId?.toLowerCase().includes(needle)
+      ) {
+        matches.push(contact.id);
+        if (matches.length >= limit) break;
+      }
+    }
+    return Promise.resolve(matches);
+  }
+
   async update(id: string, patch: UpdateContactRecordInput): Promise<ContactEntity | null> {
     const existing = this.store.get(id);
     if (!existing) return Promise.resolve(null);

@@ -22,7 +22,7 @@ flowchart LR
     API[(KConnect API<br/>NestJS)] --> DB[(MongoDB)]
     API --> R[(Redis<br/>optional MVP)]
     API --> FS[(Server disk<br/>uploads)]
-    API --> SMTP[SMTP / transactional mail]
+    API --> SMTP[Cloudflare Email Service]
     H[Host website] -. embeds .-> V
 ```
 
@@ -59,7 +59,7 @@ kconnect/
 | Jobs | `@nestjs/schedule` (MVP); BullMQ + Redis when jobs get heavy or multi-instance | Behind a `JobScheduler` port |
 | Events | `@nestjs/event-emitter` | In-process domain events; outbox pattern before going multi-instance |
 | Logging | `nestjs-pino` | JSON logs with request correlation |
-| Mail | `nodemailer` behind a `MailPort` | SMTP in MVP |
+| Mail | `CloudflareMailAdapter` behind a `MailPort` | Cloudflare Email Service REST API (no extra dependency) |
 | Files | Local disk behind `StorageService` | Swap to S3/MinIO without touching use cases |
 | Dashboard | Next.js + TanStack Query + Zustand + `socket.io-client` | Server state in Query, UI state in Zustand, URL for filters |
 | Widget | TypeScript + esbuild/Vite lib mode, Shadow DOM | No framework, tiny runtime |

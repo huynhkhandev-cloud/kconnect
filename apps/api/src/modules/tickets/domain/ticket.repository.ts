@@ -70,6 +70,7 @@ export interface ListTicketsFilter {
   contactId?: string;
   slaStatus?: SlaStatus[];
   q?: string;
+  contactIdsForSearch?: string[];
   createdFrom?: Date;
   createdTo?: Date;
   view?: TicketView;
@@ -172,6 +173,12 @@ export interface TicketRepository {
   countActiveTicketsByAssignee(): Promise<Map<string, number>>;
   findTicketsDueForSlaCheck(now: Date, limit: number): Promise<TicketEntity[]>;
   updateSlaState(ticketId: string, sla: TicketSlaStateEntity): Promise<TicketEntity | null>;
+  markTicketMerged(sourceId: string, targetId: string, now: Date): Promise<TicketEntity | null>;
+  incrementMessageCountForMerge(
+    targetId: string,
+    addedMessages: number,
+    now: Date,
+  ): Promise<TicketEntity | null>;
   explainInboxQuery(
     actor: AuthenticatedUser,
     filter: ListTicketsFilter,

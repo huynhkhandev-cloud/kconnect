@@ -345,4 +345,16 @@ export class TicketMessageMongoRepository implements TicketMessageRepository {
 
     return ids.map((id) => id.toHexString());
   }
+
+  async reassignMessagesToTicket(sourceTicketId: string, targetTicketId: string): Promise<number> {
+    if (!isValidObjectId(sourceTicketId) || !isValidObjectId(targetTicketId)) {
+      return 0;
+    }
+    const res = await this.messageModel
+      .updateMany(applySoftDeleteFilter({ ticket_id: new Types.ObjectId(sourceTicketId) }), {
+        $set: { ticket_id: new Types.ObjectId(targetTicketId) },
+      })
+      .exec();
+    return res.modifiedCount;
+  }
 }

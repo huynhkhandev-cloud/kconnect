@@ -9,10 +9,15 @@ import { ChannelsModule } from '../channels';
 import { CONTACT_TICKETS_LOOKUP, type ContactTicketsLookupPort } from '../contacts';
 import { TEAM_OPEN_TICKETS_CHECKER, type TeamOpenTicketsChecker } from '../teams';
 import { MessagesService } from './application/messages.service';
+import { SavedViewsService } from './application/saved-views.service';
 import { TicketAssignmentService } from './application/ticket-assignment.service';
+import { TicketOperationsService } from './application/ticket-operations.service';
 import { TicketsService } from './application/tickets.service';
+import { SAVED_VIEW_REPOSITORY } from './domain/saved-view.repository';
 import { TICKET_REPOSITORY } from './domain/ticket.repository';
 import { TICKET_MESSAGE_REPOSITORY } from './domain/ticket-message.repository';
+import { SavedViewMongoRepository } from './infrastructure/saved-view.mongo-repository';
+import { SavedView, SavedViewSchema } from './infrastructure/schemas/saved-view.schema';
 import { TicketDocument, TicketSchema } from './infrastructure/schemas/ticket.schema';
 import {
   TicketActivityDocument,
@@ -25,6 +30,7 @@ import {
 import { TicketMongoRepository } from './infrastructure/ticket.mongo-repository';
 import { TicketMessageMongoRepository } from './infrastructure/ticket-message.mongo-repository';
 import { MessagesController } from './presentation/messages.controller';
+import { SavedViewsController } from './presentation/saved-views.controller';
 import { TicketsController } from './presentation/tickets.controller';
 
 interface BindablePort<T> {
@@ -58,9 +64,10 @@ class BindableAttachmentLinker implements AttachmentLinkerPort, BindablePort<Att
       { name: TicketDocument.name, schema: TicketSchema },
       { name: TicketActivityDocument.name, schema: TicketActivitySchema },
       { name: TicketMessageDocument.name, schema: TicketMessageSchema },
+      { name: SavedView.name, schema: SavedViewSchema },
     ]),
   ],
-  controllers: [TicketsController, MessagesController],
+  controllers: [TicketsController, MessagesController, SavedViewsController],
   providers: [
     TicketMongoRepository,
     {
@@ -72,9 +79,16 @@ class BindableAttachmentLinker implements AttachmentLinkerPort, BindablePort<Att
       provide: TICKET_MESSAGE_REPOSITORY,
       useExisting: TicketMessageMongoRepository,
     },
+    SavedViewMongoRepository,
+    {
+      provide: SAVED_VIEW_REPOSITORY,
+      useExisting: SavedViewMongoRepository,
+    },
     TicketsService,
     MessagesService,
     TicketAssignmentService,
+    TicketOperationsService,
+    SavedViewsService,
     {
       provide: ATTACHMENT_LINKER,
       useClass: BindableAttachmentLinker,

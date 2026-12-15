@@ -285,6 +285,11 @@ export class TicketsService {
     nextCursor: string | null;
     hasMore: boolean;
   }> {
+    const contactIdsForSearch =
+      query.q && query.q.trim().length > 0
+        ? await this.contactRepo.findIdsByQuery(query.q.trim(), 50)
+        : undefined;
+
     const page = await this.ticketRepo.list(actor, {
       status: query.status,
       priority: query.priority,
@@ -296,6 +301,7 @@ export class TicketsService {
       contactId: query.contact_id,
       slaStatus: query.sla_status,
       q: query.q,
+      contactIdsForSearch,
       createdFrom: query.created_from ? new Date(query.created_from) : undefined,
       createdTo: query.created_to ? new Date(query.created_to) : undefined,
       view: query.view,

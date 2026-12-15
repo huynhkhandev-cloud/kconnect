@@ -16,6 +16,7 @@ export interface ContactRepository {
   findByExternalId(externalId: string): Promise<ContactEntity | null>;
   findByEmail(email: string, options?: { verifiedOnly?: boolean }): Promise<ContactEntity | null>;
   list(filter: ListContactsFilter): Promise<PaginatedContactsResult>;
+  findIdsByQuery(q: string, limit?: number): Promise<string[]>;
   update(id: string, patch: UpdateContactRecordInput): Promise<ContactEntity | null>;
   addVisitorIds(id: string, visitorIds: string[]): Promise<ContactEntity | null>;
   markMergedInto(sourceContactId: string, targetContactId: string): Promise<boolean>;

@@ -28,4 +28,5 @@ export interface TicketMessageRepository {
     targetSenderTypes: readonly MessageSenderType[],
     readAt: Date,
   ): Promise<string[]>;
+  reassignMessagesToTicket(sourceTicketId: string, targetTicketId: string): Promise<number>;
 }

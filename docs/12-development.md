@@ -11,7 +11,7 @@ How to set up, run and work on KConnect locally. **No Docker is required**: Mong
 | Git | ≥ 2.40 | |
 | MongoDB | Cloud replica set (managed) | A dedicated **dev database** per developer or shared `kconnect_dev` |
 | Redis | Cloud (managed), optional in MVP | Needed only for BullMQ/Socket.IO adapter later |
-| SMTP | Dev mailbox (e.g. a sandbox SMTP service) | Never use production mail credentials locally |
+| Cloudflare Email Service | Account id + API token ("Email Sending Write"), sender domain onboarded | Leave empty locally to skip sending; never commit the token |
 
 Network: add your IP to the MongoDB/Redis allow-lists, and use TLS connection strings.
 
@@ -98,7 +98,7 @@ Local payments without SePay: `npm run sepay:simulate -- --code <PAYMENT_CODE> -
 | `JWT_ACCESS_TTL_SECONDS` | `900` | 15 min |
 | `REFRESH_TOKEN_TTL_DAYS` | `7` | |
 | `APP_ENCRYPTION_KEY` | base64 32 bytes | Encrypt secrets stored in DB |
-| `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASSWORD` `MAIL_FROM` | — | Outbound mail |
+| `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_EMAIL_API_TOKEN` `MAIL_FROM` | — | Outbound mail through the Cloudflare Email Service REST API; both Cloudflare values empty = mail is logged and skipped |
 | `STORAGE_DRIVER` | `local_disk` | `local_disk` \| `s3` (later) |
 | `UPLOAD_DIR` | `./var/uploads` | Absolute path in production, outside the repo |
 | `MAX_UPLOAD_BYTES` | `10485760` | 10 MB |

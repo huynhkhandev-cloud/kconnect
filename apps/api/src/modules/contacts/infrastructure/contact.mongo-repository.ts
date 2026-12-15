@@ -302,4 +302,15 @@ export class ContactMongoRepository implements ContactRepository {
       .exec();
     return res.modifiedCount === 1;
   }
+
+  async findIdsByQuery(q: string, limit = 50): Promise<string[]> {
+    const trimmed = q.trim();
+    if (!trimmed) return [];
+    const safeRegex = new RegExp(escapeRegexLiteral(trimmed), 'i');
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      $or: trusted([{ name: safeRegex }, { email: safeRegex }, { phone: safeRegex }]),
+    });
+    const docs = await this.contactModel.find(filter).select({ _id: 1 }).limit(limit).exec();
+    return docs.map((d) => d._id.toHexString());
+  }
 }

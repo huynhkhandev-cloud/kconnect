@@ -425,12 +425,21 @@ export class TicketMongoRepository
 
     if (filter.q && filter.q.trim().length > 0) {
       const safeRegex = new RegExp(escapeRegexLiteral(filter.q.trim()), 'i');
+      const orClauses: Record<string, unknown>[] = [
+        { code: safeRegex },
+        { subject: safeRegex },
+        { last_message_preview: safeRegex },
+      ];
+      if (filter.contactIdsForSearch && filter.contactIdsForSearch.length > 0) {
+        const contactOids = filter.contactIdsForSearch
+          .filter(isValidObjectId)
+          .map((id) => new Types.ObjectId(id));
+        if (contactOids.length > 0) {
+          orClauses.push({ contact_id: trusted({ $in: contactOids }) });
+        }
+      }
       andClauses.push({
-        $or: trusted([
-          { code: safeRegex },
-          { subject: safeRegex },
-          { last_message_preview: safeRegex },
-        ]),
+        $or: trusted(orClauses),
       });
     }
 
@@ -1175,5 +1184,67 @@ export class TicketMongoRepository
       )
       .exec();
     return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async markTicketMerged(
+    sourceId: string,
+    targetId: string,
+    now: Date,
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(sourceId) || !isValidObjectId(targetId)) {
+      return null;
+    }
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(sourceId) }),
+        {
+          $set: {
+            status: 'closed',
+            closed_at: now,
+            merged_into_ticket_id: new Types.ObjectId(targetId),
+            queued_at: null,
+          },
+          $inc: { version: 1 },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async incrementMessageCountForMerge(
+    targetId: string,
+    addedMessages: number,
+    now: Date,
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(targetId)) {
+      return null;
+    }
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(targetId) }),
+        {
+          $inc: { message_count: Math.max(0, addedMessages), version: 1 },
+          $set: { updated_at: now },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async reassignTicketsForMergedContact(
+    sourceContactId: string,
+    targetContactId: string,
+  ): Promise<number> {
+    if (!isValidObjectId(sourceContactId) || !isValidObjectId(targetContactId)) {
+      return 0;
+    }
+    const res = await this.ticketModel
+      .updateMany(applySoftDeleteFilter({ contact_id: new Types.ObjectId(sourceContactId) }), {
+        $set: { contact_id: new Types.ObjectId(targetContactId) },
+      })
+      .exec();
+    return res.modifiedCount;
   }
 }

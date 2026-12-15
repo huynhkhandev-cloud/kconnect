@@ -1,11 +1,15 @@
 import type {
   AttachmentResponse,
+  BulkTicketsRequest,
+  BulkTicketsResponse,
   CannedResponseDto,
   CategoryResponse,
   ContactDetailResponse,
   ContactResponse,
+  CreateSavedViewRequest,
   CustomFieldDefinitionResponse,
   NotificationResponse,
+  SavedViewResponse,
   SendMessageRequest,
   TagResponse,
   TeamResponse,
@@ -236,4 +240,43 @@ export function listTeamsForTransfer(): Promise<TeamResponse[]> {
 
 export function listUsersForTransfer(): Promise<UserResponse[]> {
   return apiClient.request<UserResponse[]>('/users?limit=100');
+}
+
+export function listSavedViews(): Promise<SavedViewResponse[]> {
+  return apiClient.request<SavedViewResponse[]>('/saved-views');
+}
+
+export function createSavedView(payload: CreateSavedViewRequest): Promise<SavedViewResponse> {
+  return apiClient.request<SavedViewResponse>('/saved-views', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function deleteSavedView(id: string): Promise<{ deleted: true }> {
+  return apiClient.request<{ deleted: true }>(`/saved-views/${id}`, { method: 'DELETE' });
+}
+
+export function executeBulkTicketAction(payload: BulkTicketsRequest): Promise<BulkTicketsResponse> {
+  return apiClient.request<BulkTicketsResponse>('/tickets/bulk', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function mergeTicketInto(
+  sourceTicketId: string,
+  targetTicketId: string,
+): Promise<TicketResponse> {
+  return apiClient.request<TicketResponse>(`/tickets/${sourceTicketId}/merge`, {
+    method: 'POST',
+    body: { target_ticket_id: targetTicketId },
+  });
+}
+
+export function setContactBlocked(contactId: string, isBlocked: boolean): Promise<ContactResponse> {
+  return apiClient.request<ContactResponse>(`/contacts/${contactId}`, {
+    method: 'PATCH',
+    body: { is_blocked: isBlocked },
+  });
 }

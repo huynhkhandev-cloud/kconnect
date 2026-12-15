@@ -414,6 +414,83 @@ export class ContactsService {
     return this.ticketsLookup.listTicketsForContact(id, actor, cursor, limit);
   }
 
+  /**
+   * Merges `sourceContactId` into `targetContactId` (FR-CON-005, T2.7.4):
+   * - Reassigns tickets & contact-authored messages to target
+   * - Combines visitor_ids, tag_ids, custom_fields, ticket_count
+   * - Soft-deletes source with merged_into_contact_id pointer
+   */
+  async mergeContacts(
+    actor: AuthenticatedUser,
+    targetContactId: string,
+    sourceContactId: string,
+    auditCtx: HttpAuditContext,
+  ): Promise<{ contact: ContactEntity; moved_tickets: number }> {
+    if (targetContactId === sourceContactId) {
+      throw new AppError('business_rule_violated', 'Cannot merge a contact into itself');
+    }
+
+    const [target, source] = await Promise.all([
+      this.contactRepo.findById(targetContactId),
+      this.contactRepo.findById(sourceContactId),
+    ]);
+    if (!target || !source) {
+      throw new AppError('contact_not_found', 'Source or target contact not found');
+    }
+
+    const movedTickets = this.ticketsLookup.reassignTicketsForMergedContact
+      ? await this.ticketsLookup.reassignTicketsForMergedContact(source.id, target.id)
+      : 0;
+
+    if (source.visitorIds.length > 0) {
+      await this.contactRepo.addVisitorIds(target.id, source.visitorIds);
+    }
+
+    const mergedTags = Array.from(new Set([...target.tagIds, ...source.tagIds]));
+    const mergedFields = { ...source.customFields, ...target.customFields };
+    const mergedNotes = [target.notes, source.notes]
+      .filter((n) => n.trim().length > 0)
+      .join('\n\n');
+
+    await this.contactRepo.markMergedInto(source.id, target.id);
+    await this.contactRepo.softDelete(source.id, new Date());
+
+    const updatedTarget = await this.contactRepo.update(target.id, {
+      name: target.name ?? source.name,
+      email: target.email ?? source.email,
+      phone: target.phone ?? source.phone,
+      externalId: target.externalId ?? source.externalId,
+      isIdentityVerified: target.isIdentityVerified || source.isIdentityVerified,
+      tagIds: mergedTags,
+      customFields: mergedFields,
+      notes: mergedNotes,
+    });
+
+    if (source.ticketCount > 0) {
+      await this.contactRepo.incrementTicketCount(target.id, source.ticketCount);
+    }
+
+    const finalTarget = (await this.contactRepo.findById(target.id)) ?? updatedTarget ?? target;
+
+    const auditEvent: AuditRecordEvent = {
+      actorType: 'user',
+      actorId: actor.id,
+      action: 'contact.merged',
+      entityType: 'contact',
+      entityId: finalTarget.id,
+      changes: {
+        before: { source_contact_id: source.id, target_contact_id: target.id },
+        after: { target_contact_id: finalTarget.id, moved_tickets: movedTickets },
+      },
+      ip: auditCtx.ip,
+      userAgent: auditCtx.userAgent,
+      requestId: auditCtx.requestId,
+    };
+    this.events.emit(DOMAIN_EVENTS.AUDIT_RECORD, auditEvent);
+
+    return { contact: finalTarget, moved_tickets: movedTickets };
+  }
+
   private emitIdentified(
     contact: ContactEntity,
     previousContactId: string | null,
