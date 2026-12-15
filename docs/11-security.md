@@ -14,6 +14,14 @@ Target baseline: **OWASP ASVS Level 2** for the API and dashboard, plus widget-s
 | Database | NoSQL injection, over-fetching | Schema validation, no raw objects into queries, projections, least-privilege DB user |
 | Infrastructure | Secret leakage, exposed Mongo/Redis | Env secrets, network allow-lists, TLS, separate credentials per environment |
 
+## 1b. Multi-tenant and billing security (SaaS, M5)
+
+- Tenant isolation is a security control: repositories enforce `workspace_id`, cross-tenant access returns `404`, and the isolation suite ([17 §9](17-saas-multitenancy.md)) blocks releases.
+- Billing endpoints are owner/admin only; payment amounts and status are never accepted from clients; plan changes happen only through verified invoices or audited admin actions.
+- The SePay webhook is authenticated (API key, optional HMAC + timestamp), size-limited, rate-limited, idempotent and never logs credentials ([19 §5](19-sepay-payments.md)).
+- Platform staff: mandatory 2FA, step-up auth for destructive actions, support mode audited in both logs, secrets never serialized ([20 §2, §4](20-platform-admin.md)).
+- Access tokens add `wid` (workspace), `wrole`, and `pr` (platform role) only when applicable; platform role is re-read from the database on each admin request.
+
 ## 2. Authentication
 
 - **Passwords**: argon2id (`memoryCost ≥ 19 MiB`, `timeCost ≥ 2`, `parallelism 1` as a minimum, tuned on the production host). Min length 10, check against a breached-password list when feasible; no composition rules that reduce entropy; no password hints.

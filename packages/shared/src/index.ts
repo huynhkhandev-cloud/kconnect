@@ -12,3 +12,4 @@ export * from './files.schema';
 export * from './canned-responses.schema';
 export * from './business-hours.schema';
 export * from './notifications.schema';
+export * from './widget.schema';

@@ -14,7 +14,7 @@ const config: Config = {
     },
   },
   coverageDirectory: './coverage',
-  testEnvironment: 'node',
+  testEnvironment: 'jsdom',
 };
 
 export default config;

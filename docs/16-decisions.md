@@ -25,7 +25,7 @@ Format: **Status** (`accepted` / `superseded by D-xxx` / `proposed`) · **Contex
 - **Consequences**: Lower local overhead; developers need network access and IP allow-listing; E2E and CI avoid containers; production process management by PM2/systemd.
 
 ## D-004 — Single tenant, single instance for MVP
-- **Status**: accepted
+- **Status**: partially superseded by D-016 (tenancy); single-instance part still accepted
 - **Context**: One organization, one server, simplicity first.
 - **Decision**: No `organization_id` in MVP; one API instance (in-memory Socket.IO adapter, in-process scheduler, local-disk uploads).
 - **Consequences**: Fastest delivery; multi-tenant would need a data migration (`organization_id` on every collection) — see open question Q8; scale-out path documented ([03 §8](03-architecture.md)) so single-instance assumptions are isolated behind ports (`StorageService`, `JobScheduler`).
@@ -107,3 +107,33 @@ Format: **Status** (`accepted` / `superseded by D-xxx` / `proposed`) · **Contex
 - **Decision**: What we chose (and what we rejected, briefly).
 - **Consequences**: Benefits, costs, follow-ups.
 ```
+
+## D-016 — Pooled multi-tenancy with `workspace_id` (SaaS)
+- **Status**: accepted (2026-12-15); supersedes the single-tenant part of D-004
+- **Context**: The product becomes a paid SaaS: many customer organizations, plans, quotas, payments.
+- **Decision**: One database, shared collections, `workspace_id` on every tenant-owned document and as the first key of every compound index; tenant context via `AsyncLocalStorage` enforced by `TenantScopedRepository` and a Mongoose plugin; users are global identities with per-workspace memberships; platform collections carry no tenant.
+- **Consequences**: Cheapest to operate on managed Mongo; isolation depends on code discipline, so a mandatory isolation test suite and lint rules are part of the definition of done; a dedicated-database tier remains possible later; see [17](17-saas-multitenancy.md).
+
+## D-017 — Entitlements via a feature catalog; "bucket" = metered quota allowance
+- **Status**: accepted (open question Q13)
+- **Context**: Plans, limits, add-ons and per-workspace overrides must change without code releases.
+- **Decision**: `features` catalog + `plans.entitlements` map; one `EntitlementService` is the only decision point (modules never compare plan codes); metered resources use `usage_buckets` consumed atomically with idempotency keys; gauges are counted from data.
+- **Consequences**: New plans/limits are data changes; slightly more complex than hard-coded limits; needs cache invalidation and feature-matrix tests; see [18](18-billing-plans-quotas.md).
+
+## D-018 — New workspaces start on a permanent Free plan; lapse falls back to Free
+- **Status**: accepted (2026-12-15)
+- **Context**: Product wants zero-friction signup; payments are manual bank transfers, so recurring auto-charge is impossible.
+- **Decision**: Signup creates an `active` workspace on the default Free plan (no payment, no expiry). Paid subscriptions are prepaid periods; an unpaid renewal auto-downgrades to Free after a grace period, locking (never deleting) resources above Free limits. Suspension is only for abuse/disputes. A paid-plan trial is an optional later feature.
+- **Consequences**: Better conversion and no punitive data loss; must implement "lock over-limit resources" and restoration carefully; Free abuse controls required (Q14).
+
+## D-019 — Payments by SePay bank transfer with payment-code matching
+- **Status**: accepted (SePay specifics to verify: Q11)
+- **Context**: Vietnamese customers pay by bank transfer/VietQR; no card processor.
+- **Decision**: Invoice-based checkout; unique payment code in the transfer content; SePay webhook (API-key auth, optional HMAC) stores every transaction idempotently by SePay id and matches by code; poller job reconciles missed webhooks; manual queue for unmatched; overpayments become credit balance.
+- **Consequences**: No card data and low fees; confirmation depends on bank/SePay latency; reconciliation tooling is mandatory; renewals need user action (reminders); see [19](19-sepay-payments.md).
+
+## D-020 — Platform admin via separate console plus audited support mode
+- **Status**: accepted
+- **Context**: Staff must manage every workspace and every existing feature.
+- **Decision**: Platform roles (`super_admin`, `finance`, `support`) with a dedicated `/admin` console for platform concerns, and an impersonation-style **support mode** that reuses the normal dashboard with workspace-admin rights, read-only by default, time-boxed, audited in both logs and visible to workspace owners; secrets and private notes are never exposed.
+- **Consequences**: No duplicated tenant screens in the console; strict controls (mandatory 2FA, step-up, audit) are part of the feature; see [20](20-platform-admin.md).

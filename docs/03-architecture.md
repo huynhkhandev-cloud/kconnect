@@ -9,6 +9,8 @@
 5. **Simple where simple is enough.** Supporting modules (tags, canned responses) may use a thinner structure; do not force every layer everywhere (YAGNI).
 6. **Data as configuration.** Routing rules, SLA, automation, custom fields are stored as data and editable by admins.
 
+7. **Tenant-aware by construction (SaaS, M5).** Nothing queries data without a tenant context; entitlements are decided only by `EntitlementService`; billing and platform-admin modules (`workspaces`, `billing`, `entitlements`, `payments`, `platform-admin`) follow the same layering and events ([17](17-saas-multitenancy.md)–[20](20-platform-admin.md)).
+
 ## 2. System context
 
 ```mermaid

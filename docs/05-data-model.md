@@ -60,6 +60,8 @@ erDiagram
 | `domain_event_outbox` | infrastructure | Added before multi-instance (see architecture §5.1) |
 | `api_tokens`, `webhook_endpoints`, `webhook_deliveries` | integrations | V3 |
 
+> **SaaS (M5)**: when multi-tenancy is enabled ([17](17-saas-multitenancy.md)) every tenant-owned collection below gains a required `workspace_id` (first key of each index; uniqueness is per workspace), `users` becomes a global identity and its `role`, `availability` and load fields move to `workspace_members`. New collections (`workspaces`, `workspace_members`, `workspace_invitations`, `plans`, `features`, `plan_prices`, `add_on_packs`, `subscriptions`, `subscription_events`, `usage_buckets`, `usage_events`, `invoices`, `payments`, `payment_transactions`, `platform_settings`, `platform_audit_logs`, `announcements`) are specified in [17](17-saas-multitenancy.md), [18](18-billing-plans-quotas.md), [19](19-sepay-payments.md) and [20](20-platform-admin.md).
+
 ## 2. Identity & access
 
 ### 2.1 `users`

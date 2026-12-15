@@ -102,6 +102,10 @@ Rules: deterministic waits (`expect.poll`, web-first assertions), no fixed `slee
 - Negative tests: NoSQL operator injection (`{"$ne": null}` in login/filters), prototype-pollution keys, oversized payloads, malformed ObjectIds, path traversal in file ids, SSRF URLs in webhooks, ReDoS patterns in rule regexes.
 - CI: `npm audit --audit-level=high`, secret scanning, ESLint security plugin; periodically OWASP ZAP baseline scan against staging.
 
+### 8.1 SaaS tests (M5)
+
+Tenant isolation suite, entitlement/bucket concurrency tests (T-BIL-01/02), billing state machine with a fake clock, SePay webhook auth/idempotency/matching tests (T-PAY-01…09), platform-admin permission matrix and support-mode tests, and E2E-09 (Free signup → upgrade → simulated SePay payment → plan active), E2E-10 (quota exhausted → upgrade prompt → top-up), E2E-11 (staff support mode, audit visible to owner). Details in [17 §9](17-saas-multitenancy.md), [18 §9](18-billing-plans-quotas.md), [19 §9](19-sepay-payments.md), [20 §7](20-platform-admin.md).
+
 ## 9. CI pipeline (suggested stages)
 
 1. Install (`npm ci`) → cache `~/.npm`.

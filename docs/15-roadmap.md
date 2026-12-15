@@ -11,6 +11,7 @@ Phases map to the priority column in [02-requirements.md](02-requirements.md): *
 | **M2 Routing & SLA (V2a)** | Routing rules, auto-assignment, categories/tags, business hours, SLA | 4–5 weeks |
 | **M3 Automation & Email (V2b)** | Rule engine, email channel, CSAT, reports, custom fields | 4–5 weeks |
 | **M4 Intelligence & Omnichannel (V3)** | AI assist, KB, Zalo/Facebook, skill routing, escalation, API tokens/webhooks, live board | 6+ weeks |
+| **M5 SaaS (P3)** | Multi-tenant workspaces, Free + paid plans, quotas/buckets, SePay payments, platform admin console, support mode | 10–12 weeks |
 
 Team assumption: 2 backend, 1–2 frontend, 1 QA/DevOps part-time.
 
@@ -93,6 +94,29 @@ Exit: T-AUT-01/02 green; report numbers verified against a seeded dataset; E2E-0
 | 4.8 | Live board and supervisor view | FR-RPT-005 |
 | 4.9 | Scale-out readiness: Redis adapter, BullMQ, event outbox, S3 storage (execute only if triggers in [14 §10](14-deployment.md) occur) | — |
 
+## 5b. M5 — SaaS: Workspaces, Plans, Quotas, SePay, Platform Admin
+
+Designs: [17](17-saas-multitenancy.md), [18](18-billing-plans-quotas.md), [19](19-sepay-payments.md), [20](20-platform-admin.md). Ordering: tenancy first (everything depends on it), then entitlements, then payments, then the admin console and support mode, then hardening. Task tracker epic: **EPIC-6**.
+
+| # | Story | Req |
+|---|-------|-----|
+| 6.1 | Tenancy foundation: `TenantContext`, tenant-scoped repositories, Mongoose plugin, lint rules | FR-TEN-001/002 |
+| 6.2 | Workspace and membership model, auth changes (global users, switch workspace, invitations) | FR-WSP-003/004/005 |
+| 6.3 | Single-tenant → multi-tenant data migration with feature flag | FR-TEN-003 |
+| 6.4 | Signup, onboarding and Free workspace creation, anti-abuse | FR-WSP-001/002/007 |
+| 6.5 | Feature catalog, plans, prices, entitlement resolution and cache | FR-PLN-001…004, FR-QTA-001 |
+| 6.6 | Quotas and buckets: gauges, meters, atomic consumption, rollover, warnings, enforcement points | FR-QTA-002…007 |
+| 6.7 | Subscriptions and invoicing: checkout, proration, renewal, dunning, auto-downgrade to Free | FR-SUB-001…006, FR-INV-001/003 |
+| 6.8 | SePay payments: webhook, matching, QR page, poller, reconciliation, simulator | FR-PAY-001…008 |
+| 6.9 | Customer billing UI, workspace switcher, usage meters, public pricing page | FR-QTA-006, FR-INV-002 |
+| 6.10 | Platform admin API: roles, guards, step-up auth, audit, settings | FR-PLT-001/007/008/009 |
+| 6.11 | Platform admin console UI: dashboard, workspaces, plans, billing, users | FR-PLT-002…006 |
+| 6.12 | Support mode and cross-workspace search | FR-SUP-001…005 |
+| 6.13 | Tenant-aware realtime, storage, jobs, widget and email; lifecycle (suspend, export, purge) | FR-WSP-006, FR-TEN-001 |
+| 6.14 | SaaS security review, isolation E2E, load test, legal pages, runbooks, launch checklist | NFR-TEN/BIL |
+
+Exit: isolation suite green; Free signup → upgrade → SePay payment → plan active works end-to-end in staging with the simulator and in SePay test mode; reconciliation difference 0; platform admin matrix tests pass; E2E-09/10/11 pass.
+
 ## 6. Cross-cutting backlog (continuous)
 
 - Observability: Sentry release tracking, dashboards for key metrics, alert tuning.
@@ -126,4 +150,10 @@ Exit: T-AUT-01/02 green; report numbers verified against a seeded dataset; E2E-0
 | Q5 | Will agents need a mobile app/PWA with push notifications? | M2 |
 | Q6 | Which LLM provider (if any) for V3 classification and data-residency constraints? | M4 |
 | Q7 | Legal retention periods and who is the data-protection contact? | M3 |
-| Q8 | Do we plan to host multiple organizations (multi-tenant) later? (affects `organization_id`) | M2 |
+| Q8 | Do we plan to host multiple organizations (multi-tenant) later? (affects `organization_id`) | M2 — **resolved: yes, see D-016 (M5)** |
+| Q9 | Final plan names, limits and VND prices (the matrix in [18 §6](18-billing-plans-quotas.md) is illustrative) | M5 |
+| Q10 | VAT: are prices tax-inclusive, and who issues legal e-invoices (external accounting tool)? | M5 |
+| Q11 | SePay specifics to confirm: webhook auth mode (API key vs HMAC), IP allow-list, QR parameters, transactions API, sandbox | M5 |
+| Q12 | Receiving bank account(s) and legal entity that owns them; refund policy | M5 |
+| Q13 | Is "bucket" the metered quota allowance as defined in [18 §1](18-billing-plans-quotas.md), or a storage bucket per workspace (or both)? | M5 |
+| Q14 | Free-plan abuse policy: max Free workspaces per user, inactivity archive period | M5 |

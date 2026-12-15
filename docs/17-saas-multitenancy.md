@@ -42,7 +42,7 @@ Rules:
 ```ts
 {
   _id, name, slug,                       // slug: globally unique, [a-z0-9-]{3,40}, reserved words blocked
-  status: 'trialing'|'active'|'past_due'|'suspended'|'cancelled'|'deleted',
+  status: 'active'|'trialing'|'past_due'|'suspended'|'deleted',   // new workspaces start 'active' on the Free plan
   owner_user_id: ref → users,
   plan_id: ref → plans, subscription_id: ref → subscriptions,   // denormalized current state
   locale: 'vi'|'en', time_zone: string,
@@ -80,42 +80,51 @@ Add `platform_role?: 'super_admin'|'support'`, `default_workspace_id?`; remove `
 
 ## 5. Lifecycle
 
+Every new workspace starts on the **Free plan** (D-018): `status = active`, no payment, no expiry. Paid plans are reached by an upgrade payment. A lapsed paid subscription **falls back to Free** instead of being suspended; `suspended` is reserved for abuse, chargeback-style disputes and admin action.
+
 ```mermaid
 stateDiagram-v2
-    [*] --> trialing: signup
-    trialing --> active: first payment confirmed
-    trialing --> suspended: trial ended unpaid (after grace)
-    active --> past_due: renewal invoice overdue
-    past_due --> active: payment confirmed
-    past_due --> suspended: grace period ended
-    suspended --> active: payment confirmed
-    active --> cancelled: owner cancels (effective period end)
-    cancelled --> active: resubscribe before purge
-    suspended --> cancelled: 30 days
-    cancelled --> deleted: purge_after reached
+    [*] --> active_free: signup (Free plan)
+    active_free --> active_paid: first payment confirmed (upgrade)
+    active_free --> trialing: optional paid-plan trial (P1)
+    trialing --> active_paid: payment confirmed
+    trialing --> active_free: trial ended unpaid
+    active_paid --> past_due: renewal invoice overdue
+    past_due --> active_paid: payment confirmed
+    past_due --> active_free: grace period ended (auto-downgrade)
+    active_paid --> cancel_scheduled: owner cancels
+    cancel_scheduled --> active_free: period end
+    active_free --> suspended: admin/abuse action
+    active_paid --> suspended: admin/abuse action
+    suspended --> active_free: admin unsuspends (plan re-evaluated)
+    active_free --> deleted: owner/admin deletes (after purge_after)
     deleted --> [*]
 ```
 
+`workspaces.status` values: `active` (Free or paid; the plan is in `plan_id`), `trialing` (optional paid-plan trial), `past_due`, `suspended`, `deleted`.
+
 | Transition | Behaviour |
 |------------|-----------|
-| Signup | Self-serve: email, password, workspace name → creates user, workspace (`trialing`, trial plan, 14 days default), owner membership, default team/channel, seed settings. Email verification required before inviting others. |
-| Past due | Banner for owner/admins, email reminders (D-7, D-3, D-1, D+1, D+3, D+7). Product keeps working. |
-| Suspended | Agents can log in and see an unlock page; widget answers offline; inbound email paused (messages are queued up to 7 days); read-only export and billing remain; **no data deletion**. |
-| Cancelled | Access until period end, then behaves like suspended with "resubscribe" CTA. Data kept 30 days (`purge_after`). |
-| Deleted | After `purge_after`: purge job removes tenant data, uploads and counters in batches, writes a `platform_audit_logs` entry. Irreversible; confirmed by owner typing the slug. |
+| Signup | Self-serve: email, password, workspace name → creates user, workspace (`active`, **Free plan**), owner membership, default team and web-chat channel, seed settings. Email verification required before inviting others or enabling the widget on a public origin. Anti-abuse: disposable-email block list, one Free workspace limit per user (configurable, default 3), rate limits per IP. |
+| Upgrade | Owner picks a paid plan → invoice + SePay QR ([19](19-sepay-payments.md)); on payment the plan switches immediately and the paid period starts. |
+| Past due | Paid period ended without payment: banner for owner/admins, email reminders (D-7, D-3, D-1, D+1, D+3, D+7). Product keeps working with the paid plan during the grace period (default 7 days). |
+| Auto-downgrade to Free | After grace, the subscription ends and the workspace is on Free. **Nothing is deleted.** Resources over the Free limits are *locked, not removed*: extra members are set `disabled_by_plan` (oldest-created kept, owner always kept), extra channels/teams/rules become inactive (read-only), over-quota storage blocks new uploads. Upgrading again restores them automatically. The owner gets a "what changed" summary and can choose which members/channels to keep within 7 days before the lock is applied. |
+| Cancel | `cancel_at_period_end` → same downgrade at period end. |
+| Suspended | Used for abuse/dispute only, set by a platform admin with reason: agents can log in and see a notice; widget answers offline; inbound email paused (queued up to 7 days); read-only export and billing remain; **no data deletion**. |
+| Deleted | Owner (typing the slug) or platform admin schedules deletion; after `purge_after` (30 days) the purge job removes tenant data, uploads and counters in batches and writes a `platform_audit_logs` entry. Irreversible. Inactive Free workspaces (no login for 12 months) get warning emails then are archived, never silently deleted. |
 
 ## 6. Enforcement matrix by workspace status
 
-| Capability | trialing | active | past_due | suspended | cancelled (after end) |
-|------------|:-:|:-:|:-:|:-:|:-:|
-| Widget online chat | ✅ | ✅ | ✅ | ❌ (offline notice) | ❌ |
-| Agents use inbox | ✅ | ✅ | ✅ | read-only | read-only |
-| Create tickets via API/email | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Invite members | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Billing pages, invoices, pay | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Data export | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Capability | active (Free or paid) | trialing | past_due | suspended |
+|------------|:-:|:-:|:-:|:-:|
+| Widget online chat | ✅ (within plan) | ✅ | ✅ | ❌ (offline notice) |
+| Agents use inbox | ✅ | ✅ | ✅ | read-only |
+| Create tickets via API/email | ✅ (within quota) | ✅ | ✅ | ❌ |
+| Invite members | ✅ (within seats) | ✅ | ❌ | ❌ |
+| Billing pages, invoices, pay | ✅ | ✅ | ✅ | ✅ |
+| Data export | ✅ | ✅ | ✅ | ✅ |
 
-Implemented by `WorkspaceStatusGuard` + the `EntitlementService` ([18](18-billing-plans-quotas.md)), never by scattered `if` checks.
+Plan limits (Free included) are applied by the `EntitlementService` ([18](18-billing-plans-quotas.md)); workspace status only gates the states above. Implemented by `WorkspaceStatusGuard` + `EntitlementService`, never by scattered `if` checks.
 
 ## 7. Storage, uploads and "buckets"
 
@@ -140,4 +149,4 @@ Migration scripts live in `apps/api/migrations/` and are covered by tests using 
 
 ## 10. Requirement IDs
 
-See `FR-TEN-*`, `FR-WSP-*` in [02-requirements.md](02-requirements.md) §1.14 and the SaaS milestone in [15-roadmap.md](15-roadmap.md) (M5).
+See `FR-TEN-*`, `FR-WSP-*` in [02-requirements.md](02-requirements.md) §1.13 and the SaaS milestone in [15-roadmap.md](15-roadmap.md) (M5).

@@ -15,6 +15,8 @@
 | Knowledge base | `/kb/*` | G/A (V3) | Articles |
 | Settings | `/settings/*` | A (some M) | Profile, notifications, teams, users, channels, categories & tags, custom fields, canned responses, business hours, SLA, routing, automation, audit log |
 
+SaaS additions (M5): a **workspace switcher** in the top-left of the rail; `Settings → Billing` (`/settings/billing`: plan, usage meters, plans/checkout, invoices, pay page with SePay QR, billing profile, add-on packs; owner/admin only); upgrade prompts when a `402` limit or feature error is returned; a read-only/suspended banner; platform staff use `/admin/*` ([20](20-platform-admin.md) §6) and the support-mode banner.
+
 Navigation: a left rail (Inbox, Contacts, Reports, Settings), a command palette (`⌘K`) for jump-to-ticket/contact/setting, and a global notification bell.
 
 ## 2. Key screens and behaviours

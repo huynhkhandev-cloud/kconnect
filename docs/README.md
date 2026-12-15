@@ -24,6 +24,10 @@ KConnect is a customer-care platform: live chat widget, multi-channel inbox, tic
 | 14 | [Deployment](14-deployment.md) | Deploy, operate, back up and monitor | DevOps, Backend |
 | 15 | [Roadmap & Backlog](15-roadmap.md) | Plan work, see phases and task breakdown | PM, Tech lead |
 | 16 | [Decisions Log](16-decisions.md) | Learn why a choice was made (ADR style) | Everyone |
+| 17 | [SaaS: Workspaces & Multi-Tenancy](17-saas-multitenancy.md) | Isolate tenants, workspace lifecycle, memberships, migration | Backend, Tech lead |
+| 18 | [Billing: Plans, Features, Quotas & Buckets](18-billing-plans-quotas.md) | Implement plans, entitlements, quotas, subscriptions, invoices | Backend, Frontend, PM |
+| 19 | [Payments with SePay](19-sepay-payments.md) | Implement VietQR checkout, webhook, matching, reconciliation | Backend, DevOps |
+| 20 | [Platform Admin Console](20-platform-admin.md) | Build the staff console and support mode | Backend, Frontend |
 
 ## Suggested paths by role
 
@@ -31,6 +35,7 @@ KConnect is a customer-care platform: live chat widget, multi-channel inbox, tic
 - **Frontend developer**: 01 → 02 → 04 → 06/07 → 09 → 10 → 12 → 13.
 - **Tech lead / reviewer**: 03 → 04 → 11 → 16.
 - **DevOps**: 12 → 14 → 11.
+- **SaaS work (M5)**: 17 → 18 → 19 → 20 → 11 → 13.
 
 ## Locked project decisions (summary)
 
@@ -46,6 +51,10 @@ KConnect is a customer-care platform: live chat widget, multi-channel inbox, tic
 | API JSON naming | `snake_case` |
 | File naming | `name.type.ts` in kebab-case (`users.service.ts`, `create-ticket.dto.ts`) |
 | Deployment | Single instance (file uploads on server disk behind `StorageService`) |
+| Tenancy (SaaS, M5) | Pooled multi-tenancy: `workspace_id` on every tenant document; users are global with per-workspace memberships ([D-016](16-decisions.md)) |
+| Plans (SaaS, M5) | New workspace = permanent **Free** plan; paid plans prepaid; lapse falls back to Free ([D-018](16-decisions.md)) |
+| Payments (SaaS, M5) | SePay VietQR bank transfer, invoice payment codes, webhook + poller ([D-019](16-decisions.md)) |
+| Platform admin | `super_admin` / `finance` / `support`, console + audited support mode ([D-020](16-decisions.md)) |
 | Language | Code, comments, docs and commits in **English** |
 
 Full rationale is in [Decisions Log](16-decisions.md).

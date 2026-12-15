@@ -64,6 +64,24 @@ Per-workspace: `npm run <script> -w apps/api`.
 
 All variables are validated at boot by a Zod schema in `apps/api/src/common/config/env.config.ts`. Never read `process.env` elsewhere. `.env.example` files contain placeholders only.
 
+### SaaS variables (M5, API)
+
+| Variable | Example / default | Description |
+|----------|-------------------|-------------|
+| `FEATURE_MULTI_TENANT` | `true` | Enables tenant context enforcement; `false` = implicit default workspace (migration period only) |
+| `DEFAULT_WORKSPACE_SLUG` | `default` | Slug of the workspace created from the single-tenant data |
+| `SEPAY_ENABLED` | `true` | Enables SePay checkout |
+| `SEPAY_BANK_CODE`, `SEPAY_ACCOUNT_NUMBER`, `SEPAY_ACCOUNT_NAME` | placeholders | Receiving account shown on QR/payment page |
+| `SEPAY_WEBHOOK_API_KEY` | placeholder (≥ 32 chars) | Expected `Authorization: Apikey …` value |
+| `SEPAY_WEBHOOK_SECRET` | placeholder | Optional HMAC secret |
+| `SEPAY_API_TOKEN` | placeholder | Poller/reconciliation API token |
+| `SEPAY_QR_BASE_URL` | `https://qr.sepay.vn/img` | QR image base |
+| `PAYMENT_CODE_PREFIX` | `KC` | Payment code prefix configured in SePay |
+| `INVOICE_EXPIRY_HOURS` | `72` | Invoice validity |
+| `PLATFORM_ADMIN_IP_ALLOWLIST` | empty | Optional CIDR list for `/admin/*` |
+
+Local payments without SePay: `npm run sepay:simulate -- --code <PAYMENT_CODE> --amount <VND>` ([19 §9](19-sepay-payments.md)).
+
 ### API (`apps/api`)
 
 | Variable | Example / default | Description |

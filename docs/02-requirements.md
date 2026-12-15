@@ -149,6 +149,69 @@ Priority and phase mapping: **P0 = MVP**, **P1 = V2**, **P2 = V3**. Each require
 | FR-INT-002 | Outbound webhooks (ticket and message events) with HMAC signature and retries | P2 | Exponential backoff, delivery log |
 | FR-INT-003 | Widget JS API (`identify`, `open`, `close`, `setAttributes`, events) | P0 | See [09](09-widget-sdk.md) |
 
+### 1.13 SaaS: tenancy, plans, billing, platform admin (TEN / WSP / PLN / SUB / QTA / INV / PAY / PLT / SUP)
+
+Phase **P3 = SaaS (M5)**; designs in [17](17-saas-multitenancy.md)–[20](20-platform-admin.md). Existing requirements stay valid per workspace.
+
+| ID | Requirement | Phase | Acceptance criteria |
+|----|-------------|-------|---------------------|
+| FR-TEN-001 | Every tenant-owned document carries `workspace_id`; repositories enforce the tenant context | P3 | Cross-tenant read/update/delete impossible via repositories, aggregates and sockets; missing context throws |
+| FR-TEN-002 | Tenant isolation test suite (repository contract, route table, socket) | P3 | Runs in CI; any new route/collection without coverage fails the build |
+| FR-TEN-003 | Migration of the single-tenant data set to a default workspace, reversible behind a flag | P3 | Backfill idempotent and resumable; indexes rebuilt with `workspace_id` prefix |
+| FR-WSP-001 | Self-serve signup creates a user and a workspace on the **Free plan** | P3 | Workspace is `active` on Free with no payment; default team/channel seeded; email verification required before inviting or going public |
+| FR-WSP-002 | Workspace slug and name rules, reserved slugs, uniqueness | P3 | Duplicate/reserved slug rejected with a clear error |
+| FR-WSP-003 | Workspace roles `owner`, `admin`, `manager`, `agent` via memberships | P3 | One owner; role changes audited |
+| FR-WSP-004 | Invite members by email with seat check | P3 | Invitation fails with `limit_reached` when seats are exhausted |
+| FR-WSP-005 | A user may belong to several workspaces and switch between them | P3 | Switch issues a new token bound to the workspace; the switcher lists only active memberships |
+| FR-WSP-006 | Ownership transfer, workspace data export, workspace deletion with 30-day purge | P3 | Typed-slug confirmation; export is a downloadable archive; purge job idempotent |
+| FR-WSP-007 | Workspace settings: name, locale, time zone, billing profile | P3 | Changes audited |
+| FR-PLN-001 | Feature catalog (flag, gauge, size, meter, enum, set) | P3 | New features addable by migration without code changes in billing |
+| FR-PLN-002 | Plans with entitlements, versions, draft/active/archived, public/private | P3 | Archived plans keep existing subscribers; version diff visible |
+| FR-PLN-003 | Prices per interval (VND, integer) with history | P3 | Prices are never edited, only superseded |
+| FR-PLN-004 | Exactly one default plan (**Free**) assigned at signup and on lapse | P3 | Publishing without a default plan is rejected |
+| FR-PLN-005 | Add-on packs (top-up buckets) | P3 | Purchase adds a bucket with expiry |
+| FR-PLN-006 | Coupons | P4 | Percent/fixed, limits, validity |
+| FR-SUB-001 | Checkout creates an invoice with a SePay payment code and QR | P3 | Plan/interval/price snapshot stored on the invoice |
+| FR-SUB-002 | Immediate upgrade with prorated invoice | P3 | Golden tests for proration and rounding |
+| FR-SUB-003 | Scheduled downgrade with pre-check of current usage | P3 | Blockers listed; no refund |
+| FR-SUB-004 | Renewal invoices ahead of period end and dunning reminders | P3 | D-7…D+7 schedule, idempotent job |
+| FR-SUB-005 | Lapse falls back to Free; over-limit resources are locked, never deleted; re-upgrade restores | P3 | No data loss; owner gets a summary and a 7-day choice window |
+| FR-SUB-006 | Cancel at period end and resubscribe | P3 | State machine tests |
+| FR-SUB-007 | Optional one-time paid-plan trial | P4 | Returns to Free at the end |
+| FR-SUB-008 | Platform-admin entitlement overrides and bucket grants (reason, expiry) | P3 | Audited; expire automatically |
+| FR-QTA-001 | `EntitlementService` is the only place that decides access/limits | P3 | No plan-code comparisons in modules (lint rule) |
+| FR-QTA-002 | Gauge limits enforced on create/invite/upload | P3 | `402 limit_reached` with current/limit |
+| FR-QTA-003 | Meter buckets consumed atomically with idempotency | P3 | 50 parallel consumes on 10 units → exactly 10 succeed |
+| FR-QTA-004 | Period rollover job; unused plan units do not roll over | P3 | Next plan bucket created at period start |
+| FR-QTA-005 | Quota warnings at 80 % and 100 % | P3 | Once per period per level; in-app + email |
+| FR-QTA-006 | Usage API and dashboard meters | P3 | Shows used, limit, reset date |
+| FR-QTA-007 | Feature-flag routes return `402 feature_not_in_plan` | P3 | Feature-matrix test covers all decorated routes |
+| FR-INV-001 | Invoices with unique numbers, line items, VAT mode, billing snapshot | P3 | Immutable once paid; credit notes for corrections |
+| FR-INV-002 | Receipt PDF download | P3 | Contains company, tax code, lines, payment reference |
+| FR-INV-003 | Workspace credit balance (overpayments, admin credits) | P3 | Applied automatically to the next invoice |
+| FR-PAY-001 | SePay VietQR payment page with copyable details and live status | P3 | Turns paid within 60 s of webhook receipt |
+| FR-PAY-002 | Authenticated webhook (API key, optional HMAC + timestamp) with replay protection | P3 | Invalid auth → 401; no secrets in logs |
+| FR-PAY-003 | Idempotent transaction storage and matching by payment code | P3 | Same SePay id 10× → one payment |
+| FR-PAY-004 | Partial, over, late and wrong-account payments handled | P3 | Behaviour table in [19 §5.3](19-sepay-payments.md) tested |
+| FR-PAY-005 | Poller reconciliation for missed webhooks | P3 | Missed transaction recovered within 10 min |
+| FR-PAY-006 | Unmatched transactions queue and manual assignment | P3 | Reason required, audited |
+| FR-PAY-007 | Daily reconciliation report and alerts | P3 | Bank total vs paid invoices |
+| FR-PAY-008 | Sandbox configuration and local webhook simulator | P3 | E2E-09 uses the simulator |
+| FR-PLT-001 | Platform roles `super_admin`, `finance`, `support` with a permission matrix | P3 | Matrix test across all `/admin/*` routes |
+| FR-PLT-002 | Platform dashboard (MRR, conversions, overdue, usage) | P3 | Numbers verified against a seeded dataset |
+| FR-PLT-003 | Workspace management (list, detail, suspend, plan change, owner change, export, delete) | P3 | Reason required; effect preview |
+| FR-PLT-004 | Plans/features/prices/add-ons management with dry-run migration | P3 | Affected workspaces listed before applying |
+| FR-PLT-005 | Billing administration (subscriptions, invoices, transactions) | P3 | Void, mark paid, credit note, regenerate code |
+| FR-PLT-006 | Global user management | P3 | Disable, force logout, reset password/2FA (step-up) |
+| FR-PLT-007 | Platform settings, kill switches, announcements, maintenance mode | P3 | Versioned and audited |
+| FR-PLT-008 | Platform audit log (append-only) | P3 | Every admin action recorded with reason |
+| FR-PLT-009 | Mandatory 2FA, short sessions, step-up auth for destructive actions | P3 | Enforced by guard tests |
+| FR-SUP-001 | Support mode sessions into any workspace to manage all existing features | P3 | Banner, time-boxed, `read_only` default |
+| FR-SUP-002 | Elevated write mode with reason and expiry | P3 | Writes audited in platform and tenant logs |
+| FR-SUP-003 | Secrets and private notes never exposed in support mode | P3 | Serializer tests |
+| FR-SUP-004 | Workspace owner sees support access history and notifications | P3 | Settings → Audit entries with reason |
+| FR-SUP-005 | Cross-workspace search returns locations only | P3 | No message content returned |
+
 ## 2. Non-functional requirements
 
 ### 2.1 Performance (PERF)
@@ -202,6 +265,16 @@ See [11-security.md](11-security.md). Highlights: OWASP ASVS L2 as the target ba
 | NFR-UX-002 | Widget is operable by keyboard and screen reader (ARIA live region for new messages) |
 | NFR-UX-003 | UI strings externalized; `vi` and `en` shipped; dates/numbers localized and stored in UTC |
 | NFR-UX-004 | Responsive dashboard from 320 px; breakpoints tested: 320, 768, 1024, 1440 |
+
+### 2.8 SaaS (TEN / BIL)
+
+| ID | Requirement |
+|----|-------------|
+| NFR-TEN-001 | Zero cross-tenant data exposure: isolation suite green on every release; p99 added latency of the tenant layer < 2 ms |
+| NFR-TEN-002 | Workspace purge completes within 24 h of `purge_after` and leaves no tenant documents or files |
+| NFR-BIL-001 | A confirmed bank transfer activates the plan within 60 s of the webhook; webhook response < 500 ms p95 |
+| NFR-BIL-002 | No double activation, double credit or lost payment under retries and concurrency; daily reconciliation difference = 0 |
+| NFR-BIL-003 | All money values are integer VND; no floating-point arithmetic in billing code |
 
 ### 2.7 Compatibility (CMP)
 

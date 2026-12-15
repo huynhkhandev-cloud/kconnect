@@ -160,6 +160,13 @@ Every request logs `request_id`, route, status, duration, `user_id` (when authen
 | Suspected compromise | Follow [11 §13](11-security.md): revoke sessions, rotate secrets, review `audit_logs` |
 | Bad release | Rollback symlink + reload; open an incident note; fix forward in a new release |
 
+## 9b. SaaS operations (M5)
+
+- Public webhook `POST /webhooks/sepay` must be reachable over HTTPS from SePay; nginx allows it without auth, with body-size and rate limits, and (if SePay publishes them) an IP allow-list. Staging uses SePay test mode and a different API key.
+- Env/secrets: `SEPAY_*`, `PAYMENT_CODE_PREFIX`, `PLATFORM_ADMIN_IP_ALLOWLIST`, `DEFAULT_WORKSPACE_SLUG`, `FEATURE_MULTI_TENANT` ([12 §4](12-development.md)).
+- Jobs (single-runner, idempotent): period rollover, renewal invoicing, dunning, auto-downgrade, invoice expiry, SePay poller, payment reconcile, usage reconciler, entitlement override expiry, workspace purge.
+- Alerts: webhook 401 spike, unmatched transaction > 1 h, paid invoice without applied subscription, poller recovered a missed transaction, quota job lag, purge failures. Backups must cover billing data (`invoices`, `payments`, `payment_transactions`) with the same restore drill.
+
 ## 10. Capacity and scaling checkpoints
 
 Baseline sizing for 50 agents / 500 concurrent visitors / 20 msg/s peak: 2 vCPU, 4 GB RAM app server; MongoDB shared tier upgraded as data grows. Revisit when any of the following holds: CPU > 70 % sustained, event-loop lag > 100 ms, > 1 000 concurrent sockets, need for zero-downtime deploys, or availability target above 99.5 %. Then execute the scale-out path in [03 §8](03-architecture.md).

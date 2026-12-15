@@ -1,0 +1,458 @@
+import { getWidgetDictionary } from '../core/i18n.service';
+import type { WidgetController } from '../core/widget.controller';
+import type { WidgetPublicState } from '../widget-global.types';
+import { appendSafeMessageContent } from './dom.util';
+import { WIDGET_SHADOW_STYLES } from './styles.constants';
+
+export class WidgetViewComponent {
+  private readonly hostEl: HTMLDivElement;
+  private readonly shadow: ShadowRoot;
+  private readonly rootEl: HTMLDivElement;
+  private readonly launcherBtn: HTMLButtonElement;
+  private readonly badgeEl: HTMLSpanElement;
+  private readonly panelEl: HTMLDivElement;
+  private readonly titleEl: HTMLHeadingElement;
+  private readonly statusDotEl: HTMLSpanElement;
+  private readonly statusTextEl: HTMLSpanElement;
+  private readonly errorEl: HTMLDivElement;
+  private readonly bodyEl: HTMLDivElement;
+  private readonly composerEl: HTMLDivElement;
+  private readonly textareaEl: HTMLTextAreaElement;
+  private readonly sendBtn: HTMLButtonElement;
+  private readonly fileInputEl: HTMLInputElement;
+  private readonly attachBtn: HTMLButtonElement;
+  private readonly attachMetaEl: HTMLSpanElement;
+  private readonly unsubscribe: () => void;
+
+  private pendingAttachmentIds: string[] = [];
+  private lastMessagesSignature = '';
+  private lastOfflineMode: boolean | null = null;
+  private lastOfflineSubmitted = false;
+
+  constructor(
+    private readonly controller: WidgetController,
+    mountTarget: HTMLElement = document.body,
+  ) {
+    const doc = mountTarget.ownerDocument;
+    this.hostEl = doc.createElement('div');
+    this.hostEl.id = 'kconnect-widget-host';
+    this.shadow = this.hostEl.attachShadow({ mode: 'open' });
+
+    const styleEl = doc.createElement('style');
+    styleEl.textContent = WIDGET_SHADOW_STYLES;
+    this.shadow.appendChild(styleEl);
+
+    this.rootEl = doc.createElement('div');
+    this.rootEl.className = 'kc-root';
+
+    // Panel (role="dialog", focus-trapped, ESC closes)
+    this.panelEl = doc.createElement('div');
+    this.panelEl.className = 'kc-panel';
+    this.panelEl.setAttribute('role', 'dialog');
+    this.panelEl.setAttribute('aria-modal', 'true');
+    this.panelEl.style.display = 'none';
+
+    const header = doc.createElement('div');
+    header.className = 'kc-header';
+    const headerInfo = doc.createElement('div');
+    this.titleEl = doc.createElement('h2');
+    this.titleEl.className = 'kc-header-title';
+    const statusRow = doc.createElement('div');
+    statusRow.className = 'kc-status-row';
+    this.statusDotEl = doc.createElement('span');
+    this.statusDotEl.className = 'kc-status-dot';
+    this.statusTextEl = doc.createElement('span');
+    statusRow.append(this.statusDotEl, this.statusTextEl);
+    headerInfo.append(this.titleEl, statusRow);
+
+    const closeBtn = doc.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'kc-icon-btn';
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', () => this.controller.dispatch('close'));
+    header.append(headerInfo, closeBtn);
+
+    this.errorEl = doc.createElement('div');
+    this.errorEl.className = 'kc-error';
+    this.errorEl.setAttribute('role', 'alert');
+    this.errorEl.style.display = 'none';
+
+    this.bodyEl = doc.createElement('div');
+    this.bodyEl.className = 'kc-body';
+    this.bodyEl.setAttribute('aria-live', 'polite');
+
+    // Composer
+    this.composerEl = doc.createElement('div');
+    this.composerEl.className = 'kc-composer';
+
+    const composerRow = doc.createElement('div');
+    composerRow.className = 'kc-composer-row';
+
+    this.fileInputEl = doc.createElement('input');
+    this.fileInputEl.type = 'file';
+    this.fileInputEl.style.display = 'none';
+    this.fileInputEl.addEventListener('change', () => {
+      const file = this.fileInputEl.files?.[0];
+      if (file) {
+        void this.handleFileUpload(file);
+        this.fileInputEl.value = '';
+      }
+    });
+
+    this.attachBtn = doc.createElement('button');
+    this.attachBtn.type = 'button';
+    this.attachBtn.className = 'kc-icon-btn';
+    this.attachBtn.textContent = '📎';
+    this.attachBtn.addEventListener('click', () => this.fileInputEl.click());
+
+    this.textareaEl = doc.createElement('textarea');
+    this.textareaEl.className = 'kc-textarea';
+    this.textareaEl.rows = 1;
+    this.textareaEl.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        void this.handleSend();
+      }
+    });
+    this.textareaEl.addEventListener('input', () => {
+      this.controller.notifyTyping(this.textareaEl.value.trim().length > 0);
+    });
+    this.textareaEl.addEventListener('paste', (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item?.kind === 'file') {
+          const pasted = item.getAsFile();
+          if (pasted) {
+            void this.handleFileUpload(pasted);
+          }
+        }
+      }
+    });
+
+    this.sendBtn = doc.createElement('button');
+    this.sendBtn.type = 'button';
+    this.sendBtn.className = 'kc-btn';
+    this.sendBtn.addEventListener('click', () => void this.handleSend());
+
+    this.attachMetaEl = doc.createElement('span');
+    this.attachMetaEl.className = 'kc-meta';
+    this.attachMetaEl.style.display = 'none';
+
+    composerRow.append(this.fileInputEl, this.attachBtn, this.textareaEl, this.sendBtn);
+    this.composerEl.append(this.attachMetaEl, composerRow);
+    this.panelEl.append(header, this.errorEl, this.bodyEl, this.composerEl);
+
+    // Keyboard: ESC closes dialog + simple focus trap inside panel
+    this.panelEl.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.controller.dispatch('close');
+        this.launcherBtn.focus();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = Array.from(
+          this.panelEl.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), textarea:not([disabled]), input:not([type="hidden"]):not([disabled]), a[href]',
+          ),
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const active = this.shadow.activeElement as HTMLElement | null;
+        if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    });
+
+    // Launcher button
+    this.launcherBtn = doc.createElement('button');
+    this.launcherBtn.type = 'button';
+    this.launcherBtn.className = 'kc-launcher';
+    this.launcherBtn.addEventListener('click', () => {
+      this.controller.dispatch('toggle');
+      if (this.controller.getState().is_open) {
+        this.textareaEl.focus();
+      }
+    });
+
+    this.badgeEl = doc.createElement('span');
+    this.badgeEl.className = 'kc-badge';
+    this.badgeEl.style.display = 'none';
+
+    this.rootEl.append(this.panelEl, this.launcherBtn);
+    this.shadow.appendChild(this.rootEl);
+    mountTarget.appendChild(this.hostEl);
+
+    this.unsubscribe = this.controller.subscribe((next) => this.render(next));
+    this.render(this.controller.getState());
+  }
+
+  getShadowRoot(): ShadowRoot {
+    return this.shadow;
+  }
+
+  destroy(): void {
+    this.unsubscribe();
+    this.hostEl.remove();
+  }
+
+  private async handleSend(): Promise<void> {
+    const text = this.textareaEl.value.trim();
+    if (!text) return;
+    const attachments = [...this.pendingAttachmentIds];
+    this.textareaEl.value = '';
+    this.pendingAttachmentIds = [];
+    this.renderAttachmentChip();
+    this.controller.notifyTyping(false);
+    await this.controller.sendMessage(text, attachments);
+  }
+
+  private async handleFileUpload(file: File): Promise<void> {
+    if (this.pendingAttachmentIds.length >= 5) return;
+    try {
+      const uploaded = await this.controller.uploadAttachment(file);
+      this.pendingAttachmentIds.push(uploaded.id);
+      this.renderAttachmentChip();
+    } catch {
+      // Errors surfaced by controller/API
+    }
+  }
+
+  private renderAttachmentChip(): void {
+    const dict = getWidgetDictionary(this.controller.getState().locale);
+    if (this.pendingAttachmentIds.length > 0) {
+      this.attachMetaEl.style.display = 'block';
+      this.attachMetaEl.textContent = `${this.pendingAttachmentIds.length} ${dict.attachmentCountLabel}`;
+    } else {
+      this.attachMetaEl.style.display = 'none';
+      this.attachMetaEl.textContent = '';
+    }
+  }
+
+  private render(state: WidgetPublicState): void {
+    const dict = getWidgetDictionary(state.locale);
+
+    // Apply CSS variables from channel theme
+    this.hostEl.style.setProperty('--kc-primary', state.theme.primary_color || '#2563EB');
+
+    this.rootEl.classList.toggle('kc-pos-left', state.theme.position === 'left');
+    this.rootEl.classList.toggle('kc-hidden', !state.is_visible);
+
+    // Launcher text & unread badge
+    this.launcherBtn.textContent = state.theme.launcher_label || 'Chat';
+    this.launcherBtn.setAttribute(
+      'aria-label',
+      state.is_open ? dict.launcherAriaClose : dict.launcherAriaOpen,
+    );
+    this.launcherBtn.setAttribute('aria-expanded', String(state.is_open));
+    if (state.unread_count > 0 && !state.is_open) {
+      this.badgeEl.style.display = 'inline-flex';
+      this.badgeEl.textContent = state.unread_count > 99 ? '99+' : String(state.unread_count);
+      this.launcherBtn.appendChild(this.badgeEl);
+    } else {
+      this.badgeEl.style.display = 'none';
+    }
+
+    // Panel visibility & header
+    this.panelEl.style.display = state.is_open ? 'flex' : 'none';
+    this.panelEl.setAttribute('aria-label', state.channel_name);
+    this.titleEl.textContent = state.channel_name;
+    this.statusDotEl.classList.toggle('kc-offline', !state.is_online);
+    this.statusTextEl.textContent = state.is_online ? dict.onlineStatus : dict.offlineStatus;
+
+    // Error banner
+    if (state.error_message) {
+      this.errorEl.style.display = 'block';
+      this.errorEl.textContent = state.error_message;
+    } else {
+      this.errorEl.style.display = 'none';
+      this.errorEl.textContent = '';
+    }
+
+    // Composer labels & prefill
+    this.textareaEl.placeholder = dict.composerPlaceholder;
+    this.sendBtn.textContent = dict.sendLabel;
+    this.attachBtn.setAttribute('aria-label', dict.attachLabel);
+    if (state.prefill && this.textareaEl.value.length === 0) {
+      this.textareaEl.value = state.prefill;
+    }
+
+    // Switch between offline form (when offline & no existing messages) vs live chat
+    const showOfflineForm = !state.is_online && state.messages.length === 0;
+    this.composerEl.style.display = showOfflineForm ? 'none' : 'flex';
+
+    if (showOfflineForm) {
+      if (this.lastOfflineMode !== true || this.lastOfflineSubmitted !== state.offline_submitted) {
+        this.lastOfflineMode = true;
+        this.lastOfflineSubmitted = state.offline_submitted;
+        this.renderOfflineForm(state);
+      }
+      return;
+    }
+
+    this.lastOfflineMode = false;
+    const signature =
+      state.messages.map((m) => `${m.id}:${m.delivery_status}`).join('|') +
+      `#${state.typing_actor_name ?? ''}#${state.ticket_status ?? ''}#${state.locale}`;
+
+    if (signature !== this.lastMessagesSignature) {
+      this.lastMessagesSignature = signature;
+      this.renderMessages(state);
+    }
+  }
+
+  private renderMessages(state: WidgetPublicState): void {
+    const doc = this.bodyEl.ownerDocument;
+    const dict = getWidgetDictionary(state.locale);
+    this.bodyEl.textContent = '';
+
+    const greeting = doc.createElement('div');
+    greeting.className = 'kc-greeting';
+    greeting.textContent = state.theme.greeting || dict.defaultGreeting;
+    this.bodyEl.appendChild(greeting);
+
+    for (const msg of state.messages) {
+      const row = doc.createElement('div');
+      const isMine = msg.sender_type === 'contact';
+      row.className = `kc-msg-row ${isMine ? 'kc-mine' : 'kc-theirs'}`;
+
+      const bubble = doc.createElement('div');
+      bubble.className = 'kc-bubble';
+      appendSafeMessageContent(bubble, msg.content);
+      row.appendChild(bubble);
+
+      if (isMine) {
+        const meta = doc.createElement('div');
+        meta.className = 'kc-meta';
+        const statusText =
+          msg.delivery_status === 'sending'
+            ? dict.sendingStatus
+            : msg.delivery_status === 'sent'
+              ? dict.sentStatus
+              : msg.delivery_status === 'delivered'
+                ? dict.deliveredStatus
+                : msg.delivery_status === 'read'
+                  ? dict.readStatus
+                  : dict.failedStatus;
+        meta.appendChild(doc.createTextNode(statusText));
+
+        if (msg.delivery_status === 'failed' && msg.client_message_id) {
+          const retry = doc.createElement('button');
+          retry.type = 'button';
+          retry.className = 'kc-retry';
+          retry.textContent = dict.retryLabel;
+          const cid = msg.client_message_id;
+          retry.addEventListener('click', () => void this.controller.retryMessage(cid));
+          meta.appendChild(retry);
+        }
+        row.appendChild(meta);
+      }
+
+      this.bodyEl.appendChild(row);
+    }
+
+    if (state.typing_actor_name) {
+      const typing = doc.createElement('div');
+      typing.className = 'kc-typing';
+      typing.textContent = `${state.typing_actor_name} ${dict.typingSuffix}`;
+      this.bodyEl.appendChild(typing);
+    }
+
+    if (state.ticket_status === 'resolved') {
+      const resolvedNote = doc.createElement('div');
+      resolvedNote.className = 'kc-greeting';
+      resolvedNote.textContent = dict.ticketResolvedNote;
+      this.bodyEl.appendChild(resolvedNote);
+    }
+
+    this.bodyEl.scrollTop = this.bodyEl.scrollHeight;
+  }
+
+  private renderOfflineForm(state: WidgetPublicState): void {
+    const doc = this.bodyEl.ownerDocument;
+    const dict = getWidgetDictionary(state.locale);
+    this.bodyEl.textContent = '';
+
+    const notice = doc.createElement('div');
+    notice.className = 'kc-greeting';
+    notice.textContent = state.theme.offline_message || dict.defaultOfflineMessage;
+    this.bodyEl.appendChild(notice);
+
+    if (state.offline_submitted) {
+      const done = doc.createElement('div');
+      done.className = 'kc-greeting';
+      done.textContent = dict.offlineSubmittedNote;
+      this.bodyEl.appendChild(done);
+      return;
+    }
+
+    const form = doc.createElement('form');
+    form.className = 'kc-offline-form';
+
+    const nameInput = doc.createElement('input');
+    nameInput.className = 'kc-input';
+    nameInput.required = true;
+    nameInput.value = state.contact_name ?? '';
+    const nameLabel = doc.createElement('label');
+    nameLabel.className = 'kc-label';
+    nameLabel.textContent = dict.nameLabel;
+    nameLabel.appendChild(nameInput);
+
+    const emailInput = doc.createElement('input');
+    emailInput.className = 'kc-input';
+    emailInput.type = 'email';
+    emailInput.required = true;
+    emailInput.value = state.contact_email ?? '';
+    const emailLabel = doc.createElement('label');
+    emailLabel.className = 'kc-label';
+    emailLabel.textContent = dict.emailLabel;
+    emailLabel.appendChild(emailInput);
+
+    const msgInput = doc.createElement('textarea');
+    msgInput.className = 'kc-textarea';
+    msgInput.rows = 4;
+    msgInput.required = true;
+    const msgLabel = doc.createElement('label');
+    msgLabel.className = 'kc-label';
+    msgLabel.textContent = dict.messageLabel;
+    msgLabel.appendChild(msgInput);
+
+    // Hidden honeypot input
+    const honeypot = doc.createElement('input');
+    honeypot.className = 'kc-honeypot';
+    honeypot.tabIndex = -1;
+    honeypot.autocomplete = 'off';
+    honeypot.setAttribute('aria-hidden', 'true');
+
+    const submit = doc.createElement('button');
+    submit.type = 'submit';
+    submit.className = 'kc-btn';
+    submit.textContent = dict.submitOfflineLabel;
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      void this.controller
+        .submitOfflineMessage({
+          name: nameInput.value.trim(),
+          email: emailInput.value.trim(),
+          message: msgInput.value.trim(),
+          ...(honeypot.value ? { website: honeypot.value } : {}),
+        })
+        .finally(() => {
+          submit.disabled = false;
+        });
+    });
+
+    form.append(nameLabel, emailLabel, msgLabel, honeypot, submit);
+    this.bodyEl.appendChild(form);
+  }
+}
