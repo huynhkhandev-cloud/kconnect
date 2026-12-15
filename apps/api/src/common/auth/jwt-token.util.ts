@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { UserRole } from '@kconnect/shared';
+import type { PlatformRole, UserRole, WorkspaceRole } from '@kconnect/shared';
 import jwt, { TokenExpiredError } from 'jsonwebtoken';
 import { AppError } from '../errors/app-error.util';
 import type { AccessTokenClaims } from './auth-user.types';
@@ -58,8 +58,25 @@ export function signAccessToken(params: {
   sid: string;
   secret: string;
   ttlSeconds: number;
+  workspaceId?: string;
+  workspaceRole?: WorkspaceRole;
+  platformRole?: PlatformRole;
+  impersonatedBy?: string;
+  supportSessionId?: string;
+  supportMode?: 'read_only' | 'elevated';
 }): string {
-  return jwt.sign({ role: params.role, sid: params.sid }, params.secret, {
+  const payload: Record<string, unknown> = {
+    role: params.role,
+    sid: params.sid,
+  };
+  if (params.workspaceId) payload.wid = params.workspaceId;
+  if (params.workspaceRole) payload.wrole = params.workspaceRole;
+  if (params.platformRole) payload.pr = params.platformRole;
+  if (params.impersonatedBy) payload.impersonated_by = params.impersonatedBy;
+  if (params.supportSessionId) payload.sm = params.supportSessionId;
+  if (params.supportMode) payload.sm_mode = params.supportMode;
+
+  return jwt.sign(payload, params.secret, {
     algorithm: JWT_ALGORITHM,
     subject: params.userId,
     issuer: JWT_ISSUER,

@@ -75,6 +75,8 @@ export const envSchema = z
     FEATURE_EMAIL_CHANNEL: booleanFromEnvSchema.default(false),
     FEATURE_SOCIAL_CHANNELS: booleanFromEnvSchema.default(false),
     FEATURE_AI_CLASSIFIER: booleanFromEnvSchema.default(false),
+    FEATURE_MULTI_TENANT: booleanFromEnvSchema.default(false),
+    DEFAULT_WORKSPACE_SLUG: z.string().min(3).max(40).default('default'),
     LLM_BASE_URL: optionalNonEmptyString,
     LLM_API_KEY: optionalNonEmptyString,
     LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),

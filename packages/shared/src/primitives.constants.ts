@@ -1,6 +1,24 @@
 export const USER_ROLES = ['admin', 'manager', 'agent'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+export const WORKSPACE_ROLES = ['owner', 'admin', 'manager', 'agent'] as const;
+export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
+
+export const WORKSPACE_STATUSES = [
+  'active',
+  'trialing',
+  'past_due',
+  'suspended',
+  'deleted',
+] as const;
+export type WorkspaceStatus = (typeof WORKSPACE_STATUSES)[number];
+
+export const WORKSPACE_MEMBER_STATUSES = ['active', 'disabled', 'disabled_by_plan'] as const;
+export type WorkspaceMemberStatus = (typeof WORKSPACE_MEMBER_STATUSES)[number];
+
+export const PLATFORM_ROLES = ['super_admin', 'finance', 'support'] as const;
+export type PlatformRole = (typeof PLATFORM_ROLES)[number];
+
 export const USER_STATUSES = ['invited', 'active', 'disabled'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
@@ -76,6 +94,14 @@ export const ERROR_CODES = [
   'payload_too_large',
   'business_rule_violated',
   'rate_limited',
+  'tenant_context_missing',
+  'workspace_not_found',
+  'workspace_suspended',
+  'feature_not_in_plan',
+  'limit_reached',
+  'quota_exceeded',
+  'subscription_required',
+  'step_up_required',
   'internal_error',
   'service_unavailable',
 ] as const;

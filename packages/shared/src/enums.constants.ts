@@ -9,6 +9,7 @@ import {
   MESSAGE_TYPES,
   NO_AGENT_BEHAVIORS,
   PERMISSIONS,
+  PLATFORM_ROLES,
   SLA_STATUSES,
   SUPPORTED_LOCALES,
   TEAM_MEMBER_ROLES,
@@ -17,6 +18,9 @@ import {
   USER_AVAILABILITIES,
   USER_ROLES,
   USER_STATUSES,
+  WORKSPACE_MEMBER_STATUSES,
+  WORKSPACE_ROLES,
+  WORKSPACE_STATUSES,
 } from './primitives.constants';
 
 export * from './primitives.constants';
@@ -38,3 +42,7 @@ export const deliveryStatusSchema = z.enum(DELIVERY_STATUSES);
 export const slaStatusSchema = z.enum(SLA_STATUSES);
 export const errorCodeSchema = z.enum(ERROR_CODES);
 export const permissionSchema = z.enum(PERMISSIONS);
+export const workspaceRoleSchema = z.enum(WORKSPACE_ROLES);
+export const workspaceStatusSchema = z.enum(WORKSPACE_STATUSES);
+export const workspaceMemberStatusSchema = z.enum(WORKSPACE_MEMBER_STATUSES);
+export const platformRoleSchema = z.enum(PLATFORM_ROLES);

@@ -128,7 +128,7 @@ export function createApiBoundariesConfig(options = {}) {
                     to: {
                       module: {
                         origin: 'external',
-                        source: ['mongoose', 'express', 'socket.io'],
+                        source: ['mongoose', '@nestjs/mongoose', 'express', 'socket.io'],
                       },
                     },
                   },
@@ -143,10 +143,18 @@ export function createApiBoundariesConfig(options = {}) {
                 message:
                   'Application layer must depend only on domain and ports, never infrastructure or presentation.',
               },
-              // 3. Presentation layer: presentation -> application -> domain (never infrastructure)
+              // 3. Presentation layer: presentation -> application -> domain (never infrastructure or Mongoose)
               {
                 from: { element: { types: 'module-presentation' } },
                 disallow: [
+                  {
+                    to: {
+                      module: {
+                        origin: 'external',
+                        source: ['mongoose', '@nestjs/mongoose'],
+                      },
+                    },
+                  },
                   {
                     to: {
                       element: {
@@ -156,7 +164,7 @@ export function createApiBoundariesConfig(options = {}) {
                   },
                 ],
                 message:
-                  'Presentation layer must call application use cases, not infrastructure directly.',
+                  'Presentation layer must call application use cases, not infrastructure or Mongoose models directly.',
               },
               // 4. Cross-module imports: disallow importing any internal layer of another module
               {
@@ -190,6 +198,59 @@ export function createApiBoundariesConfig(options = {}) {
                 ],
                 message:
                   'Cross-module imports must go through the target module index.ts public API.',
+              },
+            ],
+          },
+        ],
+      },
+    },
+    // S6.1 / T6.1.4 Tenancy guardrails:
+    // 1. Disallow raw connection.collection() / db.collection() calls and hardcoded plan-code checks in modules
+    {
+      files: ['src/modules/**/*.ts'],
+      ignores: ['src/**/*.spec.ts', 'src/modules/*/*.module.ts'],
+      rules: {
+        'no-restricted-syntax': [
+          'error',
+          {
+            selector: "CallExpression[callee.property.name='collection']",
+            message:
+              'Raw connection.collection() / db.collection() bypasses tenant isolation; use TenantScopedRepository instead (T6.1.4).',
+          },
+          {
+            selector:
+              'BinaryExpression[operator=/^(===|!==|==|!=)$/][left.property.name=/^(planCode|plan_code)$/]',
+            message:
+              'Never compare plan codes directly; check feature keys via EntitlementService (docs/18 §5.1, T6.1.4).',
+          },
+          {
+            selector:
+              'BinaryExpression[operator=/^(===|!==|==|!=)$/][right.property.name=/^(planCode|plan_code)$/]',
+            message:
+              'Never compare plan codes directly; check feature keys via EntitlementService (docs/18 §5.1, T6.1.4).',
+          },
+        ],
+      },
+    },
+    // 2. Restrict PlatformScope imports to platform, billing, workspaces, and auth modules only
+    {
+      files: ['src/modules/**/*.ts'],
+      ignores: [
+        'src/**/*.spec.ts',
+        'src/modules/platform-admin/**/*.ts',
+        'src/modules/billing/**/*.ts',
+        'src/modules/workspaces/**/*.ts',
+        'src/modules/auth/**/*.ts',
+      ],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            patterns: [
+              {
+                group: ['**/platform-scope.util', '**/platform-scope.util.ts'],
+                message:
+                  'PlatformScope.run() may only be used in platform, billing, workspaces, or auth modules (T6.1.3/T6.1.4).',
               },
             ],
           },

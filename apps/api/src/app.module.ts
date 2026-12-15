@@ -15,6 +15,7 @@ import { LoggingModule } from './common/logging/logging.module';
 import { RequestIdMiddleware } from './common/logging/request-id.middleware';
 import { MetricsMiddleware } from './common/observability/metrics.middleware';
 import { ObservabilityModule } from './common/observability/observability.module';
+import { TenantContextMiddleware } from './common/tenancy/tenant-context.middleware';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { MailModule } from './infrastructure/mail/mail.module';
 import { OutboxModule } from './infrastructure/outbox/outbox.module';
@@ -123,6 +124,6 @@ import { WidgetModule } from './modules/widget';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestIdMiddleware, MetricsMiddleware).forRoutes('*');
+    consumer.apply(RequestIdMiddleware, MetricsMiddleware, TenantContextMiddleware).forRoutes('*');
   }
 }

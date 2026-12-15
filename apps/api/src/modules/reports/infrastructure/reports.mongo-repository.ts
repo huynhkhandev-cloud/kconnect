@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- legacy reporting aggregations; tracked for S6.3 tenant-scoped refactor */
 import { Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type {

@@ -163,6 +163,7 @@ export class TicketMongoRepository
   ) {}
 
   async nextTicketCode(): Promise<string> {
+    // eslint-disable-next-line no-restricted-syntax -- tracked for S6.3 workspace-namespaced ticket_code counter
     const result = await this.connection
       .collection<{ _id: string; seq: number }>('counters')
       .findOneAndUpdate(
@@ -746,6 +747,7 @@ export class TicketMongoRepository
         nextStatus === 'new' || nextStatus === 'open' || nextStatus === 'pending';
 
       if (isActiveStatus && previous.assigneeId !== input.assigneeId) {
+        // eslint-disable-next-line no-restricted-syntax -- tracked for S6.2/S6.3 workspace_members load counter refactor
         const usersCol = this.connection.collection('users');
         if (previous.assigneeId && isValidObjectId(previous.assigneeId)) {
           await usersCol.updateOne(

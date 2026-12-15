@@ -160,3 +160,91 @@ test('NFR-MNT-002 layer, cross-module entry-point, and cycle boundaries are enfo
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('S6.1 / T6.1.4 tenancy lint rules reject raw collection(), plan_code checks, Mongoose in presentation, and PlatformScope in tenant modules', async () => {
+  const dir = createFixtureProject();
+  try {
+    writeFixtureFile(
+      dir,
+      'src/common/tenancy/platform-scope.util.ts',
+      'export const PlatformScope = { run: async (_r: string, fn: () => unknown) => fn() };\n',
+    );
+    writeFixtureFile(
+      dir,
+      'src/modules/tickets/infrastructure/bad-raw-collection.mongo-repository.ts',
+      'export const bad = (conn: { collection: (n: string) => unknown }) => conn.collection("tickets");\n',
+    );
+    writeFixtureFile(
+      dir,
+      'src/modules/tickets/application/bad-plan-check.use-case.ts',
+      'export const isStarter = (sub: { plan_code: string }) => sub.plan_code === "starter";\n',
+    );
+    writeFixtureFile(
+      dir,
+      'src/modules/tickets/presentation/bad-mongoose.controller.ts',
+      "import type { Model } from 'mongoose';\nexport type BadModel = Model<unknown>;\n",
+    );
+    writeFixtureFile(
+      dir,
+      'src/modules/tickets/application/bad-platform-scope.use-case.ts',
+      "import { PlatformScope } from '../../../common/tenancy/platform-scope.util';\nexport const leak = () => PlatformScope.run('bypass', () => 1);\n",
+    );
+    writeFixtureFile(
+      dir,
+      'src/modules/platform-admin/application/allowed-platform-scope.use-case.ts',
+      "import { PlatformScope } from '../../../common/tenancy/platform-scope.util';\nexport const ok = () => PlatformScope.run('admin audit', () => 1);\n",
+    );
+
+    const eslint = new ESLint({
+      cwd: dir,
+      overrideConfigFile: true,
+      overrideConfig: [
+        ...tseslint.configs.recommended,
+        ...createApiBoundariesConfig({ rootDir: dir, tsconfigPath: join(dir, 'tsconfig.json') }),
+      ],
+    });
+
+    const rawColRes = await eslint.lintFiles([
+      join(dir, 'src/modules/tickets/infrastructure/bad-raw-collection.mongo-repository.ts'),
+    ]);
+    assert.ok(
+      rawColRes[0].messages.some((m) => m.ruleId === 'no-restricted-syntax'),
+      `expected raw collection() to fail, got: ${JSON.stringify(rawColRes[0].messages)}`,
+    );
+
+    const planCheckRes = await eslint.lintFiles([
+      join(dir, 'src/modules/tickets/application/bad-plan-check.use-case.ts'),
+    ]);
+    assert.ok(
+      planCheckRes[0].messages.some((m) => m.ruleId === 'no-restricted-syntax'),
+      `expected plan_code check to fail, got: ${JSON.stringify(planCheckRes[0].messages)}`,
+    );
+
+    const presMongooseRes = await eslint.lintFiles([
+      join(dir, 'src/modules/tickets/presentation/bad-mongoose.controller.ts'),
+    ]);
+    assert.ok(
+      presMongooseRes[0].messages.some((m) => m.ruleId === 'boundaries/dependencies'),
+      `expected Mongoose in presentation to fail, got: ${JSON.stringify(presMongooseRes[0].messages)}`,
+    );
+
+    const tenantScopeRes = await eslint.lintFiles([
+      join(dir, 'src/modules/tickets/application/bad-platform-scope.use-case.ts'),
+    ]);
+    assert.ok(
+      tenantScopeRes[0].messages.some((m) => m.ruleId === 'no-restricted-imports'),
+      `expected PlatformScope in tickets module to fail, got: ${JSON.stringify(tenantScopeRes[0].messages)}`,
+    );
+
+    const adminScopeRes = await eslint.lintFiles([
+      join(dir, 'src/modules/platform-admin/application/allowed-platform-scope.use-case.ts'),
+    ]);
+    assert.deepEqual(
+      adminScopeRes[0].messages,
+      [],
+      `expected PlatformScope in platform-admin to pass, got: ${JSON.stringify(adminScopeRes[0].messages)}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

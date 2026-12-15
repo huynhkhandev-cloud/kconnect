@@ -1,4 +1,11 @@
-import type { ApiTokenScope, Permission, TeamMemberRole, UserRole } from '@kconnect/shared';
+import type {
+  ApiTokenScope,
+  Permission,
+  PlatformRole,
+  TeamMemberRole,
+  UserRole,
+  WorkspaceRole,
+} from '@kconnect/shared';
 
 export interface UserTeamMembership {
   teamId: string;
@@ -13,12 +20,24 @@ export interface AuthenticatedUser {
   teamMemberships: UserTeamMembership[];
   authType?: 'jwt' | 'api_token';
   apiTokenScopes?: ApiTokenScope[];
+  workspaceId?: string;
+  workspaceRole?: WorkspaceRole;
+  platformRole?: PlatformRole;
+  impersonatedBy?: string;
+  supportSessionId?: string;
+  supportMode?: 'read_only' | 'elevated';
 }
 
 export interface AccessTokenClaims {
   sub: string;
   role: UserRole;
   sid: string;
+  wid?: string;
+  wrole?: WorkspaceRole;
+  pr?: PlatformRole;
+  impersonated_by?: string;
+  sm?: string;
+  sm_mode?: 'read_only' | 'elevated';
   iss: string;
   aud: string;
   iat: number;
