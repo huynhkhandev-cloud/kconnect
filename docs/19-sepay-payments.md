@@ -2,7 +2,7 @@
 
 KConnect collects subscription payments by **bank transfer confirmed through SePay**: the customer scans a VietQR (or types the transfer details), SePay watches our receiving bank account and calls our webhook, and we match the transfer to an invoice. There is no card vault and no stored payment method; recurring charges are **not automatic**: every renewal is a new invoice the customer pays ([18 §4](18-billing-plans-quotas.md)).
 
-> **Verify before coding.** SePay's developer documentation (`developer.sepay.vn`) is the source of truth for webhook field names, QR URL parameters and API paths. This document records the contract we rely on; each item marked **[verify]** MUST be checked against the live docs and SePay dashboard (sandbox/test mode) in task T6.8.1, and the result written back here.
+> **Verified against `docs.sepay.vn` (T6.8.1, 2026-12-15):** Webhook authentication uses `Authorization: Apikey <key>`, payload keys (`id`, `gateway`, `transactionDate`, `accountNumber`, `subAccount`, `code`, `content`, `transferType`, `description`, `transferAmount`, `accumulated`, `referenceCode`), expected HTTP response is `200` (or `201`) with `{"success": true}` within 30 s, VietQR image URL is `https://qr.sepay.vn/img?acc={acc}&bank={bank}&amount={amount}&des={des}&template=compact`, and the reconciliation REST endpoint is `GET https://my.sepay.vn/userapi/transactions/list` with `Authorization: Bearer <token>` and `account_number`, `transaction_date_min`, `transaction_date_max`, `since_id`, `limit`.
 
 ## 1. Flow overview
 
@@ -32,16 +32,16 @@ sequenceDiagram
 | Variable | Purpose |
 |----------|---------|
 | `SEPAY_ENABLED` | Feature flag (`true`/`false`); when false checkout shows "contact sales" |
-| `SEPAY_BANK_CODE` | Bank short name used by QR image (e.g. `Vietcombank`) **[verify]** |
-| `SEPAY_ACCOUNT_NUMBER` | Receiving account number (can be a list for several accounts) |
+| `SEPAY_BANK_CODE` | Bank short name/alias/BIN used by QR image (verified: e.g. `Vietcombank`, `VCB`, `MB`) |
+| `SEPAY_ACCOUNT_NUMBER` | Receiving account number (can be a comma-separated list for several accounts) |
 | `SEPAY_ACCOUNT_NAME` | Account holder name shown to payers |
 | `SEPAY_WEBHOOK_API_KEY` | Secret that SePay sends as `Authorization: Apikey <key>` (min 32 random chars) |
-| `SEPAY_WEBHOOK_SECRET` | Optional HMAC secret if signature headers (`X-SePay-Signature`, `X-SePay-Timestamp`) are enabled **[verify]** |
-| `SEPAY_API_TOKEN` | Bearer token for SePay's REST API (reconciliation job only) **[verify]** |
-| `SEPAY_QR_BASE_URL` | Default `https://qr.sepay.vn/img` **[verify]** |
+| `SEPAY_WEBHOOK_SECRET` | Optional HMAC secret for `X-SePay-Signature` / `X-SePay-Timestamp` defense-in-depth |
+| `SEPAY_API_TOKEN` | Bearer token for SePay's User API `GET https://my.sepay.vn/userapi/transactions/list` (reconciliation poller) |
+| `SEPAY_QR_BASE_URL` | Default `https://qr.sepay.vn/img` (verified) |
 | `PAYMENT_CODE_PREFIX` | Prefix configured in SePay's "payment code" option, default `KC` |
 | `INVOICE_EXPIRY_HOURS` | Default `72` |
-| `SEPAY_IP_ALLOWLIST` | Optional comma list of SePay source IPs/CIDRs **[verify]** |
+| `SEPAY_IP_ALLOWLIST` | Optional comma list of allowed source IPs |
 
 Secrets live in env files only ([12-development.md](12-development.md)); `.env.example` has placeholders. A separate sandbox account/webhook is used for staging; production keys never reach staging.
 

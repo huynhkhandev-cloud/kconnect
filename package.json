@@ -24,6 +24,7 @@
     "test:cov": "npm run build -w packages/shared && npm run test:cov --workspaces --if-present",
     "test:e2e": "npm run build -w packages/shared && npm run test:e2e --workspaces --if-present",
     "secret:scan": "node scripts/secret-scan.mjs",
+    "sepay:simulate": "node scripts/sepay-simulate.mjs",
     "openapi:check": "node scripts/check-openapi-snapshot.mjs",
     "prepare": "husky"
   },

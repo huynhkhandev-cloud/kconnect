@@ -14,6 +14,35 @@ export {
   type QuotaAlertRecord,
 } from './application/quota-notification.listener';
 export {
+  SubscriptionBillingService,
+  presentInvoice,
+  type BillingLifecycleTickResult,
+  type InvoicePaymentDetails,
+} from './application/subscription-billing.service';
+export { SepayPaymentService } from './application/sepay-payment.service';
+export {
+  INVOICING_REPOSITORY,
+  PLAN_RESOURCE_LOCK_PORT,
+  SEPAY_API_CLIENT_PORT,
+  type DailyReconciliationReport,
+  type InvoicingRepository,
+  type PlanResourceLockPort,
+  type SepayApiClientPort,
+} from './domain/invoicing.repository';
+export {
+  addBillingInterval,
+  buildVietQrUrl,
+  computeGraceEndDate,
+  computeRenewalPeriod,
+  computeUpgradeProration,
+  extractPaymentCode,
+  generatePaymentCode,
+  maskPayerAccountNumbers,
+  normalizeTransferContent,
+  roundUpToThousandVnd,
+  verifySepayWebhookAuth,
+} from './domain/billing-math.util';
+export {
   BUCKET_TO_METER_FEATURE,
   DEFAULT_FREE_PLAN_CODE,
   INITIAL_ADD_ON_PACKS_SEED,

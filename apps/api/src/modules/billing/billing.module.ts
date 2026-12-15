@@ -6,13 +6,23 @@ import { BillingCatalogService } from './application/billing-catalog.service';
 import { EntitlementService } from './application/entitlement.service';
 import { PeriodRolloverJob } from './application/period-rollover.job';
 import { QuotaNotificationListener } from './application/quota-notification.listener';
+import { SepayPaymentService } from './application/sepay-payment.service';
+import { SubscriptionBillingService } from './application/subscription-billing.service';
 import {
   BILLING_CATALOG_REPOSITORY,
   GAUGE_COUNTER_PORT,
   USAGE_BUCKET_REPOSITORY,
 } from './domain/billing.repository';
+import {
+  INVOICING_REPOSITORY,
+  PLAN_RESOURCE_LOCK_PORT,
+  SEPAY_API_CLIENT_PORT,
+} from './domain/invoicing.repository';
 import { BillingCatalogMongoRepository } from './infrastructure/repositories/billing-catalog.mongo-repository';
 import { GaugeCounterMongoAdapter } from './infrastructure/repositories/gauge-counter.adapter';
+import { InvoicingMongoRepository } from './infrastructure/repositories/invoicing.mongo-repository';
+import { PlanResourceLockAdapter } from './infrastructure/repositories/plan-resource-lock.adapter';
+import { SepayHttpAdapter } from './infrastructure/repositories/sepay-http.adapter';
 import { UsageBucketMongoRepository } from './infrastructure/repositories/usage-bucket.mongo-repository';
 import { AddOnPackSchema, AddOnPackSchemaModel } from './infrastructure/schemas/add-on-pack.schema';
 import { FeatureSchema, FeatureSchemaModel } from './infrastructure/schemas/feature.schema';
@@ -41,6 +51,8 @@ import {
   UsageEventSchemaModel,
 } from './infrastructure/schemas/usage-event.schema';
 import { BillingPlansController } from './presentation/billing-plans.controller';
+import { BillingSubscriptionsController } from './presentation/billing-subscriptions.controller';
+import { SepayWebhookController } from './presentation/sepay-webhook.controller';
 
 @Global()
 @Module({
@@ -59,11 +71,23 @@ import { BillingPlansController } from './presentation/billing-plans.controller'
       { name: PaymentTransactionSchemaModel.name, schema: PaymentTransactionSchema },
     ]),
   ],
-  controllers: [BillingPlansController],
+  controllers: [BillingPlansController, BillingSubscriptionsController, SepayWebhookController],
   providers: [
     {
       provide: BILLING_CATALOG_REPOSITORY,
       useClass: BillingCatalogMongoRepository,
+    },
+    {
+      provide: INVOICING_REPOSITORY,
+      useClass: InvoicingMongoRepository,
+    },
+    {
+      provide: PLAN_RESOURCE_LOCK_PORT,
+      useClass: PlanResourceLockAdapter,
+    },
+    {
+      provide: SEPAY_API_CLIENT_PORT,
+      useClass: SepayHttpAdapter,
     },
     {
       provide: USAGE_BUCKET_REPOSITORY,
@@ -83,17 +107,24 @@ import { BillingPlansController } from './presentation/billing-plans.controller'
       useExisting: EntitlementService,
     },
     BillingCatalogService,
+    SubscriptionBillingService,
+    SepayPaymentService,
     QuotaNotificationListener,
     PeriodRolloverJob,
   ],
   exports: [
     BILLING_CATALOG_REPOSITORY,
+    INVOICING_REPOSITORY,
+    PLAN_RESOURCE_LOCK_PORT,
+    SEPAY_API_CLIENT_PORT,
     USAGE_BUCKET_REPOSITORY,
     GAUGE_COUNTER_PORT,
     EntitlementService,
     ENTITLEMENT_SERVICE,
     SEAT_LIMIT_CHECKER,
     BillingCatalogService,
+    SubscriptionBillingService,
+    SepayPaymentService,
     QuotaNotificationListener,
     PeriodRolloverJob,
     MongooseModule,
