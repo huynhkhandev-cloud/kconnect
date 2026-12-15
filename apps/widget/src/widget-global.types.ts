@@ -23,6 +23,7 @@ export interface KConnectWidgetSettings {
   locale?: string;
   position?: 'left' | 'right';
   requires_consent?: boolean;
+  sentry_dsn?: string;
   identity?: WidgetIdentityConfig;
 }
 

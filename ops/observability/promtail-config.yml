@@ -1,0 +1,40 @@
+# Promtail log shipper for KConnect structured pino JSON logs (S5.2 / T5.2.2)
+# Ships API & Dashboard logs from /var/log/kconnect/*.log to Loki with 30-day retention.
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /var/lib/promtail/positions.yaml
+
+clients:
+  - url: ${LOKI_PUSH_URL}
+    tenant_id: kconnect
+    bearer_token: ${LOKI_BEARER_TOKEN}
+
+scrape_configs:
+  - job_name: kconnect-api
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          service: kconnect-api
+          env: ${DEPLOY_ENV}
+          __path__: /var/log/kconnect/api-*.log
+    pipeline_stages:
+      - json:
+          expressions:
+            level: level
+            request_id: request_id
+            msg: msg
+      - labels:
+          level:
+
+  - job_name: kconnect-dashboard
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          service: kconnect-dashboard
+          env: ${DEPLOY_ENV}
+          __path__: /var/log/kconnect/dashboard-*.log

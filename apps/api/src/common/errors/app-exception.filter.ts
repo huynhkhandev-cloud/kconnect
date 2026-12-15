@@ -5,15 +5,22 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import type { ErrorEnvelope } from '@kconnect/shared';
 import type { Response } from 'express';
 import { REQUEST_ID_HEADER, resolveRequestId, type RequestWithId } from '../logging/logging.config';
+import { ErrorTrackerService } from '../observability/error-tracker.service';
 import { AppError, mapHttpStatusToErrorCode } from './app-error.util';
 
 @Catch()
 export class AppExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(AppExceptionFilter.name);
+
+  constructor(
+    @Optional()
+    private readonly errorTracker?: ErrorTrackerService,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     if (typeof host.getType === 'function' && host.getType() !== 'http') {
@@ -89,6 +96,10 @@ export class AppExceptionFilter implements ExceptionFilter {
     }
 
     this.logger.error({ request_id: requestId, err: exception }, 'Unhandled unexpected exception');
+    void this.errorTracker?.captureException(exception, {
+      requestId,
+      route: request.url,
+    });
 
     const body: ErrorEnvelope = {
       success: false,

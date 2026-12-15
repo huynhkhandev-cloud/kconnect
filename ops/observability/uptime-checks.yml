@@ -1,0 +1,38 @@
+# Synthetic Uptime & Certificate Checks (S5.2 / T5.2.2, docs/14-deployment.md §8)
+# Compatible with Blackbox Exporter / Checkly / UptimeRobot templates.
+checks:
+  - name: api-readiness
+    url: https://api.example.com/api/v1/ready
+    method: GET
+    interval_seconds: 30
+    timeout_seconds: 5
+    expected_status: 200
+    expected_json_path: '$.data.status'
+    expected_value: 'ready'
+    alert_after_failures: 2
+    tls_min_days_remaining: 14
+
+  - name: api-liveness
+    url: https://api.example.com/api/v1/health
+    method: GET
+    interval_seconds: 60
+    timeout_seconds: 5
+    expected_status: 200
+    alert_after_failures: 2
+
+  - name: dashboard-login
+    url: https://app.example.com/login
+    method: GET
+    interval_seconds: 60
+    timeout_seconds: 8
+    expected_status: 200
+    alert_after_failures: 2
+    tls_min_days_remaining: 14
+
+  - name: widget-loader-cdn
+    url: https://cdn.example.com/widget/v1/loader.js
+    method: GET
+    interval_seconds: 120
+    timeout_seconds: 5
+    expected_status: 200
+    alert_after_failures: 2

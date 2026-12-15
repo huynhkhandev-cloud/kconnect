@@ -8,6 +8,7 @@ import type {
   WidgetThemeSettings,
 } from '../widget-global.types';
 import { WidgetApiClient } from './api.client';
+import { reportWidgetError } from './error-reporter.util';
 import { WidgetEventEmitter } from './events.emitter';
 import { getWidgetDictionary, resolveWidgetLocale } from './i18n.service';
 import { MessageQueueService } from './message-queue.service';
@@ -522,6 +523,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       const message = err instanceof Error ? err.message : dict.errorGeneric;
       setState({ error_message: message });
       emitter.emit('error', err);
+      reportWidgetError(activeSettings?.sentry_dsn, err);
     }
   };
 
@@ -596,6 +598,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
         error_message: dict.errorGeneric,
       });
       emitter.emit('error', err);
+      reportWidgetError(activeSettings?.sentry_dsn, err);
     }
   };
 
@@ -636,6 +639,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       const dict = getWidgetDictionary(state.locale);
       setState({ error_message: dict.errorGeneric });
       emitter.emit('error', err);
+      reportWidgetError(activeSettings?.sentry_dsn, err);
       return false;
     }
   };
@@ -678,6 +682,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       const dict = getWidgetDictionary(state.locale);
       setState({ error_message: dict.errorGeneric });
       emitter.emit('error', err);
+      reportWidgetError(activeSettings?.sentry_dsn, err);
       return false;
     }
   };
@@ -696,6 +701,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       const dict = getWidgetDictionary(state.locale);
       setState({ error_message: dict.errorGeneric });
       emitter.emit('error', err);
+      reportWidgetError(activeSettings?.sentry_dsn, err);
       return false;
     }
   };

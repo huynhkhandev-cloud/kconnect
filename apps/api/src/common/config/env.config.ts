@@ -68,6 +68,10 @@ export const envSchema = z
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
+    SENTRY_DSN: optionalNonEmptyString,
+    SENTRY_ENVIRONMENT: optionalNonEmptyString,
+    SENTRY_RELEASE: optionalNonEmptyString,
+    METRICS_BEARER_TOKEN: optionalNonEmptyString,
     FEATURE_EMAIL_CHANNEL: booleanFromEnvSchema.default(false),
     FEATURE_SOCIAL_CHANNELS: booleanFromEnvSchema.default(false),
     FEATURE_AI_CLASSIFIER: booleanFromEnvSchema.default(false),

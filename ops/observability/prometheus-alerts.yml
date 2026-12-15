@@ -1,0 +1,62 @@
+# Prometheus Alerting Rules for KConnect (S5.2 / T5.2.3, docs/14-deployment.md §8)
+groups:
+  - name: kconnect-api-slos
+    interval: 30s
+    rules:
+      - alert: KConnectApiDown
+        expr: up{job="kconnect-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'KConnect API target is unreachable'
+          runbook: 'docs/14-deployment.md#9-operational-runbooks-short-form'
+
+      - alert: KConnectHigh5xxErrorRate
+        expr: |
+          (
+            sum(rate(kconnect_http_requests_total{status_class="5xx"}[5m]))
+            /
+            clamp_min(sum(rate(kconnect_http_requests_total[5m])), 1)
+          ) > 0.01
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'KConnect API 5xx error rate exceeded 1% over 5 minutes'
+
+      - alert: KConnectHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(kconnect_http_request_duration_ms_bucket[5m])) by (le)
+          ) > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'KConnect API p95 HTTP latency > 1000 ms'
+
+      - alert: KConnectEventLoopLagHigh
+        expr: kconnect_eventloop_lag_p95_ms > 200
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Node.js event-loop p95 lag > 200 ms (evaluate scale-out per docs/14 §10)'
+
+      - alert: KConnectHighMemoryRss
+        expr: kconnect_process_resident_memory_bytes > 858993459
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'KConnect API RSS memory exceeded 80% of 1 GiB PM2 restart cap'
+
+      - alert: KConnectSocketConnectionsDroppedToZero
+        expr: kconnect_socket_connections_active == 0 and offset(kconnect_socket_connections_active, 5m) > 5
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Active Socket.IO connections abruptly dropped to 0'
