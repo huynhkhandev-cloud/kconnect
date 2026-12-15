@@ -20,9 +20,9 @@ const dbLogger = new Logger('DatabaseModule');
         uri: config.get('MONGODB_URI'),
         dbName: config.get('MONGODB_DB_NAME'),
         autoIndex: !config.isProduction,
-        serverSelectionTimeoutMS: config.isTest ? 2_000 : 5_000,
-        retryAttempts: config.isTest ? 1 : 5,
-        retryDelay: config.isTest ? 100 : 1_000,
+        serverSelectionTimeoutMS: 5_000,
+        retryAttempts: config.isTest ? 3 : 5,
+        retryDelay: config.isTest ? 200 : 1_000,
         lazyConnection: true,
         onConnectionCreate: (connection: Connection): void => {
           connection.on('error', (err: Error) => {

@@ -25,6 +25,7 @@ const config: Config = {
     },
   },
   coverageDirectory: './coverage',
+  maxWorkers: '50%',
   testEnvironment: 'node',
 };
 
