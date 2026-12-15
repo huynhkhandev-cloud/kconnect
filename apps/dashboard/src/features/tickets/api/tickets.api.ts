@@ -4,7 +4,9 @@ import type {
   BulkTicketsResponse,
   CannedResponseDto,
   CategoryResponse,
+  ContactDataExportResponse,
   ContactDetailResponse,
+  ContactErasureResponse,
   ContactResponse,
   CreateSavedViewRequest,
   CustomFieldDefinitionResponse,
@@ -278,5 +280,17 @@ export function setContactBlocked(contactId: string, isBlocked: boolean): Promis
   return apiClient.request<ContactResponse>(`/contacts/${contactId}`, {
     method: 'PATCH',
     body: { is_blocked: isBlocked },
+  });
+}
+
+export function exportContactData(contactId: string): Promise<ContactDataExportResponse> {
+  return apiClient.request<ContactDataExportResponse>(`/contacts/${contactId}/export`, {
+    method: 'POST',
+  });
+}
+
+export function eraseContactPersonalData(contactId: string): Promise<ContactErasureResponse> {
+  return apiClient.request<ContactErasureResponse>(`/contacts/${contactId}/personal-data`, {
+    method: 'DELETE',
   });
 }

@@ -25,6 +25,7 @@ import { CsatModule } from './modules/csat';
 import { EmailChannelModule } from './modules/email-channel';
 import { FilesModule } from './modules/files';
 import { NotificationsModule } from './modules/notifications';
+import { PrivacyModule } from './modules/privacy';
 import { RealtimeModule } from './modules/realtime';
 import { ReportsModule } from './modules/reports';
 import { RoutingModule } from './modules/routing';
@@ -60,6 +61,7 @@ import { WidgetModule } from './modules/widget';
     EmailChannelModule,
     CsatModule,
     ReportsModule,
+    PrivacyModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],

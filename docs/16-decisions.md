@@ -149,3 +149,9 @@ Format: **Status** (`accepted` / `superseded by D-xxx` / `proposed`) · **Contex
 - **Context**: The hub org engine returns grounded context only.
 - **Decision**: KConnect builds the prompt, calls the LLM, enforces guardrails and handoff, labels bot messages, and meters one `ai_credits` unit per answer.
 - **Consequences**: Full control of quality, cost and compliance; KConnect needs an LLM provider and an evaluation set; credits must be consumed idempotently.
+
+## D-023 — Privacy retention defaults and data-protection contact (resolves Q7)
+- **Status**: accepted (2026-12-15)
+- **Context**: Open question Q7 requires binding default retention periods and a designated data-protection contact aligned with Vietnam Decree 13/2023/ND-CP and GDPR before M3 closes.
+- **Decision**: Adopt configurable defaults stored in `app_settings` and enforced daily by `PrivacyRetentionJob` (with TTL index backstops): closed ticket message/attachment PII redacted after `retention.tickets_months = 24` months (keeping aggregate ticket counters and SLA/CSAT metrics intact), anonymous contacts with zero tickets purged after `retention.anonymous_contacts_days = 90` days, notifications after `retention.notifications_days = 90` days, automation runs after `retention.automation_runs_days = 30` days, and audit logs retained for 24 months. The organization's Data Protection Officer / privacy contact is configured per deployment in `app_settings` key `privacy.dpo_contact_email` (included in data-subject export bundles) and defaults to the primary organization admin email until explicitly set by legal counsel.
+- **Consequences**: Compliance defaults ship out of the box and can be adjusted per legal jurisdiction without code changes; admins must populate `privacy.dpo_contact_email` during production onboarding.

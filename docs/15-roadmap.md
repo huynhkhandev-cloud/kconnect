@@ -166,7 +166,7 @@ Exit: a Business workspace connects a hub org, adds documents, and the bot answe
 | Q4 | Initial user language set beyond vi/en? | M1 |
 | Q5 | Will agents need a mobile app/PWA with push notifications? | M2 |
 | Q6 | Which LLM provider (if any) for V3 classification and data-residency constraints? | M4 |
-| Q7 | Legal retention periods and who is the data-protection contact? | M3 |
+| Q7 | Legal retention periods and who is the data-protection contact? | M3 — **resolved: see D-023** |
 | Q8 | Do we plan to host multiple organizations (multi-tenant) later? (affects `organization_id`) | M2 — **resolved: yes, see D-016 (M5)** |
 | Q9 | Final plan names, limits and VND prices (the matrix in [18 §6](18-billing-plans-quotas.md) is illustrative) | M5 |
 | Q10 | VAT: are prices tax-inclusive, and who issues legal e-invoices (external accounting tool)? | M5 |

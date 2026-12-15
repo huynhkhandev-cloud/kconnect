@@ -20,6 +20,9 @@ const SETTING_VALIDATORS: Record<string, z.ZodType> = {
   'automation.max_runs_per_ticket': z.number().int().min(1).max(100),
   'retention.tickets_months': z.number().int().min(1).max(120),
   'retention.anonymous_contacts_days': z.number().int().min(7).max(3650),
+  'retention.notifications_days': z.number().int().min(7).max(3650),
+  'retention.automation_runs_days': z.number().int().min(7).max(3650),
+  'privacy.dpo_contact_email': z.string().trim().email().max(254).nullable(),
   'security.require_2fa_for_admins': z.boolean(),
 };
 
