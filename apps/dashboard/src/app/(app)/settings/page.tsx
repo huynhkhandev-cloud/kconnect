@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import {
+  AlarmClock,
   Clock,
   FolderTree,
+  GitBranch,
   MessageSquareCode,
   MessageSquareQuote,
   ShieldCheck,
@@ -45,11 +47,27 @@ const SETTINGS_CARDS = [
     permission: 'settings:write' as const,
   },
   {
+    href: '/settings/routing',
+    title: 'Routing Rules & Simulator',
+    description:
+      'Build condition-based team routing rules, reorder priority, and dry-run assignments.',
+    icon: GitBranch,
+    permission: 'settings:write' as const,
+  },
+  {
     href: '/settings/canned-responses',
     title: 'Canned Responses',
     description: 'Manage reusable /shortcut templates with dynamic customer and ticket variables.',
     icon: MessageSquareQuote,
     permission: undefined,
+  },
+  {
+    href: '/settings/sla',
+    title: 'SLA Policies',
+    description:
+      'Set first-response and resolution targets per priority with business-hours awareness.',
+    icon: AlarmClock,
+    permission: 'settings:read' as const,
   },
   {
     href: '/settings/business-hours',

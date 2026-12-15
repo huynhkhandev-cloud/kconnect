@@ -6,6 +6,7 @@ export const DOMAIN_EVENTS = {
   USER_INVITED: 'user.invited',
   USER_PRESENCE_CHANGED: 'user.presence_changed',
   USER_DISABLED: 'user.disabled',
+  USER_CAPACITY_CHANGED: 'user.capacity_changed',
   CONTACT_IDENTIFIED: 'contact.identified',
   CONTACT_UPDATED: 'contact.updated',
   TICKET_CREATED: 'ticket.created',
@@ -14,6 +15,12 @@ export const DOMAIN_EVENTS = {
   TICKET_PRIORITY_CHANGED: 'ticket.priority_changed',
   TICKET_ASSIGNED: 'ticket.assigned',
   TICKET_TRANSFERRED: 'ticket.transferred',
+  ROUTING_TEAM_SELECTED: 'routing.team_selected',
+  ROUTING_AGENT_SELECTED: 'routing.agent_selected',
+  ROUTING_NO_AGENT_AVAILABLE: 'routing.no_agent_available',
+  SLA_AT_RISK: 'sla.at_risk',
+  SLA_BREACHED: 'sla.breached',
+  SLA_MET: 'sla.met',
   MESSAGE_CREATED: 'message.created',
   MESSAGE_UPDATED: 'message.updated',
 } as const;
@@ -60,6 +67,12 @@ export interface UserDisabledEvent {
   disabledByUserId: string;
 }
 
+export interface UserCapacityChangedEvent {
+  userId: string;
+  previousMaxConcurrentTickets: number;
+  maxConcurrentTickets: number;
+}
+
 export interface ContactIdentifiedEvent {
   contactId: string;
   previousContactId: string | null;
@@ -78,11 +91,50 @@ export interface TicketCreatedEvent {
   ticketId: string;
   code: string;
   teamId: string | null;
+  explicitTeamId?: string | null;
   assigneeId: string | null;
   contactId: string;
   channelId: string;
+  firstMessageContent?: string;
+  hasAttachments?: boolean;
   actorType: 'user' | 'contact' | 'system';
   actorId: string | null;
+}
+
+export interface RoutingTeamSelectedEvent {
+  ticketId: string;
+  teamId: string | null;
+  ruleId: string | null;
+  selectionSource: string;
+  priority: string | null;
+  categoryId: string | null;
+  preferredAssigneeId: string | null;
+}
+
+export interface RoutingAgentSelectedEvent {
+  ticketId: string;
+  teamId: string;
+  assigneeId: string;
+  strategy: string;
+  isSticky: boolean;
+}
+
+export interface RoutingNoAgentAvailableEvent {
+  ticketId: string;
+  teamId: string;
+  queuedAt: Date;
+  reason: string;
+}
+
+export interface SlaStatusTransitionEvent {
+  ticketId: string;
+  ticketCode: string;
+  teamId: string | null;
+  assigneeId: string | null;
+  policyId: string;
+  status: 'at_risk' | 'breached' | 'met';
+  target: 'first_response' | 'resolution';
+  dueAt: Date | null;
 }
 
 export interface TicketUpdatedEvent {

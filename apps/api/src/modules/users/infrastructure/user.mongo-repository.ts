@@ -298,4 +298,97 @@ export class UserMongoRepository implements UserRepository {
       })
       .exec();
   }
+
+  async findEligibleAgents(userIds: string[]): Promise<UserEntity[]> {
+    const validIds = userIds.filter(isValidObjectId).map((id) => new Types.ObjectId(id));
+    if (validIds.length === 0) {
+      return [];
+    }
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      _id: trusted({ $in: validIds }),
+      status: 'active',
+      availability: 'online',
+      max_concurrent_tickets: trusted({ $gt: 0 }),
+      $expr: trusted({ $lt: ['$open_ticket_count', '$max_concurrent_tickets'] }),
+    });
+    const docs = await this.model.find(filter).sort({ _id: 1 }).exec();
+    return docs.map(mapUserDocumentToEntity);
+  }
+
+  async reserveLeastLoadedAgent(
+    userIds: string[],
+    now: Date,
+    options?: { ignorePresenceAndCapacity?: boolean },
+  ): Promise<UserEntity | null> {
+    const validIds = userIds.filter(isValidObjectId).map((id) => new Types.ObjectId(id));
+    if (validIds.length === 0) {
+      return null;
+    }
+
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      _id: trusted({ $in: validIds }),
+      status: 'active',
+    });
+
+    if (!options?.ignorePresenceAndCapacity) {
+      filter.availability = 'online';
+      filter.max_concurrent_tickets = trusted({ $gt: 0 });
+      filter.$expr = trusted({ $lt: ['$open_ticket_count', '$max_concurrent_tickets'] });
+    }
+
+    const doc = await this.model
+      .findOneAndUpdate(
+        filter,
+        {
+          $inc: { open_ticket_count: 1 },
+          $set: { last_assigned_at: now },
+        },
+        {
+          sort: { open_ticket_count: 1, last_assigned_at: 1, _id: 1 },
+          returnDocument: 'after',
+        },
+      )
+      .exec();
+
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+
+  async reserveSpecificAgent(userId: string, now: Date): Promise<UserEntity | null> {
+    if (!isValidObjectId(userId)) {
+      return null;
+    }
+    const doc = await this.model
+      .findOneAndUpdate(
+        applySoftDeleteFilter({
+          _id: new Types.ObjectId(userId),
+          status: 'active',
+          availability: 'online',
+          max_concurrent_tickets: trusted({ $gt: 0 }),
+          $expr: trusted({ $lt: ['$open_ticket_count', '$max_concurrent_tickets'] }),
+        }),
+        {
+          $inc: { open_ticket_count: 1 },
+          $set: { last_assigned_at: now },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+
+  async findAllActiveAgents(): Promise<UserEntity[]> {
+    const docs = await this.model.find(applySoftDeleteFilter({})).exec();
+    return docs.map(mapUserDocumentToEntity);
+  }
+
+  async setOpenTicketCount(id: string, count: number): Promise<void> {
+    if (!isValidObjectId(id)) {
+      return;
+    }
+    await this.model
+      .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(id) }), {
+        $set: { open_ticket_count: Math.max(0, count) },
+      })
+      .exec();
+  }
 }

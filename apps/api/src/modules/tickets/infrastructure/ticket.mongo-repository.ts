@@ -3,6 +3,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import type {
   ContactRecentTicketSummary,
   TicketCountsResponse,
+  TicketPriority,
   TicketSort,
   TicketStatus,
 } from '@kconnect/shared';
@@ -17,6 +18,7 @@ import {
   formatTicketCode,
   truncateMessagePreview,
   type TicketEntity,
+  type TicketSlaStateEntity,
 } from '../domain/ticket.entity';
 import type {
   CreateTicketActivityInput,
@@ -964,5 +966,214 @@ export class TicketMongoRepository
       )
       .exec();
     return res.modifiedCount;
+  }
+
+  async applyRoutingDecision(
+    ticketId: string,
+    patch: {
+      teamId?: string | null;
+      priority?: TicketPriority;
+      categoryId?: string | null;
+      queuedAt?: Date | null;
+    },
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(ticketId)) {
+      return null;
+    }
+    const $set: Record<string, unknown> = {};
+    if (patch.teamId !== undefined) {
+      $set.team_id = patch.teamId ? new Types.ObjectId(patch.teamId) : null;
+    }
+    if (patch.priority !== undefined) {
+      $set.priority = patch.priority;
+    }
+    if (patch.categoryId !== undefined) {
+      $set.category_id = patch.categoryId ? new Types.ObjectId(patch.categoryId) : null;
+    }
+    if (patch.queuedAt !== undefined) {
+      $set.queued_at = patch.queuedAt;
+    }
+    if (Object.keys($set).length === 0) {
+      return this.findById(ticketId);
+    }
+
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(ticketId) }),
+        { $set, $inc: { version: 1 } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async applyAutoAssignmentIfUnassigned(
+    ticketId: string,
+    input: { teamId: string; assigneeId: string; now: Date },
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(ticketId) || !isValidObjectId(input.assigneeId)) {
+      return null;
+    }
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      _id: new Types.ObjectId(ticketId),
+      assignee_id: null,
+      status: trusted({ $in: ['new', 'open'] }),
+    });
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        filter,
+        {
+          $set: {
+            assignee_id: new Types.ObjectId(input.assigneeId),
+            assigned_at: input.now,
+            team_id: isValidObjectId(input.teamId) ? new Types.ObjectId(input.teamId) : null,
+            queued_at: null,
+            status: 'open',
+          },
+          $inc: { version: 1 },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async findQueuedTicketsForTeam(teamId: string, limit: number): Promise<TicketEntity[]> {
+    if (!isValidObjectId(teamId)) {
+      return [];
+    }
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      team_id: new Types.ObjectId(teamId),
+      assignee_id: null,
+      queued_at: trusted({ $ne: null }),
+      status: trusted({ $in: ['new', 'open'] }),
+    });
+    const docs = await this.ticketModel
+      .find(filter)
+      .sort({ queued_at: 1, _id: 1 })
+      .limit(limit)
+      .exec();
+    return docs.map(mapTicketDocToEntity);
+  }
+
+  async findAllQueuedTickets(limit: number): Promise<TicketEntity[]> {
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      team_id: trusted({ $ne: null }),
+      assignee_id: null,
+      queued_at: trusted({ $ne: null }),
+      status: trusted({ $in: ['new', 'open'] }),
+    });
+    const docs = await this.ticketModel
+      .find(filter)
+      .sort({ queued_at: 1, _id: 1 })
+      .limit(limit)
+      .exec();
+    return docs.map(mapTicketDocToEntity);
+  }
+
+  async findActiveTicketsByAssignee(assigneeId: string): Promise<TicketEntity[]> {
+    if (!isValidObjectId(assigneeId)) {
+      return [];
+    }
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      assignee_id: new Types.ObjectId(assigneeId),
+      status: trusted({ $in: ['new', 'open'] }),
+    });
+    const docs = await this.ticketModel.find(filter).sort({ created_at: 1 }).exec();
+    return docs.map(mapTicketDocToEntity);
+  }
+
+  async unassignToQueueAtomically(
+    ticketId: string,
+    expectedAssigneeId: string,
+    now: Date,
+  ): Promise<TicketEntity | null> {
+    if (!isValidObjectId(ticketId) || !isValidObjectId(expectedAssigneeId)) {
+      return null;
+    }
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      _id: new Types.ObjectId(ticketId),
+      assignee_id: new Types.ObjectId(expectedAssigneeId),
+      status: trusted({ $in: ['new', 'open'] }),
+    });
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        filter,
+        {
+          $set: {
+            assignee_id: null,
+            assigned_at: null,
+            queued_at: now,
+          },
+          $inc: { version: 1 },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async countActiveTicketsByAssignee(): Promise<Map<string, number>> {
+    const rows = await this.ticketModel
+      .aggregate<{ _id: Types.ObjectId; count: number }>([
+        {
+          $match: applySoftDeleteFilter({
+            assignee_id: { $ne: null },
+            status: { $in: [...OPEN_TICKET_STATUSES] },
+          }),
+        },
+        { $group: { _id: '$assignee_id', count: { $sum: 1 } } },
+      ])
+      .exec();
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      if (row._id) {
+        map.set(row._id.toHexString(), row.count);
+      }
+    }
+    return map;
+  }
+
+  async findTicketsDueForSlaCheck(now: Date, limit: number): Promise<TicketEntity[]> {
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      'sla.next_check_at': trusted({ $lte: now }),
+      status: trusted({ $in: ['new', 'open'] }),
+    });
+    const docs = await this.ticketModel
+      .find(filter)
+      .sort({ 'sla.next_check_at': 1 })
+      .limit(limit)
+      .exec();
+    return docs.map(mapTicketDocToEntity);
+  }
+
+  async updateSlaState(ticketId: string, sla: TicketSlaStateEntity): Promise<TicketEntity | null> {
+    if (!isValidObjectId(ticketId)) {
+      return null;
+    }
+    const updated = await this.ticketModel
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(ticketId) }),
+        {
+          $set: {
+            sla: {
+              policy_id:
+                sla.policyId && isValidObjectId(sla.policyId)
+                  ? new Types.ObjectId(sla.policyId)
+                  : null,
+              first_response_due_at: sla.firstResponseDueAt,
+              resolution_due_at: sla.resolutionDueAt,
+              status: sla.status,
+              paused_at: sla.pausedAt,
+              paused_total_ms: sla.pausedTotalMs,
+              next_check_at: sla.nextCheckAt,
+            },
+          },
+          $inc: { version: 1 },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return updated ? mapTicketDocToEntity(updated) : null;
   }
 }

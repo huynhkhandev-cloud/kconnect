@@ -31,6 +31,7 @@ import {
   TicketAggregate,
   deriveTicketSubject,
   type TicketEntity,
+  type TicketSlaStateEntity,
   type TicketSourceMetaEntity,
 } from '../domain/ticket.entity';
 import type { TicketActivityEntity } from '../domain/ticket-activity.entity';
@@ -165,15 +166,19 @@ export class TicketsService {
       ticketId: ticket.id,
       code: ticket.code,
       teamId: ticket.teamId,
+      explicitTeamId: input.team_id !== undefined ? input.team_id : null,
       assigneeId: ticket.assigneeId,
       contactId: ticket.contactId,
       channelId: ticket.channelId,
+      firstMessageContent: input.message,
+      hasAttachments: false,
       actorType: 'user',
       actorId: actor.id,
     };
-    this.events.emit(DOMAIN_EVENTS.TICKET_CREATED, createdEvent);
+    await this.events.emitAsync(DOMAIN_EVENTS.TICKET_CREATED, createdEvent);
 
-    return { ticket, contact };
+    const routed = (await this.ticketRepo.findById(ticket.id)) ?? ticket;
+    return { ticket: routed, contact };
   }
 
   async createTicketForVisitor(
@@ -257,15 +262,19 @@ export class TicketsService {
       ticketId: result.ticket.id,
       code: result.ticket.code,
       teamId: result.ticket.teamId,
+      explicitTeamId: null,
       assigneeId: result.ticket.assigneeId,
       contactId: result.ticket.contactId,
       channelId: result.ticket.channelId,
+      firstMessageContent: input.message,
+      hasAttachments: Boolean(input.attachmentIds && input.attachmentIds.length > 0),
       actorType: 'contact',
       actorId: contact.id,
     };
-    this.events.emit(DOMAIN_EVENTS.TICKET_CREATED, createdEvent);
+    await this.events.emitAsync(DOMAIN_EVENTS.TICKET_CREATED, createdEvent);
 
-    return result;
+    const routed = (await this.ticketRepo.findById(result.ticket.id)) ?? result.ticket;
+    return { ticket: routed, firstMessageId: result.firstMessageId };
   }
 
   async listTickets(
@@ -398,7 +407,7 @@ export class TicketsService {
         to: priorityDiff.to,
         actorId: actor.id,
       };
-      this.events.emit(DOMAIN_EVENTS.TICKET_PRIORITY_CHANGED, priorityEvent);
+      await this.events.emitAsync(DOMAIN_EVENTS.TICKET_PRIORITY_CHANGED, priorityEvent);
     }
 
     if (patch.category_id !== undefined && patch.category_id !== existing.categoryId) {
@@ -452,7 +461,10 @@ export class TicketsService {
     }
 
     const contact = await this.contactRepo.findById(updated.contactId);
-    return { ticket: updated, contact };
+    const finalTicket = priorityDiff?.changed
+      ? ((await this.ticketRepo.findById(updated.id)) ?? updated)
+      : updated;
+    return { ticket: finalTicket, contact };
   }
 
   async changeStatus(
@@ -517,7 +529,7 @@ export class TicketsService {
       actorType: 'user',
       actorId: actor.id,
     };
-    this.events.emit(DOMAIN_EVENTS.TICKET_STATUS_CHANGED, statusEvent);
+    await this.events.emitAsync(DOMAIN_EVENTS.TICKET_STATUS_CHANGED, statusEvent);
 
     const updatedEvent: TicketUpdatedEvent = {
       ticketId: updated.id,
@@ -529,11 +541,52 @@ export class TicketsService {
     this.events.emit(DOMAIN_EVENTS.TICKET_UPDATED, updatedEvent);
 
     const contact = await this.contactRepo.findById(updated.contactId);
-    return { ticket: updated, contact };
+    const finalTicket = (await this.ticketRepo.findById(updated.id)) ?? updated;
+    return { ticket: finalTicket, contact };
   }
 
   async listActivities(actor: AuthenticatedUser, id: string): Promise<TicketActivityEntity[]> {
     const ticket = await this.getVisibleTicketEntity(actor, id);
     return this.ticketRepo.listActivities(ticket.id);
+  }
+
+  /**
+   * Dedicated use case called by the SLA module to update denormalized tickets.sla.*
+   * without directly touching the tickets collection (docs/08-routing-sla-automation.md §6).
+   */
+  async updateTicketSla(
+    ticketId: string,
+    sla: TicketSlaStateEntity,
+    activity?: { type: 'sla_at_risk' | 'sla_breached'; payload: Record<string, unknown> },
+  ): Promise<TicketEntity | null> {
+    const updated = await this.ticketRepo.updateSlaState(ticketId, sla);
+    if (!updated) {
+      return null;
+    }
+    if (activity) {
+      await this.ticketRepo.recordActivity({
+        ticketId: updated.id,
+        type: activity.type,
+        actorType: 'system',
+        actorId: null,
+        payload: activity.payload,
+      });
+    }
+    const updatedEvent: TicketUpdatedEvent = {
+      ticketId: updated.id,
+      teamId: updated.teamId,
+      assigneeId: updated.assigneeId,
+      changes: {
+        sla: {
+          policy_id: updated.sla.policyId,
+          status: updated.sla.status,
+          first_response_due_at: updated.sla.firstResponseDueAt?.toISOString() ?? null,
+          resolution_due_at: updated.sla.resolutionDueAt?.toISOString() ?? null,
+        },
+      },
+      version: updated.version,
+    };
+    this.events.emit(DOMAIN_EVENTS.TICKET_UPDATED, updatedEvent);
+    return updated;
   }
 }

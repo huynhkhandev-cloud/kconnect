@@ -35,4 +35,13 @@ export interface UserRepository {
     now: Date,
   ): Promise<UserEntity | null>;
   adjustOpenTicketCount(id: string, delta: number, assignedAt?: Date): Promise<void>;
+  findEligibleAgents(userIds: string[]): Promise<UserEntity[]>;
+  reserveLeastLoadedAgent(
+    userIds: string[],
+    now: Date,
+    options?: { ignorePresenceAndCapacity?: boolean },
+  ): Promise<UserEntity | null>;
+  reserveSpecificAgent(userId: string, now: Date): Promise<UserEntity | null>;
+  findAllActiveAgents(): Promise<UserEntity[]>;
+  setOpenTicketCount(id: string, count: number): Promise<void>;
 }

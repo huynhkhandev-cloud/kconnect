@@ -28,6 +28,9 @@ export function BusinessHoursManager() {
   const [timeZone, setTimeZone] = useState('Asia/Ho_Chi_Minh');
   const [startTime, setStartTime] = useState('08:30');
   const [endTime, setEndTime] = useState('18:00');
+  const [holidays, setHolidays] = useState<Array<{ date: string; name: string }>>([]);
+  const [holidayDate, setHolidayDate] = useState('');
+  const [holidayName, setHolidayName] = useState('');
   const [isDefault, setIsDefault] = useState(true);
 
   const { data: schedules = [], isLoading } = useQuery({
@@ -44,12 +47,15 @@ export function BusinessHoursManager() {
           day,
           intervals: [{ start: startTime, end: endTime }],
         })),
-        holidays: [],
+        holidays,
         is_default: isDefault,
       }),
     onSuccess: () => {
       setOpen(false);
       setName('');
+      setHolidays([]);
+      setHolidayDate('');
+      setHolidayName('');
       pushToast({ tone: 'success', title: 'Business hours saved' });
       void queryClient.invalidateQueries({ queryKey: ['settings-business-hours'] });
     },
@@ -126,6 +132,16 @@ export function BusinessHoursManager() {
                       </span>
                     ))}
                   </div>
+                  {s.holidays.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] text-[var(--color-ink-muted)]">
+                      <span>Holidays:</span>
+                      {s.holidays.map((h) => (
+                        <Badge key={h.date} tone="warning">
+                          {h.date} ({h.name})
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <Button
                   size="sm"
@@ -169,6 +185,59 @@ export function BusinessHoursManager() {
                 onChange={(e) => setEndTime(e.target.value)}
               />
             </div>
+            <div className="space-y-2 border-t border-[var(--color-border)] pt-2">
+              <span className="text-xs font-semibold text-[var(--color-ink)] block">
+                Holidays (optional)
+              </span>
+              <div className="flex items-end gap-2">
+                <Input
+                  label="Date"
+                  type="date"
+                  value={holidayDate}
+                  onChange={(e) => setHolidayDate(e.target.value)}
+                />
+                <Input
+                  label="Holiday name"
+                  placeholder="Tet / New Year"
+                  value={holidayName}
+                  onChange={(e) => setHolidayName(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!holidayDate || !holidayName.trim()}
+                  onClick={() => {
+                    setHolidays((prev) => [
+                      ...prev.filter((h) => h.date !== holidayDate),
+                      { date: holidayDate, name: holidayName.trim() },
+                    ]);
+                    setHolidayDate('');
+                    setHolidayName('');
+                  }}
+                >
+                  Add
+                </Button>
+              </div>
+              {holidays.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {holidays.map((h) => (
+                    <Badge key={h.date} tone="warning">
+                      {h.date}: {h.name}{' '}
+                      <button
+                        type="button"
+                        aria-label={`Remove holiday ${h.date}`}
+                        className="ml-1 cursor-pointer"
+                        onClick={() => setHolidays((prev) => prev.filter((x) => x.date !== h.date))}
+                      >
+                        ×
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <label className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink)]">
               <input
                 type="checkbox"

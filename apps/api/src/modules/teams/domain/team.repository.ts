@@ -21,4 +21,11 @@ export interface TeamRepository {
   ): Promise<TeamMemberEntity[]>;
   addMember(teamId: string, userId: string, role: TeamMemberRole): Promise<TeamMemberEntity>;
   removeMember(teamId: string, userId: string): Promise<boolean>;
+  advanceRoundRobinCursor(
+    teamId: string,
+    previousLastUserId: string | null,
+    nextLastUserId: string,
+    now: Date,
+  ): Promise<boolean>;
+  findTeamsByUserId(userId: string): Promise<TeamEntity[]>;
 }

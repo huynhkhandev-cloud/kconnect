@@ -289,4 +289,54 @@ export class TeamMongoRepository implements TeamRepository, TeamMembershipLookup
       ),
     );
   }
+
+  async advanceRoundRobinCursor(
+    teamId: string,
+    previousLastUserId: string | null,
+    nextLastUserId: string,
+    now: Date,
+  ): Promise<boolean> {
+    if (!isValidObjectId(teamId) || !isValidObjectId(nextLastUserId)) {
+      return false;
+    }
+    const expectedPrev =
+      previousLastUserId && isValidObjectId(previousLastUserId)
+        ? new Types.ObjectId(previousLastUserId)
+        : null;
+    const res = await this.teamModel
+      .updateOne(
+        applySoftDeleteFilter({
+          _id: new Types.ObjectId(teamId),
+          'round_robin_cursor.last_user_id': expectedPrev,
+        }),
+        {
+          $set: {
+            round_robin_cursor: {
+              last_user_id: new Types.ObjectId(nextLastUserId),
+              updated_at: now,
+            },
+          },
+        },
+      )
+      .exec();
+    return res.modifiedCount === 1;
+  }
+
+  async findTeamsByUserId(userId: string): Promise<TeamEntity[]> {
+    if (!isValidObjectId(userId)) {
+      return [];
+    }
+    const memberships = await this.memberModel
+      .find({ user_id: new Types.ObjectId(userId) })
+      .select({ team_id: 1 })
+      .exec();
+    const teamIds = memberships.map((m) => m.team_id);
+    if (teamIds.length === 0) {
+      return [];
+    }
+    const docs = await this.teamModel
+      .find(applySoftDeleteFilter({ _id: trusted({ $in: teamIds }), is_active: true }))
+      .exec();
+    return docs.map(mapTeamDoc);
+  }
 }

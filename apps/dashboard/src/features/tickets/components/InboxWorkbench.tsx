@@ -100,6 +100,32 @@ function formatRelativeTime(iso: string): string {
   return `${Math.floor(hrs / 24)}d`;
 }
 
+function formatSlaCountdown(ticket: TicketResponse): {
+  label: string;
+  tone: 'neutral' | 'info' | 'warning' | 'danger' | 'success';
+} | null {
+  const status = ticket.sla.status;
+  if (status === 'none') return null;
+  if (status === 'met') return { label: 'SLA Met', tone: 'success' };
+  const targetIso = ticket.first_response_at
+    ? ticket.sla.resolution_due_at
+    : (ticket.sla.first_response_due_at ?? ticket.sla.resolution_due_at);
+  if (status === 'breached') return { label: 'SLA Breached', tone: 'danger' };
+  if (!targetIso)
+    return { label: `SLA ${status}`, tone: status === 'at_risk' ? 'warning' : 'info' };
+  const diffMin = Math.round((new Date(targetIso).getTime() - Date.now()) / 60_000);
+  const timeText =
+    diffMin <= 0
+      ? 'overdue'
+      : diffMin < 60
+        ? `${diffMin}m left`
+        : `${Math.floor(diffMin / 60)}h ${diffMin % 60}m left`;
+  return {
+    label: status === 'at_risk' ? `At risk · ${timeText}` : `SLA · ${timeText}`,
+    tone: status === 'at_risk' ? 'warning' : 'info',
+  };
+}
+
 export interface InboxWorkbenchProps {
   initialTicketId?: string | null;
 }
@@ -703,6 +729,10 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                         </span>
                         <Badge tone={STATUS_TONE[ticket.status]}>{ticket.status}</Badge>
                         <Badge tone={PRIORITY_TONE[ticket.priority]}>{ticket.priority}</Badge>
+                        {(() => {
+                          const chip = formatSlaCountdown(ticket);
+                          return chip ? <Badge tone={chip.tone}>{chip.label}</Badge> : null;
+                        })()}
                       </div>
                       {ticket.unread_agent_count > 0 && (
                         <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-accent)] px-1 text-[10px] font-bold text-white">
@@ -755,6 +785,10 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                     <h2 className="truncate text-sm font-semibold text-[var(--color-ink)]">
                       {activeTicket.subject}
                     </h2>
+                    {(() => {
+                      const chip = formatSlaCountdown(activeTicket);
+                      return chip ? <Badge tone={chip.tone}>{chip.label}</Badge> : null;
+                    })()}
                   </div>
                 </div>
               </div>

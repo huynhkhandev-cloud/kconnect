@@ -4,10 +4,12 @@ import { AppConfigService } from '../../../common/config/app-config.service';
 import {
   DOMAIN_EVENTS,
   type MessageCreatedEvent,
+  type SlaStatusTransitionEvent,
   type TicketAssignedEvent,
 } from '../../../common/events/domain-events.constants';
 import { CONTACT_REPOSITORY, type ContactRepository } from '../../contacts';
 import { REALTIME_EMITTER, contactRoom, type RealtimeEmitterPort } from '../../realtime';
+import { TEAM_REPOSITORY, type TeamRepository } from '../../teams';
 import { TICKET_REPOSITORY, type TicketRepository } from '../../tickets';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
 import { EmailDebounceService } from './email-debounce.service';
@@ -27,6 +29,9 @@ export class NotificationEventsListener {
     @Inject(CONTACT_REPOSITORY)
     private readonly contactRepo: ContactRepository,
     private readonly config: AppConfigService,
+    @Optional()
+    @Inject(TEAM_REPOSITORY)
+    private readonly teamRepo?: TeamRepository,
     @Optional()
     @Inject(REALTIME_EMITTER)
     private readonly realtimeEmitter?: RealtimeEmitterPort,
@@ -198,6 +203,92 @@ export class NotificationEventsListener {
       this.logger.warn(
         { err, ticket_id: event.ticketId },
         'Failed to handle message.created notification',
+      );
+    }
+  }
+
+  @OnEvent(DOMAIN_EVENTS.SLA_AT_RISK)
+  async handleSlaAtRisk(event: SlaStatusTransitionEvent): Promise<void> {
+    await this.dispatchSlaAlert(event, 'sla_at_risk');
+  }
+
+  @OnEvent(DOMAIN_EVENTS.SLA_BREACHED)
+  async handleSlaBreached(event: SlaStatusTransitionEvent): Promise<void> {
+    await this.dispatchSlaAlert(event, 'sla_breached');
+  }
+
+  private async dispatchSlaAlert(
+    event: SlaStatusTransitionEvent,
+    type: 'sla_at_risk' | 'sla_breached',
+  ): Promise<void> {
+    try {
+      const recipientIds = new Set<string>();
+      if (event.assigneeId) {
+        recipientIds.add(event.assigneeId);
+      }
+
+      // Team leads notified on breach, or when ticket is unassigned on at_risk
+      if (event.teamId && this.teamRepo && (type === 'sla_breached' || !event.assigneeId)) {
+        const members = await this.teamRepo.listMembers(event.teamId);
+        for (const member of members) {
+          if (member.role === 'lead') {
+            recipientIds.add(member.userId);
+          }
+        }
+      }
+
+      // Managers notified on SLA breach (docs/08 §8)
+      if (type === 'sla_breached') {
+        const managers = await this.userRepo.list({
+          role: 'manager',
+          status: 'active',
+          page: 1,
+          limit: 50,
+        });
+        for (const mgr of managers.items) {
+          recipientIds.add(mgr.id);
+        }
+      }
+
+      if (recipientIds.size === 0) return;
+
+      const recipients = await this.userRepo.findByIds(Array.from(recipientIds));
+      const ticketUrl = `${this.config.get('DASHBOARD_URL')}/inbox/${event.ticketId}`;
+
+      for (const user of recipients) {
+        if (user.status !== 'active') continue;
+        await this.notificationsService.createForUser({
+          userId: user.id,
+          type,
+          ticketId: event.ticketId,
+          payload: {
+            ticket_code: event.ticketCode,
+            policy_id: event.policyId,
+            target: event.target,
+            due_at: event.dueAt ? event.dueAt.toISOString() : null,
+          },
+        });
+
+        await this.emailDebounce.dispatchIfAllowed({
+          recipientEmail: user.email,
+          ticketId: event.ticketId,
+          template: 'ticket_assigned',
+          locale: user.locale,
+          vars: {
+            recipientName: user.fullName,
+            ticketCode: event.ticketCode,
+            preview:
+              type === 'sla_breached'
+                ? `SLA breached (${event.target})`
+                : `SLA at risk (${event.target})`,
+            ticketUrl,
+          },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        { err, ticket_id: event.ticketId, type },
+        'Failed to dispatch SLA alert notifications',
       );
     }
   }

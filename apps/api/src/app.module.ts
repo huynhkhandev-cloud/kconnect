@@ -23,7 +23,9 @@ import { ContactsModule } from './modules/contacts';
 import { FilesModule } from './modules/files';
 import { NotificationsModule } from './modules/notifications';
 import { RealtimeModule } from './modules/realtime';
+import { RoutingModule } from './modules/routing';
 import { SettingsModule } from './modules/settings';
+import { SlaModule } from './modules/sla';
 import { TeamsModule } from './modules/teams';
 import { TicketsModule } from './modules/tickets';
 import { UsersModule } from './modules/users';
@@ -45,6 +47,8 @@ import { WidgetModule } from './modules/widget';
     TicketsModule,
     FilesModule,
     SettingsModule,
+    RoutingModule,
+    SlaModule,
     RealtimeModule,
     NotificationsModule,
     WidgetModule,

@@ -19,6 +19,7 @@ import { AppError } from '../../../common/errors/app-error.util';
 import {
   DOMAIN_EVENTS,
   type AuditRecordEvent,
+  type UserCapacityChangedEvent,
   type UserDisabledEvent,
   type UserInvitedEvent,
   type UserPresenceChangedEvent,
@@ -249,6 +250,17 @@ export class UsersService implements AuthUserLookupPort {
         },
         ...ctx,
       });
+    }
+
+    if (
+      input.max_concurrent_tickets !== undefined &&
+      input.max_concurrent_tickets !== existing.maxConcurrentTickets
+    ) {
+      await this.eventEmitter.emitAsync(DOMAIN_EVENTS.USER_CAPACITY_CHANGED, {
+        userId: updated.id,
+        previousMaxConcurrentTickets: existing.maxConcurrentTickets,
+        maxConcurrentTickets: updated.maxConcurrentTickets,
+      } satisfies UserCapacityChangedEvent);
     }
 
     return updated;

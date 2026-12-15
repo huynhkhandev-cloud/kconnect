@@ -148,6 +148,30 @@ export interface TicketRepository {
   listActivities(ticketId: string): Promise<TicketActivityEntity[]>;
   countOpenTicketsForTeam(teamId: string): Promise<number>;
   reassignOpenTickets(fromTeamId: string, toTeamId: string): Promise<number>;
+  applyRoutingDecision(
+    ticketId: string,
+    patch: {
+      teamId?: string | null;
+      priority?: TicketPriority;
+      categoryId?: string | null;
+      queuedAt?: Date | null;
+    },
+  ): Promise<TicketEntity | null>;
+  applyAutoAssignmentIfUnassigned(
+    ticketId: string,
+    input: { teamId: string; assigneeId: string; now: Date },
+  ): Promise<TicketEntity | null>;
+  findQueuedTicketsForTeam(teamId: string, limit: number): Promise<TicketEntity[]>;
+  findAllQueuedTickets(limit: number): Promise<TicketEntity[]>;
+  findActiveTicketsByAssignee(assigneeId: string): Promise<TicketEntity[]>;
+  unassignToQueueAtomically(
+    ticketId: string,
+    expectedAssigneeId: string,
+    now: Date,
+  ): Promise<TicketEntity | null>;
+  countActiveTicketsByAssignee(): Promise<Map<string, number>>;
+  findTicketsDueForSlaCheck(now: Date, limit: number): Promise<TicketEntity[]>;
+  updateSlaState(ticketId: string, sla: TicketSlaStateEntity): Promise<TicketEntity | null>;
   explainInboxQuery(
     actor: AuthenticatedUser,
     filter: ListTicketsFilter,

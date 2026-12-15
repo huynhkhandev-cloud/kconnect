@@ -1,0 +1,51 @@
+import { Injectable } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import type { Connection } from 'mongoose';
+import type { JobLockPort } from '../../common/jobs/job-lock.port';
+
+interface JobLockRawDoc {
+  _id: string;
+  locked_by: string;
+  locked_until: Date;
+}
+
+@Injectable()
+export class DatabaseJobLockAdapter implements JobLockPort {
+  constructor(@InjectConnection() private readonly connection: Connection) {}
+
+  async acquire(
+    jobName: string,
+    ownerId: string,
+    ttlMs: number,
+    now = new Date(),
+  ): Promise<boolean> {
+    const col = this.connection.collection<JobLockRawDoc>('job_locks');
+    const lockedUntil = new Date(now.getTime() + ttlMs);
+    try {
+      const result = await col.findOneAndUpdate(
+        {
+          _id: jobName,
+          $or: [{ locked_until: { $lte: now } }, { locked_by: ownerId }],
+        },
+        {
+          $set: {
+            locked_by: ownerId,
+            locked_until: lockedUntil,
+          },
+        },
+        { upsert: true, returnDocument: 'after' },
+      );
+      return result?.locked_by === ownerId;
+    } catch (err: unknown) {
+      if ((err as { code?: number }).code === 11000) {
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  async release(jobName: string, ownerId: string): Promise<void> {
+    const col = this.connection.collection<JobLockRawDoc>('job_locks');
+    await col.deleteOne({ _id: jobName, locked_by: ownerId });
+  }
+}

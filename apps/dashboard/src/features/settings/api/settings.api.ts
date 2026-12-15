@@ -8,10 +8,17 @@ import type {
   CreateCannedResponseRequest,
   CreateCategoryRequest,
   CreateCustomFieldRequest,
+  CreateRoutingRuleRequest,
+  CreateSlaPolicyRequest,
   CreateTagRequest,
   CreateUserRequest,
   CustomFieldDefinitionResponse,
   CustomFieldEntityType,
+  ReorderRoutingRulesRequest,
+  RoutingRuleResponse,
+  SimulateRoutingRequest,
+  SimulateRoutingResponse,
+  SlaPolicyResponse,
   TagResponse,
   TeamMemberRole,
   TeamResponse,
@@ -19,6 +26,8 @@ import type {
   UpdateCannedResponseRequest,
   UpdateCategoryRequest,
   UpdateCustomFieldRequest,
+  UpdateRoutingRuleRequest,
+  UpdateSlaPolicyRequest,
   UpdateTagRequest,
   UpdateUserRequest,
   UserResponse,
@@ -228,4 +237,72 @@ export function upsertAppSetting(key: string, value: unknown): Promise<AppSettin
     method: 'PUT',
     body: { value },
   });
+}
+
+// Routing Rules (S2.2)
+export function listRoutingRules(): Promise<RoutingRuleResponse[]> {
+  return apiClient.request<RoutingRuleResponse[]>('/routing-rules');
+}
+
+export function createRoutingRule(payload: CreateRoutingRuleRequest): Promise<RoutingRuleResponse> {
+  return apiClient.request<RoutingRuleResponse>('/routing-rules', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateRoutingRule(
+  id: string,
+  payload: UpdateRoutingRuleRequest,
+): Promise<RoutingRuleResponse> {
+  return apiClient.request<RoutingRuleResponse>(`/routing-rules/${id}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function reorderRoutingRules(
+  payload: ReorderRoutingRulesRequest,
+): Promise<RoutingRuleResponse[]> {
+  return apiClient.request<RoutingRuleResponse[]>('/routing-rules/reorder', {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function deleteRoutingRule(id: string): Promise<{ deleted: true }> {
+  return apiClient.request<{ deleted: true }>(`/routing-rules/${id}`, { method: 'DELETE' });
+}
+
+export function simulateRouting(payload: SimulateRoutingRequest): Promise<SimulateRoutingResponse> {
+  return apiClient.request<SimulateRoutingResponse>('/routing-rules/simulate', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+// SLA Policies (S2.6)
+export function listSlaPolicies(): Promise<SlaPolicyResponse[]> {
+  return apiClient.request<SlaPolicyResponse[]>('/sla-policies');
+}
+
+export function createSlaPolicy(payload: CreateSlaPolicyRequest): Promise<SlaPolicyResponse> {
+  return apiClient.request<SlaPolicyResponse>('/sla-policies', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateSlaPolicy(
+  id: string,
+  payload: UpdateSlaPolicyRequest,
+): Promise<SlaPolicyResponse> {
+  return apiClient.request<SlaPolicyResponse>(`/sla-policies/${id}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deleteSlaPolicy(id: string): Promise<{ deleted: true }> {
+  return apiClient.request<{ deleted: true }>(`/sla-policies/${id}`, { method: 'DELETE' });
 }

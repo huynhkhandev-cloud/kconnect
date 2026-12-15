@@ -15,3 +15,5 @@ export * from './notifications.schema';
 export * from './widget.schema';
 export * from './audit.schema';
 export * from './classification.schema';
+export * from './routing.schema';
+export * from './sla.schema';

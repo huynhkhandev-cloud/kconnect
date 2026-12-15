@@ -3,7 +3,9 @@ import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 import { AppConfigService } from '../../common/config/app-config.service';
 import { READINESS_PROBE } from '../../common/health/readiness.port';
+import { JOB_LOCK_PORT } from '../../common/jobs/job-lock.port';
 import { DatabaseReadinessService } from './database-readiness.service';
+import { DatabaseJobLockAdapter } from './job-lock.adapter';
 
 mongoose.set('sanitizeFilter', true);
 
@@ -42,7 +44,12 @@ const dbLogger = new Logger('DatabaseModule');
       provide: READINESS_PROBE,
       useExisting: DatabaseReadinessService,
     },
+    DatabaseJobLockAdapter,
+    {
+      provide: JOB_LOCK_PORT,
+      useExisting: DatabaseJobLockAdapter,
+    },
   ],
-  exports: [MongooseModule, READINESS_PROBE, DatabaseReadinessService],
+  exports: [MongooseModule, READINESS_PROBE, DatabaseReadinessService, JOB_LOCK_PORT],
 })
 export class DatabaseModule {}

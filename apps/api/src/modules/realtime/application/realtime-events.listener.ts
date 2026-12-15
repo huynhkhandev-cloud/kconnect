@@ -9,6 +9,7 @@ import {
   type ContactUpdatedEvent,
   type MessageCreatedEvent,
   type MessageUpdatedEvent,
+  type RoutingNoAgentAvailableEvent,
   type TicketAssignedEvent,
   type TicketCreatedEvent,
   type TicketStatusChangedEvent,
@@ -194,6 +195,16 @@ export class RealtimeEventsListener {
   handleNotificationCreated(payload: NotificationRealtimePayload): void {
     this.emitter.emitToAgentRooms([userRoom(payload.userId)], 'notification.created', {
       notification: payload.notification,
+    });
+  }
+
+  @OnEvent(DOMAIN_EVENTS.ROUTING_NO_AGENT_AVAILABLE)
+  handleRoutingNoAgentAvailable(event: RoutingNoAgentAvailableEvent): void {
+    this.emitter.emitToAgentRooms([BOARD_ROOM, teamRoom(event.teamId)], 'ticket.queue_changed', {
+      ticket_id: event.ticketId,
+      team_id: event.teamId,
+      queued_at: event.queuedAt.toISOString(),
+      reason: event.reason,
     });
   }
 }
