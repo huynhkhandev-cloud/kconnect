@@ -1,9 +1,16 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import type { SupportedLocale, TwoFactorSetupResponse } from '@kconnect/shared';
-import { LogOut, ShieldCheck } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NOTIFICATION_TYPES,
+  type NotificationChannel,
+  type NotificationType,
+  type SupportedLocale,
+  type TwoFactorSetupResponse,
+} from '@kconnect/shared';
+import { Bell, LogOut, ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Badge, Button, Input, Select, useToastContext } from '@/components/ui';
 import { authApi } from '@/features/auth/api/auth.api';
@@ -14,10 +21,25 @@ import {
   saveNotificationAlertPrefs,
   type NotificationAlertPrefs,
 } from '@/lib/notifications/browser-notifications.util';
-import { logoutAllSessions, updateUser } from '../api/settings.api';
+import {
+  getNotificationPreferences,
+  logoutAllSessions,
+  updateNotificationPreferences,
+  updateUser,
+} from '../api/settings.api';
+
+const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
+  ticket_assigned: 'Ticket assigned to you',
+  mention: '@Mention in internal note',
+  new_message: 'New customer message',
+  sla_at_risk: 'SLA at risk warning',
+  sla_breached: 'SLA breach alert',
+  automation_alert: 'Automation alert',
+};
 
 export function ProfileSettings() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { pushToast } = useToastContext();
   const user = useAuthStore((s) => s.user);
   const permissions = useAuthStore((s) => s.permissions);
@@ -39,6 +61,42 @@ export function ProfileSettings() {
   const [disableCode, setDisableCode] = useState('');
 
   const isTwoFactorEnabled = Boolean(user?.two_factor_enabled);
+
+  const notifPrefsQuery = useQuery({
+    queryKey: ['notification-preferences'],
+    queryFn: getNotificationPreferences,
+  });
+
+  const notifPrefsMutation = useMutation({
+    mutationFn: (payload: Parameters<typeof updateNotificationPreferences>[0]) =>
+      updateNotificationPreferences(payload),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['notification-preferences'], updated);
+      pushToast({ tone: 'success', title: 'Notification preferences saved' });
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Save failed',
+        description:
+          err instanceof ApiClientError ? err.message : 'Unable to save notification preferences',
+      });
+    },
+  });
+
+  const handleToggleNotificationPref = (
+    type: NotificationType,
+    channel: NotificationChannel,
+    enabled: boolean,
+  ) => {
+    notifPrefsMutation.mutate({
+      preferences: {
+        [type]: {
+          [channel]: enabled,
+        },
+      },
+    });
+  };
 
   const setup2faMutation = useMutation({
     mutationFn: () => authApi.setupTwoFactor(),
@@ -194,6 +252,59 @@ export function ProfileSettings() {
           </Button>
         </div>
       </form>
+
+      <div className="space-y-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
+        <div className="flex items-center gap-2">
+          <Bell className="h-4 w-4 text-[var(--color-accent)]" aria-hidden="true" />
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+              Notification Preferences
+            </h2>
+            <p className="text-xs text-[var(--color-ink-muted)]">
+              Choose which events notify you in-app, via browser notifications, or by email.
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[var(--color-border)] text-[var(--color-ink-muted)]">
+              <tr>
+                <th className="py-2 pr-3 font-medium">Event</th>
+                <th className="px-3 py-2 text-center font-medium">In-app</th>
+                <th className="px-3 py-2 text-center font-medium">Browser</th>
+                <th className="px-3 py-2 text-center font-medium">Email</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--color-border)]">
+              {NOTIFICATION_TYPES.map((type) => {
+                const row =
+                  notifPrefsQuery.data?.preferences[type] ?? DEFAULT_NOTIFICATION_PREFERENCES[type];
+                return (
+                  <tr key={type}>
+                    <td className="py-2.5 pr-3 text-[var(--color-ink)]">
+                      {NOTIFICATION_TYPE_LABELS[type]}
+                    </td>
+                    {(['in_app', 'browser', 'email'] as const).map((channel) => (
+                      <td key={channel} className="px-3 py-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`${NOTIFICATION_TYPE_LABELS[type]} — ${channel.replace('_', ' ')}`}
+                          checked={row[channel]}
+                          disabled={notifPrefsMutation.isPending}
+                          onChange={(e) =>
+                            handleToggleNotificationPref(type, channel, e.target.checked)
+                          }
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <div className="space-y-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
         <div className="flex items-center justify-between gap-3">

@@ -62,3 +62,67 @@ export const unreadCountResponseSchema = z
   .strict();
 
 export type UnreadCountResponse = z.infer<typeof unreadCountResponseSchema>;
+
+export const NOTIFICATION_CHANNELS = ['in_app', 'browser', 'email'] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const notificationChannelPrefSchema = z
+  .object({
+    in_app: z.boolean(),
+    browser: z.boolean(),
+    email: z.boolean(),
+  })
+  .strict();
+
+export type NotificationChannelPref = z.infer<typeof notificationChannelPrefSchema>;
+
+export const notificationPreferencesMapSchema = z
+  .object({
+    ticket_assigned: notificationChannelPrefSchema,
+    mention: notificationChannelPrefSchema,
+    new_message: notificationChannelPrefSchema,
+    sla_at_risk: notificationChannelPrefSchema,
+    sla_breached: notificationChannelPrefSchema,
+    automation_alert: notificationChannelPrefSchema,
+  })
+  .strict();
+
+export type NotificationPreferencesMap = z.infer<typeof notificationPreferencesMapSchema>;
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferencesMap = {
+  ticket_assigned: { in_app: true, browser: true, email: true },
+  mention: { in_app: true, browser: true, email: true },
+  new_message: { in_app: true, browser: true, email: true },
+  sla_at_risk: { in_app: true, browser: true, email: true },
+  sla_breached: { in_app: true, browser: true, email: true },
+  automation_alert: { in_app: true, browser: false, email: false },
+};
+
+export const notificationPreferencesResponseSchema = z
+  .object({
+    user_id: objectIdSchema,
+    preferences: notificationPreferencesMapSchema,
+    updated_at: isoDateTimeSchema.nullable(),
+  })
+  .strict();
+
+export type NotificationPreferencesResponse = z.infer<typeof notificationPreferencesResponseSchema>;
+
+export const updateNotificationPreferencesRequestSchema = z
+  .object({
+    preferences: z
+      .object({
+        ticket_assigned: notificationChannelPrefSchema.partial().optional(),
+        mention: notificationChannelPrefSchema.partial().optional(),
+        new_message: notificationChannelPrefSchema.partial().optional(),
+        sla_at_risk: notificationChannelPrefSchema.partial().optional(),
+        sla_breached: notificationChannelPrefSchema.partial().optional(),
+        automation_alert: notificationChannelPrefSchema.partial().optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type UpdateNotificationPreferencesRequest = z.infer<
+  typeof updateNotificationPreferencesRequestSchema
+>;

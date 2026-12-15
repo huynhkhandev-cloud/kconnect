@@ -1,11 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put, Query } from '@nestjs/common';
 import {
   listNotificationsQuerySchema,
   markNotificationsReadRequestSchema,
+  updateNotificationPreferencesRequestSchema,
   type ListNotificationsQuery,
   type MarkNotificationsReadRequest,
+  type NotificationPreferencesResponse,
   type NotificationResponse,
   type UnreadCountResponse,
+  type UpdateNotificationPreferencesRequest,
 } from '@kconnect/shared';
 import { CurrentUser } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
@@ -50,5 +53,22 @@ export class NotificationsController {
   @Get('unread-count')
   async unreadCount(@CurrentUser() actor: AuthenticatedUser): Promise<UnreadCountResponse> {
     return this.service.getUnreadCount(actor);
+  }
+
+  @Get('preferences')
+  getPreferences(
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<NotificationPreferencesResponse> {
+    return this.service.getPreferencesForUser(actor);
+  }
+
+  @Put('preferences')
+  @HttpCode(HttpStatus.OK)
+  updatePreferences(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(updateNotificationPreferencesRequestSchema))
+    body: UpdateNotificationPreferencesRequest,
+  ): Promise<NotificationPreferencesResponse> {
+    return this.service.updatePreferencesForUser(actor, body);
   }
 }

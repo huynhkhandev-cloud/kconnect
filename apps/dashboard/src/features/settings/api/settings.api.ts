@@ -19,6 +19,7 @@ import type {
   CreateUserRequest,
   CustomFieldDefinitionResponse,
   CustomFieldEntityType,
+  NotificationPreferencesResponse,
   ReorderRoutingRulesRequest,
   RoutingRuleResponse,
   SimulateRoutingRequest,
@@ -33,6 +34,7 @@ import type {
   UpdateCannedResponseRequest,
   UpdateCategoryRequest,
   UpdateCustomFieldRequest,
+  UpdateNotificationPreferencesRequest,
   UpdateRoutingRuleRequest,
   UpdateSlaPolicyRequest,
   UpdateTagRequest,
@@ -356,6 +358,20 @@ export function testAutomationRule(
 ): Promise<AutomationTestResponse> {
   return apiClient.request<AutomationTestResponse>(`/automation-rules/${id}/test`, {
     method: 'POST',
+    body: payload,
+  });
+}
+
+// Notification preferences (S3.5 / FR-NTF-004)
+export function getNotificationPreferences(): Promise<NotificationPreferencesResponse> {
+  return apiClient.request<NotificationPreferencesResponse>('/notifications/preferences');
+}
+
+export function updateNotificationPreferences(
+  payload: UpdateNotificationPreferencesRequest,
+): Promise<NotificationPreferencesResponse> {
+  return apiClient.request<NotificationPreferencesResponse>('/notifications/preferences', {
+    method: 'PUT',
     body: payload,
   });
 }

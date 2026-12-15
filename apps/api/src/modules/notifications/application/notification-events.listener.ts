@@ -66,7 +66,10 @@ export class NotificationEventsListener {
         },
       });
 
-      if (assignee.availability === 'offline') {
+      if (
+        assignee.availability === 'offline' &&
+        (await this.notificationsService.isChannelEnabled(assignee.id, 'ticket_assigned', 'email'))
+      ) {
         await this.emailDebounce.dispatchIfAllowed({
           recipientEmail: assignee.email,
           ticketId: event.ticketId,
@@ -122,7 +125,10 @@ export class NotificationEventsListener {
             },
           });
 
-          if (mentioned.availability === 'offline') {
+          if (
+            mentioned.availability === 'offline' &&
+            (await this.notificationsService.isChannelEnabled(mentioned.id, 'mention', 'email'))
+          ) {
             await this.emailDebounce.dispatchIfAllowed({
               recipientEmail: mentioned.email,
               ticketId: event.ticketId,
@@ -155,7 +161,10 @@ export class NotificationEventsListener {
             },
           });
 
-          if (assignee.availability === 'offline') {
+          if (
+            assignee.availability === 'offline' &&
+            (await this.notificationsService.isChannelEnabled(assignee.id, 'new_message', 'email'))
+          ) {
             await this.emailDebounce.dispatchIfAllowed({
               recipientEmail: assignee.email,
               ticketId: event.ticketId,
@@ -270,21 +279,23 @@ export class NotificationEventsListener {
           },
         });
 
-        await this.emailDebounce.dispatchIfAllowed({
-          recipientEmail: user.email,
-          ticketId: event.ticketId,
-          template: 'ticket_assigned',
-          locale: user.locale,
-          vars: {
-            recipientName: user.fullName,
-            ticketCode: event.ticketCode,
-            preview:
-              type === 'sla_breached'
-                ? `SLA breached (${event.target})`
-                : `SLA at risk (${event.target})`,
-            ticketUrl,
-          },
-        });
+        if (await this.notificationsService.isChannelEnabled(user.id, type, 'email')) {
+          await this.emailDebounce.dispatchIfAllowed({
+            recipientEmail: user.email,
+            ticketId: event.ticketId,
+            template: 'ticket_assigned',
+            locale: user.locale,
+            vars: {
+              recipientName: user.fullName,
+              ticketCode: event.ticketCode,
+              preview:
+                type === 'sla_breached'
+                  ? `SLA breached (${event.target})`
+                  : `SLA at risk (${event.target})`,
+              ticketUrl,
+            },
+          });
+        }
       }
     } catch (err) {
       this.logger.warn(

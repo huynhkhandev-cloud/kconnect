@@ -1,10 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { DEFAULT_NOTIFICATION_PREFERENCES } from '@kconnect/shared';
 import { AppProviders } from '@/components/providers/AppProviders';
 import { useAuthStore } from '@/features/auth/store/auth.store';
 import * as settingsApi from '../api/settings.api';
 import { AuditLogViewer } from './AuditLogViewer';
 import { BusinessHoursManager } from './BusinessHoursManager';
 import { ClassificationManager } from './ClassificationManager';
+import { ProfileSettings } from './ProfileSettings';
 import { RoutingRulesManager } from './RoutingRulesManager';
 import { SlaPoliciesManager } from './SlaPoliciesManager';
 import { UsersManager } from './UsersManager';
@@ -95,6 +97,19 @@ describe('FR-ADM-001 & E2E-08 / S1.13 Admin Settings role-gating tests', () => {
         updated_at: '2026-12-15T01:00:00.000Z',
       },
     ]);
+    mockedApi.getNotificationPreferences.mockResolvedValue({
+      user_id: '6571a1f2c3d4e5f607182998',
+      preferences: DEFAULT_NOTIFICATION_PREFERENCES,
+      updated_at: null,
+    });
+    mockedApi.updateNotificationPreferences.mockResolvedValue({
+      user_id: '6571a1f2c3d4e5f607182998',
+      preferences: {
+        ...DEFAULT_NOTIFICATION_PREFERENCES,
+        new_message: { in_app: true, browser: true, email: false },
+      },
+      updated_at: '2026-12-15T02:00:00.000Z',
+    });
   });
 
   it('denies regular agents access to AuditLogViewer, UsersManager, and BusinessHoursManager', () => {
@@ -232,5 +247,39 @@ describe('FR-ADM-001 & E2E-08 / S1.13 Admin Settings role-gating tests', () => {
     );
 
     expect(await screen.findByText('Standard SLA')).toBeInTheDocument();
+  });
+
+  it('renders and persists notification preferences matrix in ProfileSettings (S3.5)', async () => {
+    useAuthStore.setState({
+      user: {
+        id: '6571a1f2c3d4e5f607182998',
+        email: 'agent@kconnect.dev',
+        full_name: 'Agent One',
+        avatar_url: null,
+        role: 'agent',
+        status: 'active',
+        availability: 'online',
+        locale: 'en',
+        time_zone: 'Asia/Ho_Chi_Minh',
+      },
+      permissions: ['tickets:read'],
+      isHydrated: true,
+    });
+
+    render(
+      <AppProviders initialLocale="en">
+        <ProfileSettings />
+      </AppProviders>,
+    );
+
+    const emailCheckbox = await screen.findByLabelText('New customer message — email');
+    expect(emailCheckbox).toBeChecked();
+
+    fireEvent.click(emailCheckbox);
+    await waitFor(() => {
+      expect(settingsApi.updateNotificationPreferences).toHaveBeenCalledWith({
+        preferences: { new_message: { email: false } },
+      });
+    });
   });
 });

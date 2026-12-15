@@ -7,7 +7,13 @@ import { UsersModule } from '../users';
 import { EmailDebounceService } from './application/email-debounce.service';
 import { NotificationEventsListener } from './application/notification-events.listener';
 import { NotificationsService } from './application/notifications.service';
+import { NOTIFICATION_PREFERENCE_REPOSITORY } from './domain/notification-preference.repository';
 import { NOTIFICATION_REPOSITORY } from './domain/notification.repository';
+import { NotificationPreferenceMongoRepository } from './infrastructure/notification-preference.mongo-repository';
+import {
+  NotificationPreference,
+  NotificationPreferenceSchema,
+} from './infrastructure/notification-preference.schema';
 import { NotificationMongoRepository } from './infrastructure/notification.mongo-repository';
 import { Notification, NotificationSchema } from './infrastructure/notification.schema';
 import { NotificationsController } from './presentation/notifications.controller';
@@ -18,7 +24,10 @@ import { NotificationsController } from './presentation/notifications.controller
     TicketsModule,
     ContactsModule,
     RealtimeModule,
-    MongooseModule.forFeature([{ name: Notification.name, schema: NotificationSchema }]),
+    MongooseModule.forFeature([
+      { name: Notification.name, schema: NotificationSchema },
+      { name: NotificationPreference.name, schema: NotificationPreferenceSchema },
+    ]),
   ],
   controllers: [NotificationsController],
   providers: [
@@ -27,10 +36,20 @@ import { NotificationsController } from './presentation/notifications.controller
       provide: NOTIFICATION_REPOSITORY,
       useExisting: NotificationMongoRepository,
     },
+    NotificationPreferenceMongoRepository,
+    {
+      provide: NOTIFICATION_PREFERENCE_REPOSITORY,
+      useExisting: NotificationPreferenceMongoRepository,
+    },
     EmailDebounceService,
     NotificationsService,
     NotificationEventsListener,
   ],
-  exports: [NOTIFICATION_REPOSITORY, NotificationsService, EmailDebounceService],
+  exports: [
+    NOTIFICATION_REPOSITORY,
+    NOTIFICATION_PREFERENCE_REPOSITORY,
+    NotificationsService,
+    EmailDebounceService,
+  ],
 })
 export class NotificationsModule {}

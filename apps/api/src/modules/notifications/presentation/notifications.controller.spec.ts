@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import type {
   ChannelResponse,
   ContactResponse,
+  NotificationPreferencesResponse,
   NotificationResponse,
   TeamResponse,
   UnreadCountResponse,
@@ -267,5 +268,99 @@ describe('FR-NTF-001 & FR-NTF-002 / S1.11 Notifications API, event listeners, an
       marked_count: 2,
       unread_count: 0,
     });
+  });
+
+  it('honours per-type and per-channel notification preferences (FR-NTF-004 / S3.5)', async () => {
+    // 1. Default preferences are enabled for new_message
+    const defaultPrefsRes = await request(server())
+      .get('/api/v1/notifications/preferences')
+      .set('Authorization', `Bearer ${agentAToken}`)
+      .expect(200);
+    const defaultPrefs = (defaultPrefsRes.body as ApiSuccess<NotificationPreferencesResponse>).data;
+    expect(defaultPrefs.preferences.new_message).toEqual({
+      in_app: true,
+      browser: true,
+      email: true,
+    });
+
+    // 2. Disable both in_app and email for new_message and mention on Agent A
+    const updatedPrefsRes = await request(server())
+      .put('/api/v1/notifications/preferences')
+      .set('Authorization', `Bearer ${agentAToken}`)
+      .send({
+        preferences: {
+          new_message: { in_app: false, email: false },
+          mention: { in_app: false, email: false },
+        },
+      })
+      .expect(200);
+    const updatedPrefs = (updatedPrefsRes.body as ApiSuccess<NotificationPreferencesResponse>).data;
+    expect(updatedPrefs.preferences.new_message).toEqual({
+      in_app: false,
+      browser: true,
+      email: false,
+    });
+    expect(updatedPrefs.preferences.mention).toEqual({
+      in_app: false,
+      browser: true,
+      email: false,
+    });
+
+    const mailCountBefore = sentMails.filter((m) => m.to === 'agenta@notif.test').length;
+
+    // 3. Trigger a customer message and a mention targeting Agent A -> BOTH must be suppressed
+    await messagesService.sendMessageAsContact({
+      contactId,
+      channelId,
+      ticketId,
+      content: 'Message while muted',
+      clientMessageId: 'notif-muted-c-1',
+    });
+
+    await request(server())
+      .post(`/api/v1/tickets/${ticketId}/messages`)
+      .set('Authorization', `Bearer ${agentBToken}`)
+      .send({
+        type: 'note',
+        content: `Pinging @[Agent A](${agentAId}) while muted`,
+        client_message_id: 'notif-muted-note-1',
+      })
+      .expect(201);
+
+    await new Promise((r) => setTimeout(r, 150));
+
+    const unreadAfterMuted = await request(server())
+      .get('/api/v1/notifications/unread-count')
+      .set('Authorization', `Bearer ${agentAToken}`)
+      .expect(200);
+    expect((unreadAfterMuted.body as ApiSuccess<UnreadCountResponse>).data.unread_count).toBe(0);
+    expect(sentMails.filter((m) => m.to === 'agenta@notif.test').length).toBe(mailCountBefore);
+
+    // 4. Re-enable in_app for new_message -> next customer message IS delivered
+    await request(server())
+      .put('/api/v1/notifications/preferences')
+      .set('Authorization', `Bearer ${agentAToken}`)
+      .send({
+        preferences: {
+          new_message: { in_app: true },
+        },
+      })
+      .expect(200);
+
+    await messagesService.sendMessageAsContact({
+      contactId,
+      channelId,
+      ticketId,
+      content: 'Message after unmuting',
+      clientMessageId: 'notif-unmuted-c-1',
+    });
+
+    await new Promise((r) => setTimeout(r, 150));
+
+    const unreadAfterUnmute = await request(server())
+      .get('/api/v1/notifications/unread-count')
+      .set('Authorization', `Bearer ${agentAToken}`)
+      .expect(200);
+    expect((unreadAfterUnmute.body as ApiSuccess<UnreadCountResponse>).data.unread_count).toBe(1);
   });
 });
