@@ -1,12 +1,17 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type {
-  ListMessagesQuery,
-  MarkTicketReadResponse,
-  SendMessageRequest,
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  type ListMessagesQuery,
+  type MarkTicketReadResponse,
+  type SendMessageRequest,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { AppError } from '../../../common/errors/app-error.util';
+import {
+  ATTACHMENT_LINKER,
+  type AttachmentLinkerPort,
+} from '../../../common/storage/attachment-linker.port';
 import {
   DOMAIN_EVENTS,
   type MessageCreatedEvent,
@@ -61,6 +66,9 @@ export class MessagesService {
     private readonly userRepo: UserRepository,
     private readonly ticketsService: TicketsService,
     private readonly events: EventEmitter2,
+    @Optional()
+    @Inject(ATTACHMENT_LINKER)
+    private readonly attachmentLinker?: AttachmentLinkerPort,
   ) {}
 
   async listMessagesForAgent(
@@ -112,6 +120,21 @@ export class MessagesService {
       );
     }
 
+    if (input.attachment_ids.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+      throw new AppError(
+        'too_many_files',
+        `At most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments are allowed per message`,
+      );
+    }
+    if (input.attachment_ids.length > 0 && this.attachmentLinker) {
+      await this.attachmentLinker.assertOwnedAndAttachable({
+        attachmentIds: input.attachment_ids,
+        ticketId: ticket.id,
+        uploaderType: 'user',
+        uploaderId: actor.id,
+      });
+    }
+
     const mentionUserIds = extractMentionUserIds(input.content, input.mention_user_ids);
     const { message, isDuplicate } = await this.messageRepo.createIdempotent({
       ticketId: ticket.id,
@@ -127,6 +150,10 @@ export class MessagesService {
 
     if (isDuplicate) {
       return { message, ticket, isDuplicate: true };
+    }
+
+    if (input.attachment_ids.length > 0 && this.attachmentLinker) {
+      await this.attachmentLinker.linkToMessage(input.attachment_ids, ticket.id, message.id);
     }
 
     let latestTicket = ticket;
@@ -221,12 +248,28 @@ export class MessagesService {
     }
 
     // Create a new ticket if none exists or if the previous ticket is closed (FR-TKT-012)
+    const contactAttachmentIds = input.attachmentIds ?? [];
+    if (contactAttachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+      throw new AppError(
+        'too_many_files',
+        `At most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments are allowed per message`,
+      );
+    }
+    if (contactAttachmentIds.length > 0 && this.attachmentLinker) {
+      await this.attachmentLinker.assertOwnedAndAttachable({
+        attachmentIds: contactAttachmentIds,
+        ticketId: targetTicket && targetTicket.status !== 'closed' ? targetTicket.id : null,
+        uploaderType: 'contact',
+        uploaderId: contact.id,
+      });
+    }
+
     if (!targetTicket || targetTicket.status === 'closed') {
       const { ticket, firstMessageId } = await this.ticketsService.createTicketForVisitor({
         contactId: contact.id,
         channelId: input.channelId,
         message: input.content,
-        attachmentIds: input.attachmentIds,
+        attachmentIds: contactAttachmentIds,
         clientMessageId: input.clientMessageId,
         relatedTicketId: targetTicket?.status === 'closed' ? targetTicket.id : null,
       });
@@ -239,6 +282,14 @@ export class MessagesService {
 
       if (!createdMessage) {
         throw new AppError('internal_error', 'Failed to load initial message');
+      }
+
+      if (firstMessageId && contactAttachmentIds.length > 0 && this.attachmentLinker) {
+        await this.attachmentLinker.linkToMessage(
+          contactAttachmentIds,
+          ticket.id,
+          createdMessage.id,
+        );
       }
 
       if (firstMessageId) {
@@ -261,12 +312,16 @@ export class MessagesService {
       content: input.content,
       isInternal: false,
       mentionUserIds: [],
-      attachmentIds: input.attachmentIds ?? [],
+      attachmentIds: contactAttachmentIds,
       clientMessageId: input.clientMessageId ?? null,
     });
 
     if (isDuplicate) {
       return { message, ticket: targetTicket, isDuplicate: true };
+    }
+
+    if (contactAttachmentIds.length > 0 && this.attachmentLinker) {
+      await this.attachmentLinker.linkToMessage(contactAttachmentIds, targetTicket.id, message.id);
     }
 
     let latestTicket = targetTicket;

@@ -1,5 +1,10 @@
 import { Inject, Module, OnModuleInit } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import {
+  ATTACHMENT_LINKER,
+  type AttachmentLinkerPort,
+  type AttachmentOwnershipCheckInput,
+} from '../../common/storage/attachment-linker.port';
 import { ChannelsModule } from '../channels';
 import { CONTACT_TICKETS_LOOKUP, type ContactTicketsLookupPort } from '../contacts';
 import { TEAM_OPEN_TICKETS_CHECKER, type TeamOpenTicketsChecker } from '../teams';
@@ -26,6 +31,26 @@ interface BindablePort<T> {
   bindImplementation?: (impl: T) => void;
 }
 
+class BindableAttachmentLinker implements AttachmentLinkerPort, BindablePort<AttachmentLinkerPort> {
+  private delegate: AttachmentLinkerPort | null = null;
+
+  bindImplementation(impl: AttachmentLinkerPort): void {
+    this.delegate = impl;
+  }
+
+  async assertOwnedAndAttachable(input: AttachmentOwnershipCheckInput): Promise<void> {
+    if (this.delegate) {
+      await this.delegate.assertOwnedAndAttachable(input);
+    }
+  }
+
+  async linkToMessage(attachmentIds: string[], ticketId: string, messageId: string): Promise<void> {
+    if (this.delegate) {
+      await this.delegate.linkToMessage(attachmentIds, ticketId, messageId);
+    }
+  }
+}
+
 @Module({
   imports: [
     ChannelsModule,
@@ -50,10 +75,15 @@ interface BindablePort<T> {
     TicketsService,
     MessagesService,
     TicketAssignmentService,
+    {
+      provide: ATTACHMENT_LINKER,
+      useClass: BindableAttachmentLinker,
+    },
   ],
   exports: [
     TICKET_REPOSITORY,
     TICKET_MESSAGE_REPOSITORY,
+    ATTACHMENT_LINKER,
     TicketsService,
     MessagesService,
     TicketAssignmentService,

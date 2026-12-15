@@ -15,10 +15,12 @@ import { LoggingModule } from './common/logging/logging.module';
 import { RequestIdMiddleware } from './common/logging/request-id.middleware';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { MailModule } from './infrastructure/mail/mail.module';
+import { StorageModule } from './infrastructure/storage/storage.module';
 import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
+import { FilesModule } from './modules/files';
 import { RealtimeModule } from './modules/realtime';
 import { TeamsModule } from './modules/teams';
 import { TicketsModule } from './modules/tickets';
@@ -31,12 +33,14 @@ import { UsersModule } from './modules/users';
     EventEmitterModule.forRoot(),
     DatabaseModule,
     MailModule,
+    StorageModule,
     AuditModule,
     UsersModule,
     TeamsModule,
     ChannelsModule,
     ContactsModule,
     TicketsModule,
+    FilesModule,
     RealtimeModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
