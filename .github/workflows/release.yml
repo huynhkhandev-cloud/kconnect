@@ -1,0 +1,56 @@
+name: Release Artifact
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (defaults to short SHA)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Build & Package Release Tarball
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Static checks, schema verification & tests
+        run: |
+          npm run format:check
+          npm run lint
+          npm run typecheck
+          npm test
+      - name: Build release tarball (including packages/shared)
+        env:
+          OUT_DIR: ./release-artifacts
+        run: |
+          REL_VER="${{ inputs.version || github.ref_name }}"
+          REL_VER="${REL_VER#refs/tags/}"
+          bash ops/deploy/build-release.sh "${REL_VER}"
+      - name: Verify tarball installs cleanly with npm ci --omit=dev
+        run: |
+          VERIFY_DIR="$(mktemp -d)"
+          tar -xzf ./release-artifacts/kconnect-*.tar.gz --strip-components=1 -C "${VERIFY_DIR}"
+          (cd "${VERIFY_DIR}" && npm ci --omit=dev --ignore-scripts)
+          test -f "${VERIFY_DIR}/packages/shared/dist/index.js"
+          test -f "${VERIFY_DIR}/apps/api/dist/main.js"
+          test -f "${VERIFY_DIR}/apps/widget/dist/loader.js"
+          rm -rf "${VERIFY_DIR}"
+      - name: Upload release tarball & SHA-256 checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: kconnect-release
+          path: ./release-artifacts/*
+          retention-days: 30

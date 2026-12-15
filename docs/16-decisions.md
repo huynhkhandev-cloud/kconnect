@@ -185,3 +185,9 @@ Format: **Status** (`accepted` / `superseded by D-xxx` / `proposed`) · **Contex
 - **Context**: Imported data is raw and varied; customers define their own attributes.
 - **Decision**: Per-workspace field definitions; raw rows never mutated; deterministic cleaning first, AI only for failures with the right to answer "cannot fix"; AI output re-validated; low confidence goes to a review queue; only quality-gated data reaches Gold and campaigns.
 - **Consequences**: More storage and pipeline complexity; credit cost and privacy handling for LLM calls; clear lineage for every value. See [23](23-cdp-data-pipeline.md).
+
+## D-027 — Dedicated subdomains for dashboard, API, and widget CDN (resolves Q3)
+- **Status**: accepted (2026-12-15)
+- **Context**: Open question Q3 requires a canonical domain layout for provisioning TLS certificates, nginx vhosts, CORS/cookie boundaries, and widget static assets across staging and production (`T5.1.1`).
+- **Decision**: Use three dedicated subdomains per environment: `app.<domain>` for the Next.js Dashboard and public Help Center (`/help`), `api.<domain>` for the NestJS REST API and Socket.IO (`/socket.io/`), and `cdn.<domain>` (serving `/widget/v1/*`) for static hashed widget bundles with immutable caching. Staging mirrors this with `staging-app.<domain>`, `staging-api.<domain>`, and `staging-cdn.<domain>`.
+- **Consequences**: Clean CSP and cookie scope isolation (`SameSite=Lax` BFF cookies stay on `app.<domain>`, widget CDN origin never carries dashboard cookies), trivial CDN fronting for widget assets, and straightforward certbot SAN or wildcard TLS certificates. Reflected in `ops/nginx/kconnect.conf` and `ops/env/*.env.example`.
