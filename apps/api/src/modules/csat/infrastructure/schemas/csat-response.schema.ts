@@ -48,3 +48,7 @@ CsatResponseSchema.index(
   { team_id: 1, submitted_at: -1 },
   { name: 'idx_csat_responses_team_id_submitted_at' },
 );
+CsatResponseSchema.index(
+  { submitted_at: -1, team_id: 1 },
+  { name: 'idx_csat_responses_submitted_at_team_id' },
+);

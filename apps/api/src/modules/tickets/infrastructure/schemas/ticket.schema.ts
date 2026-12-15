@@ -246,6 +246,14 @@ TicketSchema.index(
 );
 TicketSchema.index({ tag_ids: 1 }, { name: 'idx_tickets_tag_ids' });
 TicketSchema.index(
+  { deleted_at: 1, created_at: -1, team_id: 1, channel_id: 1 },
+  { name: 'idx_tickets_reporting_created' },
+);
+TicketSchema.index(
+  { deleted_at: 1, resolved_at: -1, team_id: 1, channel_id: 1 },
+  { name: 'idx_tickets_reporting_resolved' },
+);
+TicketSchema.index(
   { subject: 'text', last_message_preview: 'text' },
   { name: 'idx_tickets_subject_preview_text' },
 );
