@@ -2,10 +2,11 @@
 
 import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import type { SupportedLocale } from '@kconnect/shared';
-import { LogOut } from 'lucide-react';
+import type { SupportedLocale, TwoFactorSetupResponse } from '@kconnect/shared';
+import { LogOut, ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { Button, Input, Select, useToastContext } from '@/components/ui';
+import { Badge, Button, Input, Select, useToastContext } from '@/components/ui';
+import { authApi } from '@/features/auth/api/auth.api';
 import { useAuthStore } from '@/features/auth/store/auth.store';
 import { ApiClientError } from '@/lib/http/api.client';
 import {
@@ -19,6 +20,8 @@ export function ProfileSettings() {
   const router = useRouter();
   const { pushToast } = useToastContext();
   const user = useAuthStore((s) => s.user);
+  const permissions = useAuthStore((s) => s.permissions);
+  const setSession = useAuthStore((s) => s.setSession);
   const clearSession = useAuthStore((s) => s.clearSession);
 
   const [fullName, setFullName] = useState(user?.full_name ?? '');
@@ -27,6 +30,71 @@ export function ProfileSettings() {
   const [alertPrefs, setAlertPrefs] = useState<NotificationAlertPrefs>(() =>
     readNotificationAlertPrefs(),
   );
+
+  // Two-factor authentication (TOTP) state
+  const [setupData, setSetupData] = useState<TwoFactorSetupResponse | null>(null);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+
+  const isTwoFactorEnabled = Boolean(user?.two_factor_enabled);
+
+  const setup2faMutation = useMutation({
+    mutationFn: () => authApi.setupTwoFactor(),
+    onSuccess: (data) => {
+      setSetupData(data);
+      setRecoveryCodes(null);
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: '2FA setup failed',
+        description: err instanceof ApiClientError ? err.message : 'Unable to start 2FA setup',
+      });
+    },
+  });
+
+  const verify2faMutation = useMutation({
+    mutationFn: () => authApi.verifyTwoFactor(verifyCode.trim()),
+    onSuccess: (res) => {
+      setSetupData(null);
+      setVerifyCode('');
+      setRecoveryCodes(res.recovery_codes);
+      if (user) {
+        setSession({ ...user, two_factor_enabled: true }, permissions);
+      }
+      pushToast({ tone: 'success', title: 'Two-factor authentication enabled' });
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Verification failed',
+        description: err instanceof ApiClientError ? err.message : 'Invalid code',
+      });
+    },
+  });
+
+  const disable2faMutation = useMutation({
+    mutationFn: () =>
+      authApi.disableTwoFactor({ password: disablePassword, code: disableCode.trim() }),
+    onSuccess: () => {
+      setDisablePassword('');
+      setDisableCode('');
+      setRecoveryCodes(null);
+      if (user) {
+        setSession({ ...user, two_factor_enabled: false }, permissions);
+      }
+      pushToast({ tone: 'info', title: 'Two-factor authentication disabled' });
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Disable failed',
+        description: err instanceof ApiClientError ? err.message : 'Invalid password or code',
+      });
+    },
+  });
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -126,6 +194,112 @@ export function ProfileSettings() {
           </Button>
         </div>
       </form>
+
+      <div className="space-y-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-[var(--color-accent)]" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                Two-Factor Authentication (TOTP)
+              </h2>
+              <p className="text-xs text-[var(--color-ink-muted)]">
+                Protect your account with an authenticator app and one-time recovery codes.
+              </p>
+            </div>
+          </div>
+          <Badge tone={isTwoFactorEnabled ? 'success' : 'neutral'}>
+            {isTwoFactorEnabled ? 'Enabled' : 'Disabled'}
+          </Badge>
+        </div>
+
+        {recoveryCodes && (
+          <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-warning-border)] bg-[var(--color-warning-subtle)] p-3">
+            <p className="text-xs font-semibold text-[var(--color-ink)]">
+              Save your recovery codes now — they will not be shown again:
+            </p>
+            <div className="grid grid-cols-2 gap-1.5 font-mono text-xs text-[var(--color-ink)]">
+              {recoveryCodes.map((code) => (
+                <span key={code} className="rounded bg-[var(--color-surface)] px-2 py-1">
+                  {code}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!isTwoFactorEnabled && !setupData && (
+          <div>
+            <Button
+              size="sm"
+              variant="secondary"
+              isLoading={setup2faMutation.isPending}
+              onClick={() => setup2faMutation.mutate()}
+            >
+              Set up 2FA
+            </Button>
+          </div>
+        )}
+
+        {!isTwoFactorEnabled && setupData && (
+          <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
+            <p className="text-xs text-[var(--color-ink-secondary)]">
+              Add this key to your authenticator app (Google Authenticator, 1Password, Authy) and
+              enter the generated 6-digit code below:
+            </p>
+            <code className="block break-all rounded bg-[var(--color-surface-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--color-ink)]">
+              {setupData.secret}
+            </code>
+            <p className="break-all font-mono text-[11px] text-[var(--color-ink-muted)]">
+              {setupData.otpauth_uri}
+            </p>
+            <div className="flex items-end gap-2">
+              <Input
+                label="6-digit code"
+                placeholder="123456"
+                value={verifyCode}
+                onChange={(e) => setVerifyCode(e.target.value)}
+              />
+              <Button
+                size="sm"
+                isLoading={verify2faMutation.isPending}
+                onClick={() => verify2faMutation.mutate()}
+              >
+                Verify &amp; Enable
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {isTwoFactorEnabled && (
+          <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
+            <p className="text-xs text-[var(--color-ink-muted)]">
+              Enter your password and current authenticator (or recovery) code to disable 2FA.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Input
+                label="Current password"
+                type="password"
+                value={disablePassword}
+                onChange={(e) => setDisablePassword(e.target.value)}
+              />
+              <Input
+                label="TOTP or recovery code"
+                value={disableCode}
+                onChange={(e) => setDisableCode(e.target.value)}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="danger"
+              isLoading={disable2faMutation.isPending}
+              onClick={() => disable2faMutation.mutate()}
+            >
+              Disable 2FA
+            </Button>
+          </div>
+        )}
+      </div>
 
       <div className="flex items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
         <div>

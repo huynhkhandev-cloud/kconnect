@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import type {
   AcceptInviteRequest,
@@ -7,12 +7,19 @@ import type {
   LogoutRequest,
   RefreshRequest,
   ResetPasswordRequest,
+  TwoFactorChallengeRequest,
+  TwoFactorDisableRequest,
+  TwoFactorEnableResponse,
+  TwoFactorSetupResponse,
+  TwoFactorVerifyRequest,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import {
   generateOpaqueToken,
   hashOpaqueToken,
   signAccessToken,
+  signMfaChallengeToken,
+  verifyMfaChallengeToken,
 } from '../../../common/auth/jwt-token.util';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
@@ -23,8 +30,18 @@ import {
   type UserSessionsRevokedEvent,
 } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
+import { decryptSecret, encryptSecret } from '../../../common/security/encryption.util';
+import { AppSettingsService } from '../../settings';
 import { isUserLocked, UsersService, type RequestAuditContext, type UserEntity } from '../../users';
 import { PasswordHasherService } from '../domain/password-hasher.service';
+import {
+  buildOtpAuthUri,
+  findMatchingRecoveryCodeHash,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashRecoveryCode,
+  verifyTotpCode,
+} from '../domain/totp.util';
 import {
   PASSWORD_RESET_REPOSITORY,
   type PasswordResetRepository,
@@ -46,6 +63,17 @@ export interface IssuedAuthTokens {
   user: UserEntity;
 }
 
+export interface MfaChallengeResult {
+  mfaRequired: true;
+  challengeToken: string;
+}
+
+export type LoginResult = IssuedAuthTokens | MfaChallengeResult;
+
+export function isMfaChallengeResult(result: LoginResult): result is MfaChallengeResult {
+  return 'mfaRequired' in result && result.mfaRequired === true;
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -59,9 +87,11 @@ export class AuthService {
     private readonly mailPort: MailPort,
     private readonly config: AppConfigService,
     private readonly eventEmitter: EventEmitter2,
+    @Optional()
+    private readonly appSettings?: AppSettingsService,
   ) {}
 
-  async login(input: LoginRequest, ctx: RequestAuditContext = {}): Promise<IssuedAuthTokens> {
+  async login(input: LoginRequest, ctx: RequestAuditContext = {}): Promise<LoginResult> {
     const now = new Date();
     const user = await this.usersService.findByEmail(input.email);
 
@@ -181,6 +211,22 @@ export class AuthService {
       ? await this.passwordHasher.hash(input.password)
       : undefined;
 
+    let mfaMethod: 'totp' | 'recovery_code' | null = null;
+    if (user.twoFactor.isEnabled) {
+      if (!input.totp_code) {
+        const challengeToken = signMfaChallengeToken({
+          userId: user.id,
+          secret: this.config.get('JWT_ACCESS_SECRET'),
+          ttlSeconds: 300,
+        });
+        return {
+          mfaRequired: true,
+          challengeToken,
+        };
+      }
+      mfaMethod = await this.verifySecondFactorOrFail(user, input.totp_code, now, ctx, true);
+    }
+
     await this.usersService.recordLoginSuccess(user.id, now, upgradedHash);
 
     const familyId = generateOpaqueToken(16);
@@ -192,11 +238,177 @@ export class AuthService {
       action: 'auth.login_success',
       entityType: 'user',
       entityId: user.id,
-      changes: { before: null, after: { family_id: familyId } },
+      changes: {
+        before: null,
+        after: { family_id: familyId, ...(mfaMethod ? { mfa_method: mfaMethod } : {}) },
+      },
       ...ctx,
     });
 
     return issued;
+  }
+
+  async verifyMfaChallenge(
+    input: TwoFactorChallengeRequest,
+    ctx: RequestAuditContext = {},
+  ): Promise<IssuedAuthTokens> {
+    const now = new Date();
+    const { userId } = verifyMfaChallengeToken(
+      input.challenge_token,
+      this.config.get('JWT_ACCESS_SECRET'),
+    );
+
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new AppError('unauthenticated', 'Invalid two-factor challenge');
+    }
+    if (user.status === 'disabled') {
+      throw new AppError('account_disabled', 'Account has been disabled');
+    }
+    if (isUserLocked(user, now)) {
+      throw new AppError(
+        'account_locked',
+        'Account is temporarily locked due to too many failed login attempts',
+      );
+    }
+    if (user.status !== 'active' || !user.twoFactor.isEnabled) {
+      throw new AppError('unauthenticated', 'Two-factor authentication is not active');
+    }
+
+    const method = await this.verifySecondFactorOrFail(user, input.code, now, ctx, true);
+    await this.usersService.recordLoginSuccess(user.id, now);
+
+    const familyId = generateOpaqueToken(16);
+    const issued = await this.issueTokenPair(user, familyId, now, ctx);
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.login_success',
+      entityType: 'user',
+      entityId: user.id,
+      changes: { before: null, after: { family_id: familyId, mfa_method: method } },
+      ...ctx,
+    });
+
+    return issued;
+  }
+
+  async setupTwoFactor(actor: AuthenticatedUser): Promise<TwoFactorSetupResponse> {
+    const user = await this.usersService.getUserById(actor.id);
+    if (user.twoFactor.isEnabled) {
+      throw new AppError('business_rule_violated', 'Two-factor authentication is already enabled');
+    }
+
+    const secret = generateTotpSecret();
+    const encrypted = encryptSecret(secret, this.config.get('APP_ENCRYPTION_KEY'));
+    await this.usersService.updateTwoFactor(user.id, {
+      isEnabled: false,
+      secretEncrypted: encrypted,
+      recoveryCodeHashes: [],
+    });
+
+    return {
+      secret,
+      otpauth_uri: buildOtpAuthUri({
+        issuer: 'KConnect',
+        accountName: user.email,
+        secret,
+      }),
+    };
+  }
+
+  async verifyAndEnableTwoFactor(
+    actor: AuthenticatedUser,
+    input: TwoFactorVerifyRequest,
+    ctx: RequestAuditContext = {},
+  ): Promise<TwoFactorEnableResponse> {
+    const user = await this.usersService.getUserById(actor.id);
+    if (user.twoFactor.isEnabled) {
+      throw new AppError('business_rule_violated', 'Two-factor authentication is already enabled');
+    }
+    if (!user.twoFactor.secretEncrypted) {
+      throw new AppError('business_rule_violated', 'Two-factor setup has not been initiated');
+    }
+
+    const secret = decryptSecret(
+      user.twoFactor.secretEncrypted,
+      this.config.get('APP_ENCRYPTION_KEY'),
+    );
+    if (!verifyTotpCode(secret, input.code)) {
+      await this.emitAudit({
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.2fa_failed',
+        entityType: 'user',
+        entityId: user.id,
+        changes: { before: null, after: { phase: 'setup_verify' } },
+        ...ctx,
+      });
+      throw new AppError('invalid_credentials', 'Invalid two-factor verification code');
+    }
+
+    const recoveryCodes = generateRecoveryCodes(8);
+    const recoveryCodeHashes = recoveryCodes.map(hashRecoveryCode);
+    await this.usersService.updateTwoFactor(user.id, {
+      isEnabled: true,
+      recoveryCodeHashes,
+    });
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.2fa_enabled',
+      entityType: 'user',
+      entityId: user.id,
+      changes: { before: { is_enabled: false }, after: { is_enabled: true } },
+      ...ctx,
+    });
+
+    return {
+      enabled: true,
+      recovery_codes: recoveryCodes,
+    };
+  }
+
+  async disableTwoFactor(
+    actor: AuthenticatedUser,
+    input: TwoFactorDisableRequest,
+    ctx: RequestAuditContext = {},
+  ): Promise<{ disabled: true }> {
+    const now = new Date();
+    const user = await this.usersService.getUserById(actor.id);
+    if (!user.twoFactor.isEnabled) {
+      throw new AppError('business_rule_violated', 'Two-factor authentication is not enabled');
+    }
+    if (!user.passwordHash) {
+      throw new AppError('invalid_credentials', 'Invalid password');
+    }
+
+    const passwordOk = await this.passwordHasher.verify(user.passwordHash, input.password);
+    if (!passwordOk) {
+      throw new AppError('invalid_credentials', 'Invalid password');
+    }
+
+    await this.verifySecondFactorOrFail(user, input.code, now, ctx, false);
+
+    await this.usersService.updateTwoFactor(user.id, {
+      isEnabled: false,
+      secretEncrypted: null,
+      recoveryCodeHashes: [],
+    });
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.2fa_disabled',
+      entityType: 'user',
+      entityId: user.id,
+      changes: { before: { is_enabled: true }, after: { is_enabled: false } },
+      ...ctx,
+    });
+
+    return { disabled: true };
   }
 
   async refresh(input: RefreshRequest, ctx: RequestAuditContext = {}): Promise<IssuedAuthTokens> {
@@ -499,9 +711,13 @@ export class AuthService {
   async getMe(actor: AuthenticatedUser): Promise<{
     user: UserEntity;
     actor: AuthenticatedUser;
+    twoFactorSetupRequired: boolean;
   }> {
     const user = await this.usersService.getUserById(actor.id);
-    return { user, actor };
+    const requireAdmin2fa = this.appSettings ? await this.appSettings.isAdmin2faRequired() : false;
+    const twoFactorSetupRequired =
+      requireAdmin2fa && user.role === 'admin' && !user.twoFactor.isEnabled;
+    return { user, actor, twoFactorSetupRequired };
   }
 
   @OnEvent(DOMAIN_EVENTS.USER_SESSIONS_REVOKED)
@@ -544,6 +760,78 @@ export class AuthService {
       expiresIn: accessTtl,
       user,
     };
+  }
+
+  private async verifySecondFactorOrFail(
+    user: UserEntity,
+    code: string,
+    now: Date,
+    ctx: RequestAuditContext,
+    applyLockout: boolean,
+  ): Promise<'totp' | 'recovery_code'> {
+    const secret = user.twoFactor.secretEncrypted
+      ? decryptSecret(user.twoFactor.secretEncrypted, this.config.get('APP_ENCRYPTION_KEY'))
+      : null;
+
+    if (secret && verifyTotpCode(secret, code, now.getTime())) {
+      return 'totp';
+    }
+
+    const matchedHash = findMatchingRecoveryCodeHash(code, user.twoFactor.recoveryCodeHashes);
+    if (matchedHash) {
+      const consumed = await this.usersService.consumeRecoveryCodeHash(user.id, matchedHash);
+      if (consumed) {
+        await this.emitAudit({
+          actorType: 'user',
+          actorId: user.id,
+          action: 'auth.2fa_recovery_used',
+          entityType: 'user',
+          entityId: user.id,
+          changes: { before: null, after: { used: true } },
+          ...ctx,
+        });
+        return 'recovery_code';
+      }
+    }
+
+    if (applyLockout) {
+      const failure = await this.usersService.recordLoginFailure(
+        user.id,
+        MAX_FAILED_LOGIN_ATTEMPTS,
+        LOCKOUT_DURATION_MS,
+        now,
+      );
+      if (failure?.justLocked) {
+        await this.emitAudit({
+          actorType: 'system',
+          actorId: null,
+          action: 'auth.account_locked',
+          entityType: 'user',
+          entityId: user.id,
+          changes: {
+            before: null,
+            after: {
+              reason: 'invalid_2fa',
+              failed_login_count: failure.failedLoginCount,
+              locked_until: failure.lockedUntil?.toISOString() ?? null,
+            },
+          },
+          ...ctx,
+        });
+      }
+    }
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.2fa_failed',
+      entityType: 'user',
+      entityId: user.id,
+      changes: { before: null, after: { reason: 'invalid_code' } },
+      ...ctx,
+    });
+
+    throw new AppError('invalid_credentials', 'Invalid two-factor verification code');
   }
 
   private async emitAudit(event: AuditRecordEvent): Promise<void> {

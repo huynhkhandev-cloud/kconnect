@@ -35,6 +35,7 @@ describe('FR-USR-003 & T1.5.4 PresenceService multi-tab tracking, grace timer & 
       languages: [],
       locale: 'en',
       timeZone: 'Asia/Ho_Chi_Minh',
+      twoFactor: { isEnabled: false, secretEncrypted: null, recoveryCodeHashes: [] },
       failedLoginCount: 0,
       lockedUntil: null,
       lastLoginAt: null,

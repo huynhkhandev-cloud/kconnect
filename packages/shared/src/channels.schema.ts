@@ -89,6 +89,7 @@ export const preChatFormSettingsSchema = z
   .object({
     is_enabled: z.boolean().default(false),
     fields: z.array(preChatFieldSchema).max(10).default([]),
+    topic_category_map: z.record(z.string().trim().min(1).max(100), objectIdSchema).optional(),
   })
   .strict();
 

@@ -29,6 +29,7 @@ import type {
   LoginFailureResult,
   PaginatedUsersResult,
   UpdateUserRecordInput,
+  UpdateUserTwoFactorInput,
   UserEntity,
 } from '../domain/user.entity';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository';
@@ -403,6 +404,17 @@ export class UsersService implements AuthUserLookupPort {
     fullName?: string,
   ): Promise<UserEntity | null> {
     return this.users.setPasswordAndActivate(userId, passwordHash, fullName);
+  }
+
+  async updateTwoFactor(
+    userId: string,
+    patch: UpdateUserTwoFactorInput,
+  ): Promise<UserEntity | null> {
+    return this.users.updateTwoFactor(userId, patch);
+  }
+
+  async consumeRecoveryCodeHash(userId: string, hash: string): Promise<boolean> {
+    return this.users.consumeRecoveryCodeHash(userId, hash);
   }
 
   private async emitAudit(event: AuditRecordEvent): Promise<void> {

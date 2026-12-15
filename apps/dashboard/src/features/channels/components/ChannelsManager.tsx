@@ -35,6 +35,7 @@ import {
   rotateChannelToken,
   updateChannel,
 } from '../api/channels.api';
+import { listCategories } from '@/features/settings/api/settings.api';
 import { WidgetPreview } from './WidgetPreview';
 
 interface ChannelFormState {
@@ -47,6 +48,9 @@ interface ChannelFormState {
   localeDefault: SupportedLocale;
   isIdentityVerificationRequired: boolean;
   requiresConsent: boolean;
+  preChatEnabled: boolean;
+  preChatTopicsText: string;
+  preChatTopicMap: Record<string, string>;
 }
 
 const DEFAULT_FORM_STATE: ChannelFormState = {
@@ -59,9 +63,14 @@ const DEFAULT_FORM_STATE: ChannelFormState = {
   localeDefault: 'vi',
   isIdentityVerificationRequired: false,
   requiresConsent: false,
+  preChatEnabled: false,
+  preChatTopicsText: 'Billing, Technical Support',
+  preChatTopicMap: {},
 };
 
 function toFormState(channel: ChannelResponse): ChannelFormState {
+  const preChat = channel.widget_settings.pre_chat_form;
+  const topicField = preChat.fields.find((f) => f.key === 'topic');
   return {
     name: channel.name,
     originsText: channel.allowed_origins.join('\n'),
@@ -72,6 +81,9 @@ function toFormState(channel: ChannelResponse): ChannelFormState {
     localeDefault: channel.widget_settings.locale_default,
     isIdentityVerificationRequired: channel.is_identity_verification_required,
     requiresConsent: channel.requires_consent,
+    preChatEnabled: Boolean(preChat.is_enabled),
+    preChatTopicsText: topicField?.options?.join(', ') ?? 'Billing, Technical Support',
+    preChatTopicMap: preChat.topic_category_map ? { ...preChat.topic_category_map } : {},
   };
 }
 
@@ -112,6 +124,12 @@ export function ChannelsManager() {
   const channelsQuery = useQuery({
     queryKey: CHANNELS_QUERY_KEY,
     queryFn: listChannels,
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: ['settings', 'categories', 'for-channels'],
+    queryFn: () => listCategories(false),
+    enabled: formOpen && formState.preChatEnabled,
   });
 
   const saveMutation = useMutation({
@@ -197,6 +215,16 @@ export function ChannelsManager() {
       return;
     }
 
+    const topics = formState.preChatTopicsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const cleanedTopicMap: Record<string, string> = {};
+    for (const topic of topics) {
+      const catId = formState.preChatTopicMap[topic];
+      if (catId) cleanedTopicMap[topic] = catId;
+    }
+
     const basePayload = {
       name: formState.name.trim(),
       allowed_origins: origins,
@@ -209,6 +237,33 @@ export function ChannelsManager() {
         position: formState.position,
         locale_default: formState.localeDefault,
         show_agent_avatars: true,
+        ...(formState.preChatEnabled
+          ? {
+              pre_chat_form: {
+                is_enabled: true,
+                fields: [
+                  { key: 'name', label: 'Your name', type: 'text' as const, required: true },
+                  { key: 'email', label: 'Email', type: 'email' as const, required: true },
+                  ...(topics.length > 0
+                    ? [
+                        {
+                          key: 'topic',
+                          label: 'Topic',
+                          type: 'select' as const,
+                          required: true,
+                          options: topics,
+                        },
+                      ]
+                    : []),
+                ],
+                ...(Object.keys(cleanedTopicMap).length > 0
+                  ? { topic_category_map: cleanedTopicMap }
+                  : {}),
+              },
+            }
+          : editingChannel
+            ? { pre_chat_form: { is_enabled: false, fields: [] } }
+            : {}),
       },
     };
 
@@ -488,6 +543,58 @@ export function ChannelsManager() {
               />
               <span>{t('requireConsentLabel')}</span>
             </label>
+            <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+              <label className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink)]">
+                <input
+                  type="checkbox"
+                  checked={formState.preChatEnabled}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, preChatEnabled: e.target.checked }))
+                  }
+                />
+                <span>Enable pre-chat form &amp; topic routing</span>
+              </label>
+              {formState.preChatEnabled && (
+                <div className="space-y-2 pt-1">
+                  <Input
+                    label="Topics (comma-separated)"
+                    value={formState.preChatTopicsText}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, preChatTopicsText: e.target.value }))
+                    }
+                  />
+                  {formState.preChatTopicsText
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((topic) => (
+                      <div key={topic} className="grid grid-cols-[1fr_1fr] items-center gap-2">
+                        <span className="truncate text-xs text-[var(--color-ink-secondary)]">
+                          {topic} →
+                        </span>
+                        <Select
+                          value={formState.preChatTopicMap[topic] ?? '__none__'}
+                          onValueChange={(value) =>
+                            setFormState((prev) => {
+                              const nextMap = { ...prev.preChatTopicMap };
+                              if (value === '__none__') delete nextMap[topic];
+                              else nextMap[topic] = value;
+                              return { ...prev, preChatTopicMap: nextMap };
+                            })
+                          }
+                          options={[
+                            { value: '__none__', label: 'No category' },
+                            ...(categoriesQuery.data ?? []).map((cat) => ({
+                              value: cat.id,
+                              label: cat.name,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-col justify-between gap-4">

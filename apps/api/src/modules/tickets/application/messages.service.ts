@@ -51,6 +51,8 @@ export interface SendContactMessageInput {
   content: string;
   attachmentIds?: string[];
   clientMessageId?: string | null;
+  categoryId?: string | null;
+  customFields?: Record<string, unknown>;
 }
 
 @Injectable()
@@ -269,6 +271,8 @@ export class MessagesService {
         contactId: contact.id,
         channelId: input.channelId,
         message: input.content,
+        categoryId: input.categoryId ?? null,
+        customFields: input.customFields,
         attachmentIds: contactAttachmentIds,
         clientMessageId: input.clientMessageId,
         relatedTicketId: targetTicket?.status === 'closed' ? targetTicket.id : null,

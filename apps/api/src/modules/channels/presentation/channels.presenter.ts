@@ -21,6 +21,9 @@ export function presentChannel(channel: ChannelEntity): ChannelResponse {
       pre_chat_form: {
         is_enabled: channel.widgetSettings.pre_chat_form.is_enabled,
         fields: [...channel.widgetSettings.pre_chat_form.fields],
+        ...(channel.widgetSettings.pre_chat_form.topic_category_map
+          ? { topic_category_map: { ...channel.widgetSettings.pre_chat_form.topic_category_map } }
+          : {}),
       },
     },
     is_active: channel.isActive,

@@ -24,6 +24,9 @@ export interface WidgetDictionary {
   messageLabel: string;
   submitOfflineLabel: string;
   offlineSubmittedNote: string;
+  preChatTitle: string;
+  preChatStartLabel: string;
+  preChatSelectPlaceholder: string;
   queueWaitingNote: string;
   ticketResolvedNote: string;
   startNewChatLabel: string;
@@ -57,6 +60,9 @@ const DICTIONARIES: Record<SupportedLocale, WidgetDictionary> = {
     messageLabel: 'Nội dung cần hỗ trợ',
     submitOfflineLabel: 'Gửi yêu cầu',
     offlineSubmittedNote: 'Cảm ơn bạn! Chúng tôi đã nhận được yêu cầu và sẽ phản hồi sớm nhất.',
+    preChatTitle: 'Vui lòng cho biết thông tin để bắt đầu',
+    preChatStartLabel: 'Bắt đầu trò chuyện',
+    preChatSelectPlaceholder: 'Chọn một chủ đề…',
     queueWaitingNote: 'Chuyên viên sẽ tham gia hỗ trợ bạn trong giây lát.',
     ticketResolvedNote: 'Cuộc trò chuyện này đã được giải quyết.',
     startNewChatLabel: 'Bắt đầu cuộc trò chuyện mới',
@@ -88,6 +94,9 @@ const DICTIONARIES: Record<SupportedLocale, WidgetDictionary> = {
     messageLabel: 'How can we help?',
     submitOfflineLabel: 'Send message',
     offlineSubmittedNote: 'Thank you! We received your request and will reply shortly.',
+    preChatTitle: 'Tell us a bit before we start',
+    preChatStartLabel: 'Start chat',
+    preChatSelectPlaceholder: 'Select an option…',
     queueWaitingNote: 'An agent will join soon.',
     ticketResolvedNote: 'This conversation has been marked as resolved.',
     startNewChatLabel: 'Start a new conversation',

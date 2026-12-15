@@ -110,4 +110,67 @@ describe('FR-AUTH-001 & T0.8.4 Auth forms (Login and Accept Invite)', () => {
       expect(replaceMock).toHaveBeenCalledWith('/inbox');
     });
   });
+
+  it('prompts for a two-factor verification code when login returns mfa_required (S2.10)', async () => {
+    const user = userEvent.setup();
+    jest.spyOn(authApi, 'login').mockResolvedValueOnce({
+      mfa_required: true,
+      challenge_token: 'mfa-challenge-jwt-token-123456',
+    });
+    jest.spyOn(authApi, 'verifyMfaChallenge').mockResolvedValueOnce({
+      access_token: 'verified-access-jwt',
+      expires_in: 900,
+      user: {
+        id: '6571a0ee0000000000000002',
+        email: 'admin@kconnect.test',
+        full_name: 'Admin User',
+        avatar_url: null,
+        role: 'admin',
+        status: 'active',
+        availability: 'online',
+        locale: 'en',
+        time_zone: 'Asia/Ho_Chi_Minh',
+        two_factor_enabled: true,
+      },
+    });
+    jest.spyOn(authApi, 'getMe').mockResolvedValueOnce({
+      user: {
+        id: '6571a0ee0000000000000002',
+        email: 'admin@kconnect.test',
+        full_name: 'Admin User',
+        avatar_url: null,
+        role: 'admin',
+        status: 'active',
+        availability: 'online',
+        locale: 'en',
+        time_zone: 'Asia/Ho_Chi_Minh',
+        two_factor_enabled: true,
+      },
+      permissions: ['tickets:read'],
+      team_memberships: [],
+      last_login_at: null,
+    });
+
+    render(
+      <AppProviders initialLocale="en">
+        <LoginForm />
+      </AppProviders>,
+    );
+
+    await user.type(screen.getByLabelText(/work email/i), 'admin@kconnect.test');
+    await user.type(screen.getByLabelText(/password/i), 'StrongPass#2026');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(await screen.findByText(/two-factor verification/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/verification code/i), '123456');
+    await user.click(screen.getByRole('button', { name: /verify & sign in/i }));
+
+    await waitFor(() => {
+      expect(authApi.verifyMfaChallenge).toHaveBeenCalledWith({
+        challenge_token: 'mfa-challenge-jwt-token-123456',
+        code: '123456',
+      });
+      expect(replaceMock).toHaveBeenCalledWith('/inbox');
+    });
+  });
 });

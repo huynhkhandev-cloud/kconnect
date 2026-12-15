@@ -1,5 +1,17 @@
 import type { SupportedLocale, UserAvailability, UserRole, UserStatus } from '@kconnect/shared';
 
+export interface UserTwoFactorState {
+  isEnabled: boolean;
+  secretEncrypted: string | null;
+  recoveryCodeHashes: string[];
+}
+
+export interface UpdateUserTwoFactorInput {
+  isEnabled?: boolean;
+  secretEncrypted?: string | null;
+  recoveryCodeHashes?: string[];
+}
+
 export interface UserEntity {
   id: string;
   email: string;
@@ -17,6 +29,7 @@ export interface UserEntity {
   languages: string[];
   locale: SupportedLocale;
   timeZone: string;
+  twoFactor: UserTwoFactorState;
   failedLoginCount: number;
   lockedUntil: Date | null;
   lastLoginAt: Date | null;

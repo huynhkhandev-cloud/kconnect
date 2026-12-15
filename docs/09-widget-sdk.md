@@ -108,12 +108,62 @@ apps/widget/src/
 
 ## 7. Host-site integration notes (for integrators)
 
-- CSP: allow `script-src` for the widget host, `connect-src` for the API (HTTPS + WSS), `img-src` for avatars.
-- Single-page apps: call `KConnect('identify', …)` after login and `KConnect('logout')` on logout; the widget survives route changes.
-- Server-side identity hash example (Node):
+- **CSP**: allow `script-src` for the widget host, `connect-src` for the API (HTTPS + WSS), `img-src` for avatars.
+- **Single-page apps**: call `KConnect('identify', …)` after login and `KConnect('logout')` on logout; the widget survives route changes.
+- **Identity Verification (HMAC-SHA256)**:
+  1. In Dashboard → **Settings → Channels**, enable **Require identity verification (HMAC)** and click **Rotate secret** to obtain `KCONNECT_IDENTITY_SECRET` (shown once, stored AES-256-GCM encrypted in KConnect).
+  2. Never ship `KCONNECT_IDENTITY_SECRET` to browser code. Compute `hash` on your backend over the primary identifier (`external_id`, or `email.trim().toLowerCase()` when `external_id` is omitted) and pass it into `window.kconnectSettings.identity` or `KConnect('identify', ...)`.
+  3. If a channel requires identity verification and `hash` is missing or invalid, KConnect treats the visitor as an isolated **unverified** contact — they can still start a chat, but cannot view or merge into any verified contact's history.
+  4. Rotating the channel identity secret immediately invalidates signatures computed with the previous secret; update your server environment variable right after rotation.
+
+### Server-side HMAC-SHA256 examples
+
+**Node.js (ESM / TypeScript):**
 
 ```js
 import { createHmac } from 'node:crypto';
-const hash = createHmac('sha256', process.env.KCONNECT_IDENTITY_SECRET)
-  .update(String(user.id)).digest('hex');
+
+export function signKConnectIdentity(identifier) {
+  const secret = process.env.KCONNECT_IDENTITY_SECRET;
+  if (!secret) throw new Error('Missing KCONNECT_IDENTITY_SECRET');
+  return createHmac('sha256', secret).update(String(identifier).trim(), 'utf8').digest('hex');
+}
+
+// Pass to your template / SSR payload:
+// identity: { external_id: user.id, email: user.email, name: user.name, hash: signKConnectIdentity(user.id) }
+```
+
+**Python:**
+
+```python
+import hashlib
+import hmac
+import os
+
+def sign_kconnect_identity(identifier: str) -> str:
+    secret = os.environ["KCONNECT_IDENTITY_SECRET"].encode("utf-8")
+    message = str(identifier).strip().encode("utf-8")
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()
+
+# identity = {"external_id": user.id, "email": user.email, "name": user.name, "hash": sign_kconnect_identity(user.id)}
+```
+
+**PHP:**
+
+```php
+<?php
+function signKConnectIdentity(string $identifier): string {
+    $secret = getenv('KCONNECT_IDENTITY_SECRET');
+    if ($secret === false || $secret === '') {
+        throw new RuntimeException('Missing KCONNECT_IDENTITY_SECRET');
+    }
+    return hash_hmac('sha256', trim($identifier), $secret);
+}
+
+// $identity = [
+//   'external_id' => $user->id,
+//   'email' => $user->email,
+//   'name' => $user->name,
+//   'hash' => signKConnectIdentity((string) $user->id),
+// ];
 ```

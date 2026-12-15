@@ -14,7 +14,12 @@ import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
 import { renderNotificationEmail } from '../../../common/mail/mail-templates.util';
-import { ChannelsService, isOriginAllowedForChannel, type ChannelEntity } from '../../channels';
+import {
+  ChannelsService,
+  isOriginAllowedForChannel,
+  resolvePreChatTopicCategoryId,
+  type ChannelEntity,
+} from '../../channels';
 import { CONTACT_REPOSITORY, ContactsService, type ContactRepository } from '../../contacts';
 import { FilesService, type UploadedFilePayload } from '../../files';
 import { ChannelAvailabilityService } from '../../settings';
@@ -151,6 +156,16 @@ export class WidgetService {
     session: WidgetSessionContext,
     input: PatchWidgetContactRequest,
   ): Promise<{ id: string; name: string | null; email: string | null; phone: string | null }> {
+    // Honeypot triggered -> silently ignore bot submission (FR-CLS-003 / docs/11-security.md §9)
+    if (input.website && input.website.trim().length > 0) {
+      return {
+        id: session.contactId,
+        name: null,
+        email: null,
+        phone: null,
+      };
+    }
+
     const existing = await this.contactRepo.findById(session.contactId);
     if (!existing) {
       throw new AppError('contact_not_found', 'Contact not found');
@@ -247,9 +262,10 @@ export class WidgetService {
     ticket: { id: string; code: string; status: string };
     isDuplicate: boolean;
   }> {
-    // FR-CON-005 / docs/11-security.md §9: blocked contact messages silently rejected with generic response
+    // FR-CON-005 & FR-CLS-003: blocked contact or honeypot bot messages silently rejected
     const contact = await this.contactRepo.findById(session.contactId);
-    if (contact?.isBlocked) {
+    const isHoneypotTriggered = Boolean(input.website && input.website.trim().length > 0);
+    if (contact?.isBlocked || isHoneypotTriggered) {
       const nowIso = new Date().toISOString();
       return {
         message: {
@@ -272,12 +288,35 @@ export class WidgetService {
       };
     }
 
+    const preChatForm = session.channel.widgetSettings.pre_chat_form;
+    if (preChatForm.is_enabled && input.topic) {
+      const topicField = preChatForm.fields.find((f) => f.key === 'topic');
+      const allowedOptions = topicField?.options ?? [];
+      const mappedKeys = Object.keys(preChatForm.topic_category_map ?? {});
+      const allowedTopics = new Set(
+        [...allowedOptions, ...mappedKeys].map((t) => t.trim().toLowerCase()),
+      );
+      if (allowedTopics.size > 0 && !allowedTopics.has(input.topic.trim().toLowerCase())) {
+        throw new AppError('validation_failed', 'Selected topic is not allowed for this channel', [
+          { field: 'topic', issue: 'must match one of the configured pre-chat topics' },
+        ]);
+      }
+    }
+
+    const categoryId = resolvePreChatTopicCategoryId(
+      session.channel,
+      input.topic,
+      input.category_id,
+    );
+
     const result = await this.messagesService.sendMessageAsContact({
       contactId: session.contactId,
       channelId: session.channelId,
       content: input.content,
       attachmentIds: input.attachment_ids,
       clientMessageId: input.client_message_id ?? null,
+      categoryId,
+      customFields: input.custom_fields,
     });
 
     return {
@@ -336,11 +375,14 @@ export class WidgetService {
       lastSeenAt: new Date(),
     });
 
+    const categoryId = resolvePreChatTopicCategoryId(session.channel, input.topic, null);
+
     const created = await this.ticketsService.createTicketForVisitor({
       contactId: contact.id,
       channelId: session.channelId,
       message: input.message,
-      customFields: { submitted_offline: true },
+      categoryId,
+      customFields: { ...(input.custom_fields ?? {}), submitted_offline: true },
     });
 
     const locale = contact.locale?.startsWith('en') ? 'en' : 'vi';

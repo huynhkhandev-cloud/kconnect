@@ -1,4 +1,6 @@
+import { WidgetApiClient } from '../core/api.client';
 import { createWidgetController } from '../core/widget.controller';
+import type { WidgetSocketClient } from '../core/socket.client';
 import { appendSafeMessageContent } from './dom.util';
 import { WidgetViewComponent } from './widget-view.component';
 
@@ -47,6 +49,173 @@ describe('FR-INT-003, NFR-UX-002 & T1.6.4/T1.6.7 Shadow DOM Widget UI, XSS safet
     panel?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(panel?.style.display).toBe('none');
     expect(controller.getState().is_open).toBe(false);
+
+    view.destroy();
+    controller.destroy();
+  });
+
+  it('renders pre-chat form with topic selection for anonymous visitors and carries topic into first message (FR-CLS-003)', async () => {
+    const mockSocket = {
+      connected: false,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      emit: jest.fn(),
+      emitWithAck: jest.fn(),
+    } as unknown as WidgetSocketClient;
+
+    const apiClient = new WidgetApiClient('http://localhost:4000');
+    jest.spyOn(apiClient, 'createSession').mockResolvedValue({
+      session_token: 'sess-tok-prechat',
+      expires_in: 86_400,
+      contact: { id: 'c1', name: null, email: null, is_identity_verified: false },
+      channel: {
+        id: 'ch1',
+        name: 'Support',
+        is_online: true,
+        widget_settings: {
+          primary_color: '#1d4ed8',
+          position: 'right',
+          greeting: 'Welcome!',
+          offline_message: 'Offline',
+          launcher_label: 'Chat',
+          show_agent_avatars: true,
+          pre_chat_form: {
+            is_enabled: true,
+            fields: [
+              { key: 'name', label: 'Name', type: 'text', required: true },
+              { key: 'email', label: 'Email', type: 'email', required: true },
+              {
+                key: 'topic',
+                label: 'Topic',
+                type: 'select',
+                required: true,
+                options: ['Billing', 'Technical'],
+              },
+            ],
+            topic_category_map: { Billing: '6571a0ee0000000000000099' },
+          },
+        },
+      },
+      ticket: null,
+      unread_count: 0,
+    });
+    const patchSpy = jest.spyOn(apiClient, 'patchContact').mockResolvedValue();
+    const sendSpy = jest.spyOn(apiClient, 'sendMessage').mockResolvedValue({
+      message: {
+        id: 'm1',
+        client_message_id: 'cid-1',
+        sender_type: 'contact',
+        type: 'text',
+        content: 'Need invoice help',
+        attachment_ids: [],
+        delivery_status: 'sent',
+        created_at: new Date().toISOString(),
+      },
+      ticket: { id: 't1', code: 'KC-000101', status: 'new' },
+    });
+
+    const controller = createWidgetController({
+      locale: 'en',
+      apiClient,
+      socketClient: mockSocket,
+    });
+    const view = new WidgetViewComponent(controller, document.body);
+    const shadow = view.getShadowRoot();
+
+    await controller.init({ channel_token: 'ch_pub_test123456' });
+    controller.dispatch('open');
+
+    const preChatForm = shadow.querySelector<HTMLFormElement>('[data-testid="kc-prechat-form"]');
+    expect(preChatForm).not.toBeNull();
+    expect(preChatForm?.querySelector('.kc-honeypot')).not.toBeNull();
+
+    const nameInput = preChatForm!.querySelector<HTMLInputElement>('input[name="name"]')!;
+    const emailInput = preChatForm!.querySelector<HTMLInputElement>('input[name="email"]')!;
+    const topicSelect = preChatForm!.querySelector<HTMLSelectElement>('select[name="topic"]')!;
+    nameInput.value = 'Minh';
+    emailInput.value = 'minh@example.com';
+    topicSelect.value = 'Billing';
+
+    preChatForm!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(patchSpy).toHaveBeenCalledWith({ name: 'Minh', email: 'minh@example.com' });
+    expect(controller.getState().prechat_completed).toBe(true);
+    expect(controller.getState().selected_topic).toBe('Billing');
+
+    // Sending first message carries topic to server for category mapping
+    await controller.sendMessage('Need invoice help');
+    expect(sendSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'Need invoice help',
+        topic: 'Billing',
+      }),
+    );
+
+    view.destroy();
+    controller.destroy();
+  });
+
+  it('skips pre-chat form when visitor is already identified', async () => {
+    const mockSocket = {
+      connected: false,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      emit: jest.fn(),
+      emitWithAck: jest.fn(),
+    } as unknown as WidgetSocketClient;
+
+    const apiClient = new WidgetApiClient('http://localhost:4000');
+    jest.spyOn(apiClient, 'createSession').mockResolvedValue({
+      session_token: 'sess-tok-verified',
+      expires_in: 86_400,
+      contact: { id: 'c2', name: 'An', email: 'an@example.com', is_identity_verified: true },
+      channel: {
+        id: 'ch1',
+        name: 'Support',
+        is_online: true,
+        widget_settings: {
+          primary_color: '#1d4ed8',
+          position: 'right',
+          greeting: 'Welcome!',
+          offline_message: 'Offline',
+          launcher_label: 'Chat',
+          show_agent_avatars: true,
+          pre_chat_form: {
+            is_enabled: true,
+            fields: [
+              {
+                key: 'topic',
+                label: 'Topic',
+                type: 'select',
+                required: true,
+                options: ['Billing'],
+              },
+            ],
+          },
+        },
+      },
+      ticket: null,
+      unread_count: 0,
+    });
+
+    const controller = createWidgetController({
+      locale: 'en',
+      apiClient,
+      socketClient: mockSocket,
+    });
+    const view = new WidgetViewComponent(controller, document.body);
+    const shadow = view.getShadowRoot();
+
+    await controller.init({
+      channel_token: 'ch_pub_test123456',
+      identity: { external_id: 'u_42', email: 'an@example.com', hash: 'abc' },
+    });
+    controller.dispatch('open');
+
+    expect(shadow.querySelector('[data-testid="kc-prechat-form"]')).toBeNull();
+    expect(controller.getState().prechat_completed).toBe(true);
 
     view.destroy();
     controller.destroy();

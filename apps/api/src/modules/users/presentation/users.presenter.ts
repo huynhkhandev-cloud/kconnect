@@ -17,6 +17,7 @@ export function presentUser(user: UserEntity): UserResponse {
     languages: user.languages,
     locale: user.locale,
     time_zone: user.timeZone,
+    two_factor_enabled: user.twoFactor.isEnabled,
     last_login_at: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
     last_seen_at: user.lastSeenAt ? user.lastSeenAt.toISOString() : null,
     created_at: user.createdAt.toISOString(),
@@ -35,5 +36,6 @@ export function presentAuthUserSummary(user: UserEntity): AuthUserSummary {
     availability: user.availability,
     locale: user.locale,
     time_zone: user.timeZone,
+    two_factor_enabled: user.twoFactor.isEnabled,
   };
 }

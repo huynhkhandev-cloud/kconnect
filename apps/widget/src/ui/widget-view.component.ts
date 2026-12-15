@@ -26,7 +26,7 @@ export class WidgetViewComponent {
 
   private pendingAttachmentIds: string[] = [];
   private lastMessagesSignature = '';
-  private lastOfflineMode: boolean | null = null;
+  private lastViewMode: 'messages' | 'offline' | 'prechat' | null = null;
   private lastOfflineSubmitted = false;
 
   constructor(
@@ -285,25 +285,48 @@ export class WidgetViewComponent {
       this.textareaEl.value = state.prefill;
     }
 
-    // Switch between offline form (when offline & no existing messages) vs live chat
+    // Switch between offline form, pre-chat form (FR-CLS-003), and live chat
     const showOfflineForm = !state.is_online && state.messages.length === 0;
-    this.composerEl.style.display = showOfflineForm ? 'none' : 'flex';
+    const preChatConfig = state.theme.pre_chat_form;
+    const showPreChatForm =
+      !showOfflineForm &&
+      state.ready &&
+      !state.ticket_id &&
+      state.messages.length === 0 &&
+      Boolean(preChatConfig?.is_enabled) &&
+      (preChatConfig?.fields?.length ?? 0) > 0 &&
+      !state.contact_verified &&
+      !state.prechat_completed;
+
+    this.composerEl.style.display = showOfflineForm || showPreChatForm ? 'none' : 'flex';
 
     if (showOfflineForm) {
-      if (this.lastOfflineMode !== true || this.lastOfflineSubmitted !== state.offline_submitted) {
-        this.lastOfflineMode = true;
+      if (
+        this.lastViewMode !== 'offline' ||
+        this.lastOfflineSubmitted !== state.offline_submitted
+      ) {
+        this.lastViewMode = 'offline';
         this.lastOfflineSubmitted = state.offline_submitted;
         this.renderOfflineForm(state);
       }
       return;
     }
 
-    this.lastOfflineMode = false;
+    if (showPreChatForm) {
+      if (this.lastViewMode !== 'prechat') {
+        this.lastViewMode = 'prechat';
+        this.renderPreChatForm(state);
+      }
+      return;
+    }
+
+    const modeChanged = this.lastViewMode !== 'messages';
+    this.lastViewMode = 'messages';
     const signature =
       state.messages.map((m) => `${m.id}:${m.delivery_status}`).join('|') +
       `#${state.typing_actor_name ?? ''}#${state.ticket_status ?? ''}#${state.locale}`;
 
-    if (signature !== this.lastMessagesSignature) {
+    if (modeChanged || signature !== this.lastMessagesSignature) {
       this.lastMessagesSignature = signature;
       this.renderMessages(state);
     }
@@ -453,6 +476,121 @@ export class WidgetViewComponent {
     });
 
     form.append(nameLabel, emailLabel, msgLabel, honeypot, submit);
+    this.bodyEl.appendChild(form);
+  }
+
+  private renderPreChatForm(state: WidgetPublicState): void {
+    const doc = this.bodyEl.ownerDocument;
+    const dict = getWidgetDictionary(state.locale);
+    const fields = state.theme.pre_chat_form?.fields ?? [];
+    this.bodyEl.textContent = '';
+
+    const notice = doc.createElement('div');
+    notice.className = 'kc-greeting';
+    notice.textContent = state.theme.greeting || dict.preChatTitle;
+    this.bodyEl.appendChild(notice);
+
+    const form = doc.createElement('form');
+    form.className = 'kc-offline-form';
+    form.setAttribute('data-testid', 'kc-prechat-form');
+
+    const controls = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+
+    for (const field of fields) {
+      const label = doc.createElement('label');
+      label.className = 'kc-label';
+      label.textContent = field.required ? `${field.label} *` : field.label;
+
+      let control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      if (field.type === 'select') {
+        const select = doc.createElement('select');
+        select.className = 'kc-input';
+        select.name = field.key;
+        select.required = field.required;
+        const placeholderOpt = doc.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = dict.preChatSelectPlaceholder;
+        select.appendChild(placeholderOpt);
+        for (const opt of field.options ?? []) {
+          const optionEl = doc.createElement('option');
+          optionEl.value = opt;
+          optionEl.textContent = opt;
+          select.appendChild(optionEl);
+        }
+        control = select;
+      } else if (field.type === 'textarea') {
+        const ta = doc.createElement('textarea');
+        ta.className = 'kc-textarea';
+        ta.name = field.key;
+        ta.rows = 3;
+        ta.required = field.required;
+        control = ta;
+      } else {
+        const input = doc.createElement('input');
+        input.className = 'kc-input';
+        input.name = field.key;
+        input.type = field.type === 'email' ? 'email' : 'text';
+        input.required = field.required;
+        if (field.key === 'name' && state.contact_name) {
+          input.value = state.contact_name;
+        } else if (field.key === 'email' && state.contact_email) {
+          input.value = state.contact_email;
+        }
+        control = input;
+      }
+
+      controls.set(field.key, control);
+      label.appendChild(control);
+      form.appendChild(label);
+    }
+
+    // Hidden honeypot input for abuse control (FR-CLS-003)
+    const honeypot = doc.createElement('input');
+    honeypot.className = 'kc-honeypot';
+    honeypot.tabIndex = -1;
+    honeypot.autocomplete = 'off';
+    honeypot.setAttribute('aria-hidden', 'true');
+
+    const submit = doc.createElement('button');
+    submit.type = 'submit';
+    submit.className = 'kc-btn';
+    submit.textContent = dict.preChatStartLabel;
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+
+      let name: string | undefined;
+      let email: string | undefined;
+      let phone: string | undefined;
+      let topic: string | undefined;
+      const customFields: Record<string, unknown> = {};
+
+      for (const [key, ctrl] of controls.entries()) {
+        const val = ctrl.value.trim();
+        if (!val) continue;
+        if (key === 'name') name = val;
+        else if (key === 'email') email = val;
+        else if (key === 'phone') phone = val;
+        else if (key === 'topic') topic = val;
+        else customFields[key] = val;
+      }
+
+      void this.controller
+        .submitPreChat({
+          name,
+          email,
+          phone,
+          topic,
+          ...(Object.keys(customFields).length > 0 ? { custom_fields: customFields } : {}),
+          ...(honeypot.value ? { website: honeypot.value } : {}),
+        })
+        .finally(() => {
+          submit.disabled = false;
+        });
+    });
+
+    form.append(honeypot, submit);
     this.bodyEl.appendChild(form);
   }
 }

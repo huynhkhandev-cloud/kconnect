@@ -48,6 +48,14 @@ export interface WidgetController {
     message: string;
     website?: string;
   }): Promise<boolean>;
+  submitPreChat(payload: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    topic?: string;
+    custom_fields?: Record<string, unknown>;
+    website?: string;
+  }): Promise<boolean>;
   uploadAttachment(file: File): Promise<{ id: string; original_name: string }>;
   notifyTyping(isTyping: boolean): void;
   markLatestRead(): Promise<void>;
@@ -107,6 +115,10 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     channel_name: 'Support',
     contact_name: null,
     contact_email: null,
+    contact_verified: false,
+    prechat_completed: false,
+    selected_topic: null,
+    pending_custom_fields: {},
   };
 
   let activeSettings: KConnectWidgetSettings | null = null;
@@ -236,10 +248,21 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     content: string,
     attachmentIds: string[],
     clientMessageId: string,
+    extra?: { topic?: string; custom_fields?: Record<string, unknown> },
   ): Promise<{
     message: WidgetMessageItem;
     ticket: { id: string; code: string; status: string };
   }> => {
+    const payload = {
+      content,
+      attachment_ids: attachmentIds,
+      client_message_id: clientMessageId,
+      ...(extra?.topic ? { topic: extra.topic } : {}),
+      ...(extra?.custom_fields && Object.keys(extra.custom_fields).length > 0
+        ? { custom_fields: extra.custom_fields }
+        : {}),
+    };
+
     if (socketClient.connected) {
       try {
         const ack = (await socketClient.emitWithAck<{
@@ -249,11 +272,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
             ticket: { id: string; code: string; status: string };
           };
           error?: { code: string; message: string };
-        }>('message.send', {
-          content,
-          attachment_ids: attachmentIds,
-          client_message_id: clientMessageId,
-        })) as
+        }>('message.send', payload)) as
           | {
               ok: true;
               data: {
@@ -271,11 +290,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       }
     }
 
-    return apiClient.sendMessage({
-      content,
-      attachment_ids: attachmentIds,
-      client_message_id: clientMessageId,
-    });
+    return apiClient.sendMessage(payload);
   };
 
   const flushOutbox = async (): Promise<void> => {
@@ -382,12 +397,20 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
         created_at: q.created_at,
       }));
 
+      const isIdentifiedVisitor = Boolean(
+        session.contact.is_identity_verified ||
+        activeSettings?.identity?.external_id ||
+        activeSettings?.identity?.email,
+      );
+
       setState({
         ready: true,
         is_online: session.channel.is_online,
         channel_name: session.channel.name,
         contact_name: session.contact.name,
         contact_email: session.contact.email,
+        contact_verified: isIdentifiedVisitor,
+        prechat_completed: Boolean(session.ticket || isIdentifiedVisitor),
         ticket_id: session.ticket?.id ?? null,
         ticket_code: session.ticket?.code ?? null,
         ticket_status: session.ticket?.status ?? null,
@@ -449,7 +472,16 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     }
 
     try {
-      const res = await sendViaTransport(trimmed, attachmentIds, clientMessageId);
+      const firstMessageMeta = !state.ticket_id
+        ? {
+            topic: state.selected_topic ?? undefined,
+            custom_fields:
+              Object.keys(state.pending_custom_fields).length > 0
+                ? state.pending_custom_fields
+                : undefined,
+          }
+        : undefined;
+      const res = await sendViaTransport(trimmed, attachmentIds, clientMessageId, firstMessageMeta);
       queueService.remove(clientMessageId);
       const wasNewTicket = !state.ticket_id || state.ticket_id !== res.ticket.id;
 
@@ -458,6 +490,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
         ticket_code: res.ticket.code,
         ticket_status: res.ticket.status,
         messages: mergeMessages(state.messages, [res.message]),
+        pending_custom_fields: {},
         error_message: null,
       });
       emitter.emit('message_sent', res.message);
@@ -508,6 +541,48 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       if (res.ticket) {
         emitter.emit('ticket_created', res.ticket);
       }
+      return true;
+    } catch (err) {
+      const dict = getWidgetDictionary(state.locale);
+      setState({ error_message: dict.errorGeneric });
+      emitter.emit('error', err);
+      return false;
+    }
+  };
+
+  const submitPreChat = async (payload: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    topic?: string;
+    custom_fields?: Record<string, unknown>;
+    website?: string;
+  }): Promise<boolean> => {
+    try {
+      const contactPatch: {
+        name?: string;
+        email?: string;
+        phone?: string;
+        attributes?: Record<string, unknown>;
+        website?: string;
+      } = {};
+      if (payload.name) contactPatch.name = payload.name;
+      if (payload.email) contactPatch.email = payload.email;
+      if (payload.phone) contactPatch.phone = payload.phone;
+      if (payload.website) contactPatch.website = payload.website;
+
+      if (Object.keys(contactPatch).length > 0) {
+        await apiClient.patchContact(contactPatch);
+      }
+
+      setState({
+        contact_name: payload.name ?? state.contact_name,
+        contact_email: payload.email ?? state.contact_email,
+        selected_topic: payload.topic ?? null,
+        pending_custom_fields: payload.custom_fields ? { ...payload.custom_fields } : {},
+        prechat_completed: true,
+        error_message: null,
+      });
       return true;
     } catch (err) {
       const dict = getWidgetDictionary(state.locale);
@@ -582,6 +657,10 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       messages: [],
       contact_name: null,
       contact_email: null,
+      contact_verified: false,
+      prechat_completed: false,
+      selected_topic: null,
+      pending_custom_fields: {},
       typing_actor_name: null,
       offline_submitted: false,
       error_message: null,
@@ -696,6 +775,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     sendMessage,
     retryMessage,
     submitOfflineMessage,
+    submitPreChat,
     uploadAttachment,
     notifyTyping,
     markLatestRead,

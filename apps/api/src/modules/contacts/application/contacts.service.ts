@@ -158,8 +158,26 @@ export class ContactsService {
         : undefined;
 
     // FR-CON-003: if channel requires verification and hash is missing/invalid,
-    // keep contact unverified and NEVER merge into an existing verified contact.
+    // keep contact unverified and NEVER merge into an existing verified contact
+    // or overwrite an already-verified contact's identity/history.
     if (requireVerification && !isVerified) {
+      if (current.isIdentityVerified) {
+        const isolated = await this.contactRepo.create({
+          externalId: null,
+          name: input.identity.name ?? null,
+          email: normalizedEmail,
+          phone: input.identity.phone ?? null,
+          visitorIds: [],
+          isIdentityVerified: false,
+          locale: input.identity.locale ?? null,
+          customFields: input.identity.attributes ? { ...input.identity.attributes } : {},
+          lastSeenAt: new Date(),
+          ...(capturedContext ? { lastContext: capturedContext } : {}),
+        });
+        this.emitIdentified(isolated, null, false);
+        return { contact: isolated, mergedFromContactId: null };
+      }
+
       const updatedUnverified = await this.contactRepo.update(current.id, {
         name: input.identity.name ?? current.name,
         email: normalizedEmail ?? current.email,

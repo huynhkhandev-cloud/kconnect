@@ -26,6 +26,20 @@ export interface KConnectWidgetSettings {
   identity?: WidgetIdentityConfig;
 }
 
+export interface WidgetPreChatField {
+  key: string;
+  label: string;
+  type: 'text' | 'email' | 'select' | 'textarea';
+  required: boolean;
+  options?: string[];
+}
+
+export interface WidgetPreChatFormSettings {
+  is_enabled: boolean;
+  fields: WidgetPreChatField[];
+  topic_category_map?: Record<string, string>;
+}
+
 export interface WidgetThemeSettings {
   primary_color: string;
   position: 'left' | 'right';
@@ -33,6 +47,7 @@ export interface WidgetThemeSettings {
   offline_message: string;
   launcher_label: string;
   show_agent_avatars: boolean;
+  pre_chat_form?: WidgetPreChatFormSettings;
 }
 
 export interface WidgetMessageItem {
@@ -90,6 +105,10 @@ export interface WidgetPublicState {
   channel_name: string;
   contact_name: string | null;
   contact_email: string | null;
+  contact_verified: boolean;
+  prechat_completed: boolean;
+  selected_topic: string | null;
+  pending_custom_fields: Record<string, unknown>;
 }
 
 export type WidgetEventName =

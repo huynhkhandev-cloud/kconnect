@@ -19,6 +19,13 @@ export function mapUserDocumentToEntity(doc: HydratedUserDocument): UserEntity {
     languages: doc.languages ?? [],
     locale: doc.locale,
     timeZone: doc.time_zone,
+    twoFactor: {
+      isEnabled: Boolean(doc.two_factor?.is_enabled),
+      secretEncrypted: doc.two_factor?.secret_encrypted ?? null,
+      recoveryCodeHashes: Array.isArray(doc.two_factor?.recovery_code_hashes)
+        ? [...doc.two_factor.recovery_code_hashes]
+        : [],
+    },
     failedLoginCount: doc.failed_login_count,
     lockedUntil: doc.locked_until ?? null,
     lastLoginAt: doc.last_login_at ?? null,

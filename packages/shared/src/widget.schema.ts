@@ -65,6 +65,8 @@ export const patchWidgetContactRequestSchema = z
     email: z.string().trim().email().max(255).optional(),
     phone: z.string().trim().min(1).max(40).optional(),
     attributes: safeRecordMapSchema.optional(),
+    /** Honeypot field — bots fill it, real visitors leave it empty. */
+    website: z.string().max(200).optional(),
   })
   .strict();
 
@@ -75,6 +77,11 @@ export const widgetSendMessageRequestSchema = z
     content: z.string().trim().min(1).max(10_000),
     attachment_ids: z.array(objectIdSchema).max(5).default([]),
     client_message_id: z.string().trim().min(1).max(128).optional(),
+    topic: z.string().trim().min(1).max(100).optional(),
+    category_id: objectIdSchema.optional(),
+    custom_fields: safeRecordMapSchema.optional(),
+    /** Honeypot field — bots fill it, real visitors leave it empty. */
+    website: z.string().max(200).optional(),
   })
   .strict();
 
@@ -95,6 +102,8 @@ export const widgetOfflineMessageRequestSchema = z
     name: z.string().trim().min(1).max(120),
     email: z.string().trim().email().max(255),
     message: z.string().trim().min(1).max(5000),
+    topic: z.string().trim().min(1).max(100).optional(),
+    custom_fields: safeRecordMapSchema.optional(),
     /** Honeypot field — bots fill it, real visitors leave it empty. */
     website: z.string().max(200).optional(),
   })

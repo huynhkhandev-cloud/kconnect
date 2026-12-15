@@ -33,6 +33,10 @@ export function mapChannelDocToEntity(doc: HydratedChannelDocument): ChannelEnti
               ...(field.options ? { options: [...field.options] } : {}),
             }))
           : [],
+        ...(settings?.pre_chat_form?.topic_category_map &&
+        typeof settings.pre_chat_form.topic_category_map === 'object'
+          ? { topic_category_map: { ...settings.pre_chat_form.topic_category_map } }
+          : {}),
       },
     },
     config: doc.config && typeof doc.config === 'object' ? doc.config : {},

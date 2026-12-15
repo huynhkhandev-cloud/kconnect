@@ -12,6 +12,7 @@ import {
   type LoginFailureResult,
   type PaginatedUsersResult,
   type UpdateUserRecordInput,
+  type UpdateUserTwoFactorInput,
   type UserEntity,
 } from '../domain/user.entity';
 import type { UserRepository } from '../domain/user.repository';
@@ -390,5 +391,45 @@ export class UserMongoRepository implements UserRepository {
         $set: { open_ticket_count: Math.max(0, count) },
       })
       .exec();
+  }
+
+  async updateTwoFactor(id: string, patch: UpdateUserTwoFactorInput): Promise<UserEntity | null> {
+    if (!isValidObjectId(id)) {
+      return null;
+    }
+    const $set: Record<string, unknown> = {};
+    if (patch.isEnabled !== undefined) $set['two_factor.is_enabled'] = patch.isEnabled;
+    if (patch.secretEncrypted !== undefined) {
+      $set['two_factor.secret_encrypted'] = patch.secretEncrypted;
+    }
+    if (patch.recoveryCodeHashes !== undefined) {
+      $set['two_factor.recovery_code_hashes'] = [...patch.recoveryCodeHashes];
+    }
+
+    const doc = await this.model
+      .findOneAndUpdate(
+        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        { $set },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return doc ? mapUserDocumentToEntity(doc) : null;
+  }
+
+  async consumeRecoveryCodeHash(id: string, hash: string): Promise<boolean> {
+    if (!isValidObjectId(id)) {
+      return false;
+    }
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      _id: new Types.ObjectId(id),
+      'two_factor.is_enabled': true,
+      'two_factor.recovery_code_hashes': hash,
+    });
+    const res = await this.model
+      .updateOne(filter, {
+        $pull: { 'two_factor.recovery_code_hashes': hash },
+      })
+      .exec();
+    return res.modifiedCount > 0;
   }
 }

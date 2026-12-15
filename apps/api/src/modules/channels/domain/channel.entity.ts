@@ -103,6 +103,9 @@ export function mergeWidgetSettings(
       pre_chat_form: {
         is_enabled: base.pre_chat_form.is_enabled,
         fields: [...base.pre_chat_form.fields],
+        ...(base.pre_chat_form.topic_category_map
+          ? { topic_category_map: { ...base.pre_chat_form.topic_category_map } }
+          : {}),
       },
     };
   }
@@ -117,10 +120,43 @@ export function mergeWidgetSettings(
       ? {
           is_enabled: patch.pre_chat_form.is_enabled,
           fields: [...patch.pre_chat_form.fields],
+          ...(patch.pre_chat_form.topic_category_map
+            ? { topic_category_map: { ...patch.pre_chat_form.topic_category_map } }
+            : {}),
         }
       : {
           is_enabled: base.pre_chat_form.is_enabled,
           fields: [...base.pre_chat_form.fields],
+          ...(base.pre_chat_form.topic_category_map
+            ? { topic_category_map: { ...base.pre_chat_form.topic_category_map } }
+            : {}),
         },
   };
+}
+
+/**
+ * FR-CLS-003: maps a pre-chat topic selection to a ticket category_id before routing runs.
+ */
+export function resolvePreChatTopicCategoryId(
+  channel: Pick<ChannelEntity, 'widgetSettings'>,
+  topic?: string | null,
+  explicitCategoryId?: string | null,
+): string | null {
+  const map = channel.widgetSettings.pre_chat_form.topic_category_map;
+  if (topic && map) {
+    const trimmed = topic.trim();
+    if (trimmed && map[trimmed]) {
+      return map[trimmed];
+    }
+    const lower = trimmed.toLowerCase();
+    for (const [key, catId] of Object.entries(map)) {
+      if (key.trim().toLowerCase() === lower) {
+        return catId;
+      }
+    }
+  }
+  if (explicitCategoryId) {
+    return explicitCategoryId;
+  }
+  return null;
 }

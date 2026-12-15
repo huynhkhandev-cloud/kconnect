@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { safeRecordMapSchema } from './channels.schema';
 import { objectIdSchema } from './common.schema';
 import { identifyContactPayloadSchema } from './contacts.schema';
 import { userAvailabilitySchema } from './enums.constants';
@@ -74,6 +75,9 @@ export const widgetMessageSendPayloadSchema = z
     content: z.string().trim().min(1).max(10_000),
     attachment_ids: z.array(objectIdSchema).max(5).default([]),
     client_message_id: z.string().trim().min(1).max(128).optional(),
+    topic: z.string().trim().min(1).max(100).optional(),
+    category_id: objectIdSchema.optional(),
+    custom_fields: safeRecordMapSchema.optional(),
   })
   .strict();
 

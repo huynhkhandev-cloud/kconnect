@@ -19,7 +19,7 @@ import type { Namespace, Socket } from 'socket.io';
 import { verifyWidgetSessionToken } from '../../../common/auth/widget-session-token.util';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
-import { ChannelsService } from '../../channels';
+import { ChannelsService, resolvePreChatTopicCategoryId } from '../../channels';
 import { ContactsService, presentContact } from '../../contacts';
 import {
   MessagesService,
@@ -158,12 +158,24 @@ export class WidgetGateway
         throw new AppError('validation_failed', 'Invalid message.send payload');
       }
 
+      let categoryId: string | null = null;
+      if (parsed.data.topic || parsed.data.category_id) {
+        const channel = await this.channelsService.getChannelById(session.channelId);
+        categoryId = resolvePreChatTopicCategoryId(
+          channel,
+          parsed.data.topic,
+          parsed.data.category_id,
+        );
+      }
+
       const result = await this.messagesService.sendMessageAsContact({
         contactId: session.contactId,
         channelId: session.channelId,
         content: parsed.data.content,
         attachmentIds: parsed.data.attachment_ids,
         clientMessageId: parsed.data.client_message_id ?? null,
+        categoryId,
+        customFields: parsed.data.custom_fields,
       });
 
       return {

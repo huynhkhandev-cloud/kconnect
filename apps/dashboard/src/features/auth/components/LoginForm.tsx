@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -18,6 +18,9 @@ export function LoginForm() {
   const searchParams = useSearchParams();
   const setSession = useAuthStore((state) => state.setSession);
   const [formError, setFormError] = useState<string | null>(null);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [verifyingMfa, setVerifyingMfa] = useState(false);
 
   const reason = searchParams.get('reason');
   const nextPath = searchParams.get('next');
@@ -37,7 +40,12 @@ export function LoginForm() {
   const onSubmit = async (values: LoginRequest) => {
     setFormError(null);
     try {
-      await authApi.login(values);
+      const result = await authApi.login(values);
+      if ('mfa_required' in result && result.mfa_required) {
+        setChallengeToken(result.challenge_token);
+        setMfaCode('');
+        return;
+      }
       const me = await authApi.getMe();
       setSession(me.user, me.permissions);
       router.replace(safeNext);
@@ -55,8 +63,68 @@ export function LoginForm() {
     }
   };
 
+  const onSubmitMfa = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!challengeToken || mfaCode.trim().length < 6) {
+      setFormError('Enter your 6-digit authenticator code or recovery code');
+      return;
+    }
+    setFormError(null);
+    setVerifyingMfa(true);
+    try {
+      await authApi.verifyMfaChallenge({
+        challenge_token: challengeToken,
+        code: mfaCode.trim(),
+      });
+      const me = await authApi.getMe();
+      setSession(me.user, me.permissions);
+      router.replace(safeNext);
+    } catch (err) {
+      setFormError(err instanceof ApiClientError ? err.message : t('genericError'));
+    } finally {
+      setVerifyingMfa(false);
+    }
+  };
+
+  if (challengeToken) {
+    return (
+      <form key="mfa-form" onSubmit={onSubmitMfa} noValidate className="space-y-4">
+        {formError && <ErrorBanner message={formError} />}
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold text-[var(--color-ink)]">Two-factor verification</h2>
+          <p className="text-xs text-[var(--color-ink-muted)]">
+            Enter the 6-digit code from your authenticator app or one of your recovery codes.
+          </p>
+        </div>
+        <Input
+          label="Verification code"
+          placeholder="123456 or XXXXX-XXXXX"
+          autoComplete="one-time-code"
+          required
+          value={mfaCode}
+          onChange={(e) => setMfaCode(e.target.value)}
+        />
+        <Button type="submit" isLoading={verifyingMfa} className="w-full">
+          Verify &amp; Sign in
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="w-full"
+          onClick={() => {
+            setChallengeToken(null);
+            setMfaCode('');
+            setFormError(null);
+          }}
+        >
+          Back to sign in
+        </Button>
+      </form>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+    <form key="login-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
       {reason && !formError && <ErrorBanner message={t('sessionExpired')} />}
       {formError && <ErrorBanner message={formError} />}
 

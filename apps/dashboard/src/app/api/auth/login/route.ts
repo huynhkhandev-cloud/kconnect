@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { loginRequestSchema, type AuthTokensResponse } from '@kconnect/shared';
+import { loginRequestSchema, type LoginResponse } from '@kconnect/shared';
 import { getUpstreamApiBaseUrl, setSessionCookies } from '@/lib/http/bff.util';
 import type { ApiEnvelope } from '@/lib/http/api.client';
 
@@ -50,12 +50,29 @@ export async function POST(request: NextRequest) {
     cache: 'no-store',
   });
 
-  const payload = (await upstream.json()) as ApiEnvelope<AuthTokensResponse>;
+  const payload = (await upstream.json()) as ApiEnvelope<LoginResponse>;
   if (!upstream.ok || !payload.success || !payload.data) {
     return NextResponse.json(payload, { status: upstream.status });
   }
 
-  const { refresh_token, access_token, expires_in, user } = payload.data;
+  const data = payload.data;
+  // Two-factor challenge step: pass through without setting session cookies yet
+  if ('mfa_required' in data) {
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          mfa_required: true,
+          challenge_token: data.challenge_token,
+        },
+        error: null,
+        meta: payload.meta,
+      },
+      { status: 200 },
+    );
+  }
+
+  const { refresh_token, access_token, expires_in, user } = data;
   const response = NextResponse.json(
     {
       success: true,

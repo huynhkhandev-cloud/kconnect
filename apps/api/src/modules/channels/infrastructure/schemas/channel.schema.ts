@@ -26,6 +26,9 @@ export class PreChatFormSettingsDocument {
 
   @Prop({ type: [PreChatFieldDocument], default: () => [] })
   fields!: PreChatFieldDocument[];
+
+  @Prop({ type: MongooseSchema.Types.Mixed, default: undefined })
+  topic_category_map?: Record<string, string>;
 }
 
 @Schema({ _id: false })

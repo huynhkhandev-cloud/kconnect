@@ -17,6 +17,7 @@ export const loginRequestSchema = z
   .object({
     email: z.string().trim().email().max(254),
     password: z.string().min(1).max(128),
+    totp_code: z.string().trim().min(6).max(32).optional(),
   })
   .strict();
 
@@ -76,6 +77,7 @@ export const authUserSummarySchema = z
     availability: userAvailabilitySchema,
     locale: supportedLocaleSchema,
     time_zone: z.string(),
+    two_factor_enabled: z.boolean().optional(),
   })
   .strict();
 
@@ -92,6 +94,63 @@ export const authTokensResponseSchema = z
 
 export type AuthTokensResponse = z.infer<typeof authTokensResponseSchema>;
 
+export const mfaChallengeResponseSchema = z
+  .object({
+    mfa_required: z.literal(true),
+    challenge_token: z.string().min(16),
+  })
+  .strict();
+
+export type MfaChallengeResponse = z.infer<typeof mfaChallengeResponseSchema>;
+
+export const loginResponseSchema = z.union([authTokensResponseSchema, mfaChallengeResponseSchema]);
+
+export type LoginResponse = z.infer<typeof loginResponseSchema>;
+
+export const twoFactorVerifyRequestSchema = z
+  .object({
+    code: z.string().trim().min(6).max(32),
+  })
+  .strict();
+
+export type TwoFactorVerifyRequest = z.infer<typeof twoFactorVerifyRequestSchema>;
+
+export const twoFactorDisableRequestSchema = z
+  .object({
+    password: z.string().min(1).max(128),
+    code: z.string().trim().min(6).max(32),
+  })
+  .strict();
+
+export type TwoFactorDisableRequest = z.infer<typeof twoFactorDisableRequestSchema>;
+
+export const twoFactorChallengeRequestSchema = z
+  .object({
+    challenge_token: z.string().min(16).max(1024),
+    code: z.string().trim().min(6).max(32),
+  })
+  .strict();
+
+export type TwoFactorChallengeRequest = z.infer<typeof twoFactorChallengeRequestSchema>;
+
+export const twoFactorSetupResponseSchema = z
+  .object({
+    secret: z.string(),
+    otpauth_uri: z.string(),
+  })
+  .strict();
+
+export type TwoFactorSetupResponse = z.infer<typeof twoFactorSetupResponseSchema>;
+
+export const twoFactorEnableResponseSchema = z
+  .object({
+    enabled: z.literal(true),
+    recovery_codes: z.array(z.string()),
+  })
+  .strict();
+
+export type TwoFactorEnableResponse = z.infer<typeof twoFactorEnableResponseSchema>;
+
 export const authMeResponseSchema = z
   .object({
     user: authUserSummarySchema,
@@ -105,6 +164,7 @@ export const authMeResponseSchema = z
         .strict(),
     ),
     last_login_at: isoDateTimeSchema.nullable(),
+    two_factor_setup_required: z.boolean().optional(),
   })
   .strict();
 

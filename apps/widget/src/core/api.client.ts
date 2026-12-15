@@ -57,6 +57,7 @@ export class WidgetApiClient {
     email?: string;
     phone?: string;
     attributes?: Record<string, unknown>;
+    website?: string;
   }): Promise<void> {
     await this.request('PATCH', '/api/v1/widget/contact', payload, true);
   }
@@ -86,6 +87,10 @@ export class WidgetApiClient {
     content: string;
     attachment_ids?: string[];
     client_message_id: string;
+    topic?: string;
+    category_id?: string;
+    custom_fields?: Record<string, unknown>;
+    website?: string;
   }): Promise<{
     message: WidgetMessageItem;
     ticket: { id: string; code: string; status: string };

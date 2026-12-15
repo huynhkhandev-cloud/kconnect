@@ -6,14 +6,23 @@ import {
   logoutRequestSchema,
   refreshRequestSchema,
   resetPasswordRequestSchema,
+  twoFactorChallengeRequestSchema,
+  twoFactorDisableRequestSchema,
+  twoFactorVerifyRequestSchema,
   type AcceptInviteRequest,
   type AuthMeResponse,
   type AuthTokensResponse,
   type ForgotPasswordRequest,
   type LoginRequest,
+  type LoginResponse,
   type LogoutRequest,
   type RefreshRequest,
   type ResetPasswordRequest,
+  type TwoFactorChallengeRequest,
+  type TwoFactorDisableRequest,
+  type TwoFactorEnableResponse,
+  type TwoFactorSetupResponse,
+  type TwoFactorVerifyRequest,
 } from '@kconnect/shared';
 import type { Request } from 'express';
 import { CurrentUser, Public } from '../../../common/auth/auth.decorator';
@@ -22,7 +31,11 @@ import { ThrottleProfile } from '../../../common/http/throttle-profile.decorator
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import type { RequestWithId } from '../../../common/logging/logging.config';
 import { presentAuthUserSummary, type RequestAuditContext } from '../../users';
-import { AuthService, type IssuedAuthTokens } from '../application/auth.service';
+import {
+  AuthService,
+  isMfaChallengeResult,
+  type IssuedAuthTokens,
+} from '../application/auth.service';
 
 function extractAuditContext(req: Request): RequestAuditContext {
   const withId = req as RequestWithId;
@@ -53,9 +66,53 @@ export class AuthController {
   async login(
     @Body(new ZodValidationPipe(loginRequestSchema)) body: LoginRequest,
     @Req() req: Request,
+  ): Promise<LoginResponse> {
+    const result = await this.authService.login(body, extractAuditContext(req));
+    if (isMfaChallengeResult(result)) {
+      return {
+        mfa_required: true,
+        challenge_token: result.challengeToken,
+      };
+    }
+    return presentTokens(result);
+  }
+
+  @Post('2fa/challenge')
+  @Public()
+  @ThrottleProfile('login')
+  @HttpCode(HttpStatus.OK)
+  async verifyMfaChallenge(
+    @Body(new ZodValidationPipe(twoFactorChallengeRequestSchema)) body: TwoFactorChallengeRequest,
+    @Req() req: Request,
   ): Promise<AuthTokensResponse> {
-    const issued = await this.authService.login(body, extractAuditContext(req));
+    const issued = await this.authService.verifyMfaChallenge(body, extractAuditContext(req));
     return presentTokens(issued);
+  }
+
+  @Post('2fa/setup')
+  @HttpCode(HttpStatus.OK)
+  async setupTwoFactor(@CurrentUser() actor: AuthenticatedUser): Promise<TwoFactorSetupResponse> {
+    return this.authService.setupTwoFactor(actor);
+  }
+
+  @Post('2fa/verify')
+  @HttpCode(HttpStatus.OK)
+  async verifyTwoFactor(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(twoFactorVerifyRequestSchema)) body: TwoFactorVerifyRequest,
+    @Req() req: Request,
+  ): Promise<TwoFactorEnableResponse> {
+    return this.authService.verifyAndEnableTwoFactor(actor, body, extractAuditContext(req));
+  }
+
+  @Post('2fa/disable')
+  @HttpCode(HttpStatus.OK)
+  async disableTwoFactor(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(twoFactorDisableRequestSchema)) body: TwoFactorDisableRequest,
+    @Req() req: Request,
+  ): Promise<{ disabled: true }> {
+    return this.authService.disableTwoFactor(actor, body, extractAuditContext(req));
   }
 
   @Post('refresh')
@@ -122,7 +179,7 @@ export class AuthController {
 
   @Get('me')
   async me(@CurrentUser() actor: AuthenticatedUser): Promise<AuthMeResponse> {
-    const { user } = await this.authService.getMe(actor);
+    const { user, twoFactorSetupRequired } = await this.authService.getMe(actor);
     return {
       user: presentAuthUserSummary(user),
       permissions: actor.permissions,
@@ -131,6 +188,7 @@ export class AuthController {
         role: m.role,
       })),
       last_login_at: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
+      two_factor_setup_required: twoFactorSetupRequired,
     };
   }
 }

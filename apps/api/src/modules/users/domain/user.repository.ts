@@ -5,6 +5,7 @@ import type {
   LoginFailureResult,
   PaginatedUsersResult,
   UpdateUserRecordInput,
+  UpdateUserTwoFactorInput,
   UserEntity,
 } from './user.entity';
 
@@ -44,4 +45,6 @@ export interface UserRepository {
   reserveSpecificAgent(userId: string, now: Date): Promise<UserEntity | null>;
   findAllActiveAgents(): Promise<UserEntity[]>;
   setOpenTicketCount(id: string, count: number): Promise<void>;
+  updateTwoFactor(id: string, patch: UpdateUserTwoFactorInput): Promise<UserEntity | null>;
+  consumeRecoveryCodeHash(id: string, hash: string): Promise<boolean>;
 }

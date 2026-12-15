@@ -6,7 +6,51 @@ import type { AccessTokenClaims } from './auth-user.types';
 
 export const JWT_ISSUER = 'kconnect-api';
 export const JWT_AUDIENCE = 'kconnect-dashboard';
+export const JWT_MFA_AUDIENCE = 'kconnect-mfa';
 export const JWT_ALGORITHM = 'HS256' as const;
+
+export function signMfaChallengeToken(params: {
+  userId: string;
+  secret: string;
+  ttlSeconds?: number;
+}): string {
+  return jwt.sign({ purpose: 'mfa_challenge' }, params.secret, {
+    algorithm: JWT_ALGORITHM,
+    subject: params.userId,
+    issuer: JWT_ISSUER,
+    audience: JWT_MFA_AUDIENCE,
+    expiresIn: params.ttlSeconds ?? 300,
+  });
+}
+
+export function verifyMfaChallengeToken(token: string, secret: string): { userId: string } {
+  try {
+    const decoded = jwt.verify(token, secret, {
+      algorithms: [JWT_ALGORITHM],
+      issuer: JWT_ISSUER,
+      audience: JWT_MFA_AUDIENCE,
+    });
+
+    if (
+      typeof decoded !== 'object' ||
+      decoded === null ||
+      typeof decoded.sub !== 'string' ||
+      (decoded as Record<string, unknown>).purpose !== 'mfa_challenge'
+    ) {
+      throw new AppError('unauthenticated', 'Invalid two-factor challenge token');
+    }
+
+    return { userId: decoded.sub };
+  } catch (err) {
+    if (err instanceof AppError) {
+      throw err;
+    }
+    if (err instanceof TokenExpiredError) {
+      throw new AppError('token_expired', 'Two-factor challenge has expired; please sign in again');
+    }
+    throw new AppError('unauthenticated', 'Invalid two-factor challenge token');
+  }
+}
 
 export function signAccessToken(params: {
   userId: string;

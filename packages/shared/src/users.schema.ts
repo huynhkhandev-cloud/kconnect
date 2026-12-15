@@ -73,6 +73,7 @@ export const userResponseSchema = z
     languages: z.array(z.string()),
     locale: supportedLocaleSchema,
     time_zone: z.string(),
+    two_factor_enabled: z.boolean().optional(),
     last_login_at: isoDateTimeSchema.nullable(),
     last_seen_at: isoDateTimeSchema.nullable(),
     created_at: isoDateTimeSchema,

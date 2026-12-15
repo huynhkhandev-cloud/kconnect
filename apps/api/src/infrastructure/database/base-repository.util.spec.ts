@@ -215,12 +215,14 @@ describe('NFR-MNT-004 / T0.5.1, T0.5.3, T0.5.4 Database module, repository helpe
     const prevDb = process.env.MONGODB_DB_NAME;
     const prevJwt = process.env.JWT_ACCESS_SECRET;
     const prevKey = process.env.APP_ENCRYPTION_KEY;
+    const prevRedis = process.env.REDIS_URL;
 
     process.env.NODE_ENV = 'test';
     process.env.MONGODB_URI = mongoCtx.uri;
     process.env.MONGODB_DB_NAME = mongoCtx.dbName;
     process.env.JWT_ACCESS_SECRET = randomBytes(32).toString('hex');
     process.env.APP_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+    process.env.REDIS_URL = '';
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppConfigModule, DatabaseModule],
@@ -238,6 +240,8 @@ describe('NFR-MNT-004 / T0.5.1, T0.5.3, T0.5.4 Database module, repository helpe
       process.env.MONGODB_DB_NAME = prevDb;
       process.env.JWT_ACCESS_SECRET = prevJwt;
       process.env.APP_ENCRYPTION_KEY = prevKey;
+      if (prevRedis === undefined) delete process.env.REDIS_URL;
+      else process.env.REDIS_URL = prevRedis;
     }
   });
 });

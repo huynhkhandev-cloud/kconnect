@@ -6,6 +6,7 @@ export {
   isOriginAllowedForChannel,
   mergeWidgetSettings,
   normalizeAllowedOrigins,
+  resolvePreChatTopicCategoryId,
   type ChannelEntity,
   type CreateChannelRecordInput,
   type ListChannelsFilter,
