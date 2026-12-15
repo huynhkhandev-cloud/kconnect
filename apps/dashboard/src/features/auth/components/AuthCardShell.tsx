@@ -10,9 +10,13 @@ export function AuthCardShell({
   descriptionKey,
   children,
 }: {
-  titleKey: 'loginTitle' | 'forgotTitle' | 'resetTitle' | 'inviteTitle';
+  titleKey: 'loginTitle' | 'forgotTitle' | 'resetTitle' | 'inviteTitle' | 'signupTitle';
   descriptionKey:
-    'loginDescription' | 'forgotDescription' | 'resetDescription' | 'inviteDescription';
+    | 'loginDescription'
+    | 'forgotDescription'
+    | 'resetDescription'
+    | 'inviteDescription'
+    | 'signupDescription';
   children: ReactNode;
 }) {
   const tBrand = useTranslations('brand');

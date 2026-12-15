@@ -87,6 +87,8 @@ export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, str
     auth: {
       loginTitle: 'Đăng nhập vào KConnect',
       loginDescription: 'Sử dụng tài khoản nội bộ do quản trị viên cấp.',
+      signupTitle: 'Tạo không gian làm việc KConnect miễn phí',
+      signupDescription: 'Bắt đầu hỗ trợ khách hàng ngay trên gói Free — không cần thẻ thanh toán.',
       emailLabel: 'Email công việc',
       emailPlaceholder: 'agent@company.com',
       passwordLabel: 'Mật khẩu',
@@ -279,6 +281,8 @@ export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, str
     auth: {
       loginTitle: 'Sign in to KConnect',
       loginDescription: 'Use your organization credentials provisioned by an administrator.',
+      signupTitle: 'Create your free KConnect workspace',
+      signupDescription: 'Start supporting customers immediately on the permanent Free plan.',
       emailLabel: 'Work email',
       emailPlaceholder: 'agent@company.com',
       passwordLabel: 'Password',

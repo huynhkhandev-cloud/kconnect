@@ -214,10 +214,36 @@ export const signupRequestSchema = z
     workspace_slug: workspaceSlugSchema.optional(),
     locale: supportedLocaleSchema.default('vi'),
     time_zone: z.string().trim().min(1).max(64).default('Asia/Ho_Chi_Minh'),
+    /** Anti-abuse honeypot field: must remain empty for legitimate users. */
+    website: z.string().max(200).optional(),
   })
   .strict();
 
 export type SignupRequest = z.infer<typeof signupRequestSchema>;
+
+export const slugAvailabilityResponseSchema = z
+  .object({
+    slug: z.string(),
+    available: z.boolean(),
+    reason: z.enum(['invalid', 'reserved', 'taken']).optional(),
+  })
+  .strict();
+
+export type SlugAvailabilityResponse = z.infer<typeof slugAvailabilityResponseSchema>;
+
+export const onboardingStatusResponseSchema = z
+  .object({
+    email_verified: z.boolean(),
+    has_channel: z.boolean(),
+    has_teammate: z.boolean(),
+    has_canned_reply: z.boolean(),
+    completed_steps: z.number().int().min(0),
+    total_steps: z.number().int().positive(),
+    default_channel_id: objectIdSchema.nullable(),
+  })
+  .strict();
+
+export type OnboardingStatusResponse = z.infer<typeof onboardingStatusResponseSchema>;
 
 export const verifyEmailRequestSchema = z
   .object({

@@ -183,6 +183,7 @@ describe('S6.2 Workspace & Membership Model, Auth Switch, Invitations & Status G
       role: 'admin',
       status: 'active',
       passwordHash,
+      emailVerifiedAt: new Date(),
     });
 
     const { workspace: ws, ownerMember } = await workspacesService.createWorkspaceWithOwner({

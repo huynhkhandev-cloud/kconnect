@@ -4,20 +4,79 @@ import type {
   ForgotPasswordRequest,
   LoginRequest,
   MfaChallengeResponse,
+  OnboardingStatusResponse,
   ResetPasswordRequest,
+  SignupRequest,
+  SlugAvailabilityResponse,
   TwoFactorChallengeRequest,
   TwoFactorDisableRequest,
   TwoFactorEnableResponse,
   TwoFactorSetupResponse,
   UserAvailability,
   UserResponse,
+  WorkspaceDto,
+  WorkspaceMembershipSummary,
 } from '@kconnect/shared';
 import { apiClient, type BffAuthSessionResponse } from '@/lib/http/api.client';
 import { clearAccessToken, setAccessToken } from '@/lib/http/auth-token.store';
 
 export type BffLoginResult = BffAuthSessionResponse | MfaChallengeResponse;
 
+export interface BffSignupResponse extends BffAuthSessionResponse {
+  workspace: WorkspaceDto;
+  default_team_id: string | null;
+  default_channel_id: string | null;
+}
+
 export const authApi = {
+  async signup(payload: SignupRequest): Promise<BffSignupResponse> {
+    const res = await apiClient.requestBff<BffSignupResponse>('/api/auth/signup', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    });
+    setAccessToken(res.access_token);
+    return res;
+  },
+
+  async checkSlugAvailable(slug: string): Promise<SlugAvailabilityResponse> {
+    return apiClient.request<SlugAvailabilityResponse>(
+      `/workspaces/slug-available?slug=${encodeURIComponent(slug)}`,
+      { skipAuth: true },
+    );
+  },
+
+  async verifyEmail(token: string): Promise<{ verified: true }> {
+    return apiClient.request<{ verified: true }>('/auth/verify-email', {
+      method: 'POST',
+      body: { token },
+      skipAuth: true,
+    });
+  },
+
+  async resendVerification(): Promise<{ sent: true }> {
+    return apiClient.request<{ sent: true }>('/auth/resend-verification', {
+      method: 'POST',
+    });
+  },
+
+  async getOnboardingStatus(): Promise<OnboardingStatusResponse> {
+    return apiClient.request<OnboardingStatusResponse>('/workspaces/current/onboarding');
+  },
+
+  async listMyWorkspaces(): Promise<WorkspaceMembershipSummary[]> {
+    return apiClient.request<WorkspaceMembershipSummary[]>('/me/workspaces');
+  },
+
+  async switchWorkspace(workspaceId: string): Promise<BffAuthSessionResponse> {
+    const res = await apiClient.requestBff<BffAuthSessionResponse>('/api/auth/switch-workspace', {
+      method: 'POST',
+      body: { workspace_id: workspaceId },
+    });
+    setAccessToken(res.access_token);
+    return res;
+  },
+
   async login(payload: LoginRequest): Promise<BffLoginResult> {
     const res = await apiClient.requestBff<BffLoginResult>('/api/auth/login', {
       method: 'POST',

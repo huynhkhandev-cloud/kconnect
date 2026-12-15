@@ -15,8 +15,8 @@ export class PasswordResetDocument {
   @Prop({ type: String, required: true })
   token_hash!: string;
 
-  @Prop({ type: String, enum: ['reset', 'invite'], required: true })
-  type!: 'reset' | 'invite';
+  @Prop({ type: String, enum: ['reset', 'invite', 'verify_email'], required: true })
+  type!: 'reset' | 'invite' | 'verify_email';
 
   @Prop({ type: Date, required: true })
   expires_at!: Date;

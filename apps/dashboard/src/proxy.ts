@@ -2,8 +2,22 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_HINT_COOKIE_NAME } from '@/lib/http/bff.util';
 import { buildDashboardSecurityHeaders } from '@/lib/security/security-headers.util';
 
-const PROTECTED_PREFIXES = ['/inbox', '/contacts', '/live', '/reports', '/kb', '/settings'];
-const AUTH_ONLY_PATHS = ['/login', '/forgot-password', '/reset-password', '/accept-invite'];
+const PROTECTED_PREFIXES = [
+  '/inbox',
+  '/contacts',
+  '/live',
+  '/reports',
+  '/kb',
+  '/settings',
+  '/onboarding',
+];
+const AUTH_ONLY_PATHS = [
+  '/login',
+  '/signup',
+  '/forgot-password',
+  '/reset-password',
+  '/accept-invite',
+];
 
 function generateCspNonce(): string {
   const bytes = new Uint8Array(16);
@@ -53,6 +67,8 @@ export const config = {
     '/reports/:path*',
     '/kb/:path*',
     '/settings/:path*',
+    '/onboarding/:path*',
     '/login',
+    '/signup',
   ],
 };

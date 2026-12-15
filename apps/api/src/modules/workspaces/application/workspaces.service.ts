@@ -393,6 +393,17 @@ export class WorkspacesService implements TenantLookupPort {
       throw new AppError('workspace_not_found', 'Workspace not found');
     }
 
+    // S6.4 / T6.4.3 Email verification gate: require verified email before inviting teammates
+    if (!actor.impersonatedBy) {
+      const inviter = await this.users.findById(actor.id);
+      if (inviter && inviter.emailVerifiedAt === null) {
+        throw new AppError(
+          'forbidden',
+          'Please verify your email address before inviting team members',
+        );
+      }
+    }
+
     if (this.seatLimitChecker) {
       await this.seatLimitChecker.assertSeatAvailable(workspaceId, 1);
     }

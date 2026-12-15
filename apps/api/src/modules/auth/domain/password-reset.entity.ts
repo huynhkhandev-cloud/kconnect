@@ -1,4 +1,4 @@
-export type PasswordResetType = 'reset' | 'invite';
+export type PasswordResetType = 'reset' | 'invite' | 'verify_email';
 
 export interface PasswordResetEntity {
   id: string;

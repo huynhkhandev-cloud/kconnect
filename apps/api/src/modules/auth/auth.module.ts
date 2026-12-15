@@ -40,6 +40,6 @@ import { AuthController } from './presentation/auth.controller';
     },
     AuthService,
   ],
-  exports: [PasswordHasherService, AuthService],
+  exports: [PasswordHasherService, AuthService, PASSWORD_RESET_REPOSITORY],
 })
 export class AuthModule {}

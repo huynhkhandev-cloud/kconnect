@@ -534,6 +534,16 @@ export class AuthService {
     return issued;
   }
 
+  async issueSessionForUser(
+    user: UserEntity,
+    ctx: RequestAuditContext = {},
+    explicitWorkspaceId?: string,
+  ): Promise<IssuedAuthTokens> {
+    const now = new Date();
+    const familyId = generateOpaqueToken(16);
+    return this.issueTokenPair(user, familyId, now, ctx, explicitWorkspaceId);
+  }
+
   async logout(
     actor: AuthenticatedUser,
     input: LogoutRequest,
