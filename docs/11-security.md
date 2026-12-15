@@ -20,6 +20,7 @@ Target baseline: **OWASP ASVS Level 2** for the API and dashboard, plus widget-s
 - Billing endpoints are owner/admin only; payment amounts and status are never accepted from clients; plan changes happen only through verified invoices or audited admin actions.
 - The SePay webhook is authenticated (API key, optional HMAC + timestamp), size-limited, rate-limited, idempotent and never logs credentials ([19 §5](19-sepay-payments.md)).
 - Platform staff: mandatory 2FA, step-up auth for destructive actions, support mode audited in both logs, secrets never serialized ([20 §2, §4](20-platform-admin.md)).
+- Social, CDP and campaign security (M7, [22](22-social-channels.md), [23](23-cdp-data-pipeline.md), [24](24-marketing-campaigns.md)): webhook signatures and replay protection; platform tokens and personal-channel sessions encrypted and never visible to staff or in support mode; personal channels behind a kill switch with versioned risk acceptance; import files scanned (magic bytes, no formula evaluation); LLM calls for data repair send only failing cells; consent evidence retained; unsubscribe tokens signed; sending domains verified per tenant; abuse monitoring with platform suspension.
 - Access tokens add `wid` (workspace), `wrole`, and `pr` (platform role) only when applicable; platform role is re-read from the database on each admin request.
 
 ## 2. Authentication

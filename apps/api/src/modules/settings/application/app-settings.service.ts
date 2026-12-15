@@ -23,6 +23,9 @@ const SETTING_VALIDATORS: Record<string, z.ZodType> = {
   'retention.notifications_days': z.number().int().min(7).max(3650),
   'retention.automation_runs_days': z.number().int().min(7).max(3650),
   'privacy.dpo_contact_email': z.string().trim().email().max(254).nullable(),
+  'ai.classifier_provider': z.enum(['keyword', 'llm']),
+  'ai.classifier_mode': z.enum(['suggest_only', 'auto_apply']),
+  'ai.auto_apply_threshold': z.number().min(0.5).max(1),
   'security.require_2fa_for_admins': z.boolean(),
 };
 

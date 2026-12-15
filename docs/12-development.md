@@ -78,6 +78,15 @@ All variables are validated at boot by a Zod schema in `apps/api/src/common/conf
 | `SEPAY_QR_BASE_URL` | `https://qr.sepay.vn/img` | QR image base |
 | `PAYMENT_CODE_PREFIX` | `KC` | Payment code prefix configured in SePay |
 | `INVOICE_EXPIRY_HOURS` | `72` | Invoice validity |
+| `META_APP_ID`, `META_APP_SECRET` | empty | Meta app for Facebook Page channels (OAuth + webhook signature); empty = channel disabled |
+| `META_WEBHOOK_VERIFY_TOKEN` | empty | Webhook subscription verification |
+| `ZALO_APP_ID`, `ZALO_APP_SECRET` | empty | Zalo app for OA OAuth; empty = channel disabled |
+| `ZALO_WEBHOOK_SECRET` | empty | Zalo webhook signature secret |
+| `CAMPAIGN_MAIL_PROVIDER` | `none` | Bulk email provider key (Q28); `none` disables campaigns |
+| `CAMPAIGN_MAIL_API_KEY` | empty | Provider credential (never commit) |
+| `PERSONAL_CHANNELS_ENABLED` | `false` | Global kill switch for unofficial personal channels (D-024) |
+| `CDP_IMPORT_MAX_MB` | `25` | Upload cap per import file (plan limits apply on top) |
+| `CDP_AI_CLEANING_ENABLED` | `false` | Global switch for AI repair of invalid values |
 | `PLATFORM_ADMIN_IP_ALLOWLIST` | empty | Optional CIDR list for `/admin/*` |
 
 Local payments without SePay: `npm run sepay:simulate -- --code <PAYMENT_CODE> --amount <VND>` ([19 §9](19-sepay-payments.md)).

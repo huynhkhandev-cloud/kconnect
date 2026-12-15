@@ -61,6 +61,12 @@ export const envSchema = z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
     FEATURE_EMAIL_CHANNEL: booleanFromEnvSchema.default(false),
+    FEATURE_AI_CLASSIFIER: booleanFromEnvSchema.default(false),
+    LLM_BASE_URL: optionalNonEmptyString,
+    LLM_API_KEY: optionalNonEmptyString,
+    LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),
+    LLM_MAX_CALLS_PER_MIN: z.coerce.number().int().min(1).max(1000).default(30),
+    LLM_MAX_CALLS_PER_DAY: z.coerce.number().int().min(1).max(100_000).default(5000),
     ENABLE_SCHEDULED_JOBS: booleanFromEnvSchema.default(true),
     TRUST_PROXY: booleanFromEnvSchema.default(false),
   })

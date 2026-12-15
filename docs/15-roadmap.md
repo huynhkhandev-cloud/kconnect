@@ -11,6 +11,7 @@ Phases map to the priority column in [02-requirements.md](02-requirements.md): *
 | **M2 Routing & SLA (V2a)** | Routing rules, auto-assignment, categories/tags, business hours, SLA | 4–5 weeks |
 | **M3 Automation & Email (V2b)** | Rule engine, email channel, CSAT, reports, custom fields | 4–5 weeks |
 | **M4 Intelligence & Omnichannel (V3)** | AI assist, KB, Zalo/Facebook, skill routing, escalation, API tokens/webhooks, live board | 6+ weeks |
+| **M7 Omnichannel, CDP & Campaigns (P5)** | Facebook/Zalo channels, personal-channel add-on, CDP import + medallion, marketing campaigns | 12–16 weeks |
 | **M6 AI Knowledge (P4)** | Workspace knowledge base on Context Hub, AI suggestions and auto-reply, credits, handoff | 6–8 weeks |
 | **M5 SaaS (P3)** | Multi-tenant workspaces, Free + paid plans, quotas/buckets, SePay payments, platform admin console, support mode | 10–12 weeks |
 
@@ -134,6 +135,18 @@ Design: [21](21-ai-knowledge-contexthub.md). Requires M5 stories 6.1 (tenancy), 
 
 Exit: a Business workspace connects a hub org, adds documents, and the bot answers with citations and hands off correctly; credits are metered; evaluation thresholds met; hub outage test passes.
 
+## 5d. M7 — Omnichannel, CDP and Campaigns
+
+Designs: [22](22-social-channels.md), [23](23-cdp-data-pipeline.md), [24](24-marketing-campaigns.md). Task tracker epics: EPIC-8 (channels), EPIC-9 (CDP), EPIC-10 (campaigns). Requires M5 (tenancy, plans, quotas); AI repair and replies reuse M6 credits.
+
+| Epic | Stories | Req |
+|------|---------|-----|
+| EPIC-8 Social channels | 8.1 adapter port + platform research, 8.2 Facebook Page, 8.3 Zalo OA, 8.4 windows/templates/delivery, 8.5 plan gating + ops, 8.6 personal channels (Zalo then Facebook) | FR-CHN-* |
+| EPIC-9 CDP | 9.1 dynamic fields, 9.2 import wizard, 9.3 Bronze/Silver, 9.4 rule normalisers, 9.5 AI repair + review queue, 9.6 Gold/identity/consent, 9.7 segments + customer UI, 9.8 quotas/privacy/perf | FR-CDP-* |
+| EPIC-10 Campaigns | 10.1 templates + email editor, 10.2 provider + domains, 10.3 audience/preflight, 10.4 sending engine, 10.5 Zalo ZNS, 10.6 Facebook, 10.7 tracking/suppression/analytics, 10.8 billing/abuse/compliance | FR-CMP-* |
+
+Order: 8.1 and 9.1–9.4 in parallel; 10.1–10.2 can start with 9.7; Zalo/Facebook sending (10.5, 10.6) only after 8.x and Meta/Zalo approvals.
+
 ## 6. Cross-cutting backlog (continuous)
 
 - Observability: Sentry release tracking, dashboards for key metrics, alert tuning.
@@ -165,7 +178,7 @@ Exit: a Business workspace connects a hub org, adds documents, and the bot answe
 | Q3 | Single domain with paths or separate subdomains for app/api/widget? | M1 |
 | Q4 | Initial user language set beyond vi/en? | M1 |
 | Q5 | Will agents need a mobile app/PWA with push notifications? | M2 |
-| Q6 | Which LLM provider (if any) for V3 classification and data-residency constraints? | M4 |
+| Q6 | Which LLM provider (if any) for V3 classification and data-residency constraints? | M4 — **resolved: see D-024** |
 | Q7 | Legal retention periods and who is the data-protection contact? | M3 — **resolved: see D-023** |
 | Q8 | Do we plan to host multiple organizations (multi-tenant) later? (affects `organization_id`) | M2 — **resolved: yes, see D-016 (M5)** |
 | Q9 | Final plan names, limits and VND prices (the matrix in [18 §6](18-billing-plans-quotas.md) is illustrative) | M5 |
@@ -179,3 +192,16 @@ Exit: a Business workspace connects a hub org, adds documents, and the bot answe
 | Q17 | Is Context Hub licensed/hosted for commercial multi-tenant use, and what SLA and rate limits apply? | M6 |
 | Q18 | LLM provider, model and cost per answer; how many credits per answer or long conversation | M6 |
 | Q19 | Do we need a native retrieval fallback (Mongo vector search) for hub independence? | M6 |
+| Q20 | Who owns the Meta app and Zalo app; App Review / business verification timeline | M7 |
+| Q21 | Legal review of personal-channel add-on (terms, liability, data protection) | M7 |
+| Q22 | Zalo OA package/cost model and who pays pass-through costs (ZNS, Meta marketing messages) | M7 |
+| Q23 | Is Facebook personal account automation feasible and stable enough to ship? | M7 |
+| Q24 | Expected CDP rows per workspace and per plan | M7 |
+| Q25 | Default for rows AI cannot fix: review queue vs skip | M7 |
+| Q26 | Legal basis and wording for importing third-party lists; who warrants consent | M7 |
+| Q27 | Filterable index engine: Mongo-only vs search engine | M7 |
+| Q28 | Email marketing provider (SES, SendGrid, Mailgun, Resend...) | M7 |
+| Q29 | Legal review of marketing messaging and consent | M7 |
+| Q30 | Prepaid wallet vs customer's own platform billing for pass-through costs | M7 |
+| Q31 | Frequency-cap defaults per customer | M7 |
+| Q32 | Add SMS as a fallback channel? | M7 |

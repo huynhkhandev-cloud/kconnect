@@ -197,6 +197,22 @@ describe('FR-TKT-007 & FR-TKT-008 / S1.9 InboxWorkbench component tests', () => 
     mockedApi.listTags.mockResolvedValue([]);
     mockedApi.listTicketCustomFields.mockResolvedValue([]);
     mockedApi.listSavedViews.mockResolvedValue([]);
+    mockedApi.getTicketSuggestion.mockResolvedValue({
+      id: '6571a1f2c3d4e5f607182988',
+      ticket_id: MOCK_TICKET.id,
+      provider: 'keyword',
+      status: 'pending',
+      suggested_category_id: '6571a1f2c3d4e5f607182989',
+      suggested_category_name: 'Billing',
+      suggested_priority: 'high',
+      sentiment: 'negative',
+      language: 'en',
+      confidence: 0.86,
+      rationale: 'Matched billing keywords',
+      auto_applied: false,
+      created_at: '2026-12-15T01:05:00.000Z',
+      updated_at: '2026-12-15T01:05:00.000Z',
+    });
     mockedApi.claimTicket.mockResolvedValue({
       ...MOCK_TICKET,
       assignee_id: '6571a1f2c3d4e5f607182999',

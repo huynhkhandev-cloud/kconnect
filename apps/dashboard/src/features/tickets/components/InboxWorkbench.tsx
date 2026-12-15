@@ -21,6 +21,7 @@ import {
   Paperclip,
   Search,
   Send,
+  Sparkles,
   UserCheck,
   UserCircle2,
   Wifi,
@@ -45,14 +46,17 @@ import {
   CANNED_RESPONSES_QUERY_KEY,
   TICKETS_QUERY_KEY,
   TICKET_COUNTS_QUERY_KEY,
+  applyTicketSuggestion,
   changeTicketStatus,
   claimTicket,
   createSavedView,
   deleteSavedView,
+  dismissTicketSuggestion,
   executeBulkTicketAction,
   getContactDetail,
   getTicketById,
   getTicketCounts,
+  getTicketSuggestion,
   listCannedResponses,
   listCategories,
   listSavedViews,
@@ -277,6 +281,28 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
     queryKey: ['ticket', selectedTicketId],
     queryFn: () => getTicketById(selectedTicketId!),
     enabled: Boolean(selectedTicketId),
+  });
+
+  const { data: ticketSuggestion } = useQuery({
+    queryKey: ['ticket-suggestion', selectedTicketId],
+    queryFn: () => getTicketSuggestion(selectedTicketId!),
+    enabled: Boolean(selectedTicketId),
+  });
+
+  const applySuggestionMutation = useMutation({
+    mutationFn: (ticketId: string) => applyTicketSuggestion(ticketId),
+    onSuccess: () => {
+      pushToast({ tone: 'success', title: 'Applied classification suggestion' });
+      void queryClient.invalidateQueries({ queryKey: ['ticket-suggestion', selectedTicketId] });
+      refreshTicketQueries();
+    },
+  });
+
+  const dismissSuggestionMutation = useMutation({
+    mutationFn: (ticketId: string) => dismissTicketSuggestion(ticketId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['ticket-suggestion', selectedTicketId] });
+    },
   });
 
   const activeTicket: TicketResponse | null = activeTicketDetail ?? activeTicketFromList;
@@ -1043,6 +1069,50 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                 >
                   Claim ticket
                 </Button>
+              </div>
+            )}
+
+            {/* AI Classification Suggestion Banner (S4.1 / FR-CLS-006) */}
+            {ticketSuggestion && ticketSuggestion.status === 'pending' && (
+              <div
+                aria-label="AI classification suggestion"
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-1.5 text-[var(--color-ink)]">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--color-accent)]" aria-hidden="true" />
+                  <span className="font-medium">Suggested triage:</span>
+                  {ticketSuggestion.suggested_category_name && (
+                    <Badge tone="info">{ticketSuggestion.suggested_category_name}</Badge>
+                  )}
+                  {ticketSuggestion.suggested_priority && (
+                    <Badge tone={PRIORITY_TONE[ticketSuggestion.suggested_priority]}>
+                      {ticketSuggestion.suggested_priority}
+                    </Badge>
+                  )}
+                  <Badge tone="neutral">{ticketSuggestion.language.toUpperCase()}</Badge>
+                  <Badge tone="neutral">{ticketSuggestion.sentiment}</Badge>
+                  <span className="tabular-nums text-[var(--color-ink-muted)]">
+                    {Math.round(ticketSuggestion.confidence * 100)}% ({ticketSuggestion.provider})
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isLoading={applySuggestionMutation.isPending}
+                    onClick={() => applySuggestionMutation.mutate(activeTicket.id)}
+                  >
+                    Apply suggestion
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    isLoading={dismissSuggestionMutation.isPending}
+                    onClick={() => dismissSuggestionMutation.mutate(activeTicket.id)}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
               </div>
             )}
 

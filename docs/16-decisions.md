@@ -155,3 +155,33 @@ Format: **Status** (`accepted` / `superseded by D-xxx` / `proposed`) · **Contex
 - **Context**: Open question Q7 requires binding default retention periods and a designated data-protection contact aligned with Vietnam Decree 13/2023/ND-CP and GDPR before M3 closes.
 - **Decision**: Adopt configurable defaults stored in `app_settings` and enforced daily by `PrivacyRetentionJob` (with TTL index backstops): closed ticket message/attachment PII redacted after `retention.tickets_months = 24` months (keeping aggregate ticket counters and SLA/CSAT metrics intact), anonymous contacts with zero tickets purged after `retention.anonymous_contacts_days = 90` days, notifications after `retention.notifications_days = 90` days, automation runs after `retention.automation_runs_days = 30` days, and audit logs retained for 24 months. The organization's Data Protection Officer / privacy contact is configured per deployment in `app_settings` key `privacy.dpo_contact_email` (included in data-subject export bundles) and defaults to the primary organization admin email until explicitly set by legal counsel.
 - **Consequences**: Compliance defaults ship out of the box and can be adjusted per legal jurisdiction without code changes; admins must populate `privacy.dpo_contact_email` during production onboarding.
+
+## D-024 — LLM classifier provider, PII redaction and data-residency guardrails (resolves Q6)
+- **Status**: accepted (2026-12-15)
+- **Context**: Open question Q6 asks which LLM provider and data-residency controls govern V3 ticket classification (`FR-CLS-006`).
+- **Decision**: Implement `TicketClassifier` as a pluggable port with two adapters: (1) local zero-egress `keyword` classifier enabled by default, and (2) `llm` classifier gated behind `FEATURE_AI_CLASSIFIER=true` talking to any OpenAI-compatible Chat Completions endpoint (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`). Deployments with strict Vietnam/EU data-residency obligations point `LLM_BASE_URL` to a regional zero-data-retention endpoint (e.g. Azure OpenAI Southeast Asia / EU, Google Vertex AI regional, or self-hosted vLLM). Before any outbound call, `redactPiiForLlm` strips emails, phone numbers, card/ID digit sequences, and URL query parameters and truncates text to 1,500 chars; contact identity fields are never sent. Classification defaults to `suggest_only`; admins may opt into `auto_apply` with a configurable confidence threshold (`ai.auto_apply_threshold`, default `0.85`). Per-minute (`LLM_MAX_CALLS_PER_MIN`) and daily (`LLM_MAX_CALLS_PER_DAY`) caps fall back gracefully to `keyword`.
+- **Consequences**: Zero vendor lock-in, strict PII minimization, predictable cost ceilings, and safe degradation if the external LLM endpoint is unreachable or rate-limited.
+
+## D-023 — Social channels behind a `ChannelAdapter` port; official APIs first
+- **Status**: accepted (2026-12-15)
+- **Context**: Facebook Page and Zalo OA have documented APIs but different windows, templates and costs.
+- **Decision**: One port with `capabilities()` so the inbox, routing, SLA and AI stay channel-agnostic; Facebook Page and Zalo OA are the default channels on all plans that include them.
+- **Consequences**: KConnect must own Meta and Zalo apps and pass reviews (Q20); window rules surface in the agent UI. See [22](22-social-channels.md).
+
+## D-024 — Personal Zalo/Facebook channels as a paid, opt-in, high-risk add-on
+- **Status**: accepted by the product owner (2026-12-15); legal review open (Q21)
+- **Context**: No official API exists for personal accounts; automation violates platform terms and may get customer accounts (or KConnect infrastructure) blocked.
+- **Decision**: Offer only on paid plans via feature flags, with versioned risk acceptance, isolation and kill switch, conversation-only use (no campaigns, no AI auto-reply initially), strict pacing, protected sessions. Zalo personal first; Facebook personal only after feasibility (Q23).
+- **Consequences**: Disclaimers do not remove KConnect's own exposure (platform enforcement, data protection duties); needs monitoring and the ability to disable instantly.
+
+## D-025 — Campaign email through a dedicated bulk provider; Cloudflare stays transactional
+- **Status**: accepted; provider selection open (Q28)
+- **Context**: Cloudflare Email Service documents itself as transactional with conservative, reputation-based limits.
+- **Decision**: `CampaignMailProvider` port separate from `MailPort`; each workspace verifies its own sending domain.
+- **Consequences**: Second email vendor, bounce/complaint webhooks, domain verification UX, warm-up policy.
+
+## D-026 — CDP uses dynamic schema and a Bronze/Silver/Gold pipeline with rules-first AI repair
+- **Status**: accepted
+- **Context**: Imported data is raw and varied; customers define their own attributes.
+- **Decision**: Per-workspace field definitions; raw rows never mutated; deterministic cleaning first, AI only for failures with the right to answer "cannot fix"; AI output re-validated; low confidence goes to a review queue; only quality-gated data reaches Gold and campaigns.
+- **Consequences**: More storage and pipeline complexity; credit cost and privacy handling for LLM calls; clear lineage for every value. See [23](23-cdp-data-pipeline.md).

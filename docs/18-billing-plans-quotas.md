@@ -51,6 +51,20 @@ Keys are stable `snake_case`; new features are additive (`features` collection, 
 | `ai_suggest_replies` | flag | bool | draft replies for agents | M6 |
 | `ai_auto_reply` | flag | bool | bot answers customers | M6 |
 | `ai_knowledge_docs` | gauge | count | create knowledge document | M6 |
+| `channel_facebook_page` | flag | bool | connect Facebook Page | M7 |
+| `channel_zalo_oa` | flag | bool | connect Zalo OA | M7 |
+| `social_channel_accounts` | gauge | count | connect official account | M7 |
+| `channel_zalo_personal` / `channel_facebook_personal` | flag | bool | personal channels (high risk add-on) | M7 |
+| `personal_channel_accounts` | gauge | count | connect personal account | M7 |
+| `cdp` | flag | bool | CDP, import, segments | M7 |
+| `cdp_records` | gauge | count | create customer | M7 |
+| `cdp_custom_fields` / `cdp_filterable_fields` | gauge | count | create field definition | M7 |
+| `import_rows_per_month` | **meter** | rows | import run | Bucket `import_rows` |
+| `cdp_ai_cleaning` | flag | bool | AI repair of invalid values | Uses `ai_credits` |
+| `campaigns` | flag | bool | campaign module | M7 |
+| `campaign_emails_per_month` | **meter** | emails | campaign sender | Bucket `campaign_emails` |
+| `campaign_zalo_per_month` / `campaign_facebook_per_month` | **meter** | messages | campaign sender | Plus pass-through cost |
+| `sending_domains` | gauge | count | verify domain | M7 |
 | `remove_branding` | flag | bool | widget config | Hides "Powered by KConnect" |
 | `two_factor_enforcement` | flag | bool | auth policy | |
 | `priority_support` | flag | bool | informational | Shown on plans page |

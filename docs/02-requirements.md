@@ -234,6 +234,61 @@ Phase **P4 = M6**; design in [21](21-ai-knowledge-contexthub.md). Depends on Saa
 | FR-AIK-014 | Plan gating: `ai_knowledge`, `ai_suggest_replies`, `ai_auto_reply`, `ai_knowledge_docs`, `ai_credits_per_month` | P4 | Feature-matrix test covers `/ai/*` routes |
 | FR-AIK-015 | Managed provisioning of hub orgs per workspace | P4 | Requires hub changes (S7.6) |
 
+### 1.15 Social channels (CHN)
+
+Design in [22](22-social-channels.md).
+
+| ID | Requirement | Phase | Acceptance criteria |
+|----|-------------|-------|---------------------|
+| FR-CHN-001 | `ChannelAdapter` port with capabilities, health and delivery receipts | P5 | Inbox/routing code has no channel-specific branches |
+| FR-CHN-002 | Connect Facebook Pages via OAuth; receive and send Messenger messages | P5 | Signed webhooks, dedupe, token encrypted |
+| FR-CHN-003 | Connect Zalo OA via OAuth; receive and send OA messages; refresh tokens | P5 | Token refresh and expiry alerts tested |
+| FR-CHN-004 | Reply window enforcement (24 h Messenger, `HUMAN_AGENT` 7 days, Zalo 48 h) | P5 | Composer blocked outside window with template hint |
+| FR-CHN-005 | Social identities map to customers | P5 | Unknown sender creates customer; merge via CDP |
+| FR-CHN-006 | Delivery status, retries, dead-letter list, per-account rate limits | P5 | Failure simulation tests |
+| FR-CHN-007 | Personal Zalo channel as paid add-on with risk acceptance, kill switch, pacing, no campaigns, no AI auto-reply | P5 | Consent stored with version; kill switch test |
+| FR-CHN-008 | Personal Facebook channel only after feasibility approval | P5 | Decision record before build |
+| FR-CHN-009 | Plan gating and account gauges for social channels | P5 | Feature-matrix test |
+| FR-CHN-010 | Meta data-deletion and deauthorize callbacks | P5 | Callback e2e test |
+
+### 1.16 Customer data platform (CDP)
+
+Design in [23](23-cdp-data-pipeline.md).
+
+| ID | Requirement | Phase | Acceptance criteria |
+|----|-------------|-------|---------------------|
+| FR-CDP-001 | Dynamic per-workspace field definitions (types, identifier/PII/filterable flags) | P5 | CRUD, soft delete, limits by plan |
+| FR-CDP-002 | Import xlsx/xls/csv with sheet selection, header row, column mapping, create-field-on-the-fly | P5 | Wizard e2e; saved mapping templates |
+| FR-CDP-003 | Dry run, background run, progress, cancel, batch rollback | P5 | Rollback restores previous state |
+| FR-CDP-004 | Bronze/Silver/Gold layers with lineage per value | P5 | Original value always retrievable |
+| FR-CDP-005 | Deterministic normalisation (phone E.164 VN, email, dates, numbers, names, spelled digits) | P5 | Table-driven test corpus |
+| FR-CDP-006 | AI repair for values rules cannot fix; may return null; output re-validated | P5 | Hallucinated output rejected in tests |
+| FR-CDP-007 | Review queue for low-confidence/invalid rows; error report download | P5 | Approve/edit/reject flows |
+| FR-CDP-008 | Identity resolution with merge proposals and reversible merge | P5 | Unmerge within 30 days |
+| FR-CDP-009 | Consent records per channel and purpose with evidence | P5 | Campaigns respect consent |
+| FR-CDP-010 | Segments (dynamic/static) with preview counts | P5 | Filter on filterable fields only |
+| FR-CDP-011 | Data subject export/delete across layers | P5 | Verified across Bronze/Silver/Gold |
+| FR-CDP-012 | Plan limits: records, custom fields, filterable fields, import rows, AI cleaning credits | P5 | Quota tests |
+
+### 1.17 Marketing campaigns (CMP)
+
+Design in [24](24-marketing-campaigns.md).
+
+| ID | Requirement | Phase | Acceptance criteria |
+|----|-------------|-------|---------------------|
+| FR-CMP-001 | Campaign CRUD with steps, schedule, status machine | P5 | State transition tests |
+| FR-CMP-002 | Block-based email editor with HTML export, brand kit, variables, preview, test send | P5 | Snapshot tests of compiled HTML |
+| FR-CMP-003 | Audience from CDP segments with per-channel eligibility and skip reasons | P5 | Eligibility matrix tests |
+| FR-CMP-004 | Preflight report with counts, cost estimate and confirmation | P5 | Required before send |
+| FR-CMP-005 | Email sending via campaign provider with workspace sending domain verification | P5 | DNS verification flow |
+| FR-CMP-006 | Zalo ZNS template management and sending within quota/hours | P5 | Quiet-hour and quota tests |
+| FR-CMP-007 | Facebook sending only to eligible recipients under platform rules | P5 | Window/eligibility tests |
+| FR-CMP-008 | Unsubscribe, suppression, bounce and complaint handling updates consent | P5 | Next campaign skips them |
+| FR-CMP-009 | Rate limits, pause/resume/cancel, auto-pause on bad rates, idempotent resend | P5 | Crash-resume test |
+| FR-CMP-010 | Analytics per campaign/step/link and CSV export | P5 | Metrics match event fixtures |
+| FR-CMP-011 | Quotas, wallet or pass-through cost control | P5 | Block when insufficient |
+| FR-CMP-012 | Abuse monitoring and platform suspension controls | P5 | Admin suspend test |
+
 ## 2. Non-functional requirements
 
 ### 2.1 Performance (PERF)

@@ -20,6 +20,7 @@ import type {
   TicketPriority,
   TicketResponse,
   TicketStatus,
+  TicketSuggestionResponse,
   UnreadCountResponse,
   UserResponse,
 } from '@kconnect/shared';
@@ -292,5 +293,21 @@ export function exportContactData(contactId: string): Promise<ContactDataExportR
 export function eraseContactPersonalData(contactId: string): Promise<ContactErasureResponse> {
   return apiClient.request<ContactErasureResponse>(`/contacts/${contactId}/personal-data`, {
     method: 'DELETE',
+  });
+}
+
+export function getTicketSuggestion(ticketId: string): Promise<TicketSuggestionResponse | null> {
+  return apiClient.request<TicketSuggestionResponse | null>(`/tickets/${ticketId}/suggestion`);
+}
+
+export function applyTicketSuggestion(ticketId: string): Promise<TicketSuggestionResponse> {
+  return apiClient.request<TicketSuggestionResponse>(`/tickets/${ticketId}/suggestion/apply`, {
+    method: 'POST',
+  });
+}
+
+export function dismissTicketSuggestion(ticketId: string): Promise<TicketSuggestionResponse> {
+  return apiClient.request<TicketSuggestionResponse>(`/tickets/${ticketId}/suggestion/dismiss`, {
+    method: 'POST',
   });
 }

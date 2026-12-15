@@ -22,3 +22,4 @@ export * from './email-channel.schema';
 export * from './csat.schema';
 export * from './reports.schema';
 export * from './privacy.schema';
+export * from './ai-classification.schema';
