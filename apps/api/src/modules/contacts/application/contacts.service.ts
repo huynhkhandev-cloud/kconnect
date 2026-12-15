@@ -264,6 +264,13 @@ export class ContactsService {
     input: CreateContactRequest,
     auditCtx: HttpAuditContext,
   ): Promise<ContactEntity> {
+    if (input.external_id) {
+      const existing = await this.contactRepo.findByExternalId(input.external_id);
+      if (existing) {
+        throw new AppError('duplicate_resource', 'A contact with this external_id already exists');
+      }
+    }
+
     const contact = await this.contactRepo.create({
       externalId: input.external_id ?? null,
       name: input.name ?? null,

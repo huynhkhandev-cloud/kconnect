@@ -1,8 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model, Types, trusted } from 'mongoose';
 import type { AuditLogRecord, CreateAuditLogInput } from '../domain/audit-log.entity';
-import type { AuditLogRepository } from '../domain/audit-log.repository';
+import type {
+  AuditLogRepository,
+  CursorAuditLogsPage,
+  ListAuditLogsFilter,
+} from '../domain/audit-log.repository';
 import { AuditLogDocument, type HydratedAuditLogDocument } from './schemas/audit-log.schema';
 
 function mapAuditDoc(doc: HydratedAuditLogDocument): AuditLogRecord {
@@ -58,5 +62,47 @@ export class AuditLogMongoRepository implements AuditLogRepository {
   async findRecentByAction(action: string, limit = 20): Promise<AuditLogRecord[]> {
     const docs = await this.model.find({ action }).sort({ created_at: -1 }).limit(limit).exec();
     return docs.map(mapAuditDoc);
+  }
+
+  async listCursor(filter: ListAuditLogsFilter): Promise<CursorAuditLogsPage> {
+    const query: Record<string, unknown> = {};
+    if (filter.actorId && Types.ObjectId.isValid(filter.actorId)) {
+      query.actor_id = new Types.ObjectId(filter.actorId);
+    }
+    if (filter.entityType) {
+      query.entity_type = filter.entityType;
+    }
+    if (filter.entityId) {
+      query.entity_id = filter.entityId;
+    }
+    if (filter.action) {
+      query.action = filter.action;
+    }
+    if (filter.from || filter.to) {
+      const range: Record<string, Date> = {};
+      if (filter.from) range.$gte = filter.from;
+      if (filter.to) range.$lte = filter.to;
+      query.created_at = trusted(range);
+    }
+    if (filter.cursor && Types.ObjectId.isValid(filter.cursor)) {
+      query._id = trusted({ $lt: new Types.ObjectId(filter.cursor) });
+    }
+
+    const docs = await this.model
+      .find(query)
+      .sort({ _id: -1 })
+      .limit(filter.limit + 1)
+      .exec();
+
+    const hasMore = docs.length > filter.limit;
+    const sliced = hasMore ? docs.slice(0, filter.limit) : docs;
+    const items = sliced.map(mapAuditDoc);
+    const last = items[items.length - 1];
+
+    return {
+      items,
+      hasMore,
+      nextCursor: hasMore && last ? last.id : null,
+    };
   }
 }

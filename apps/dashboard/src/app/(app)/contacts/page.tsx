@@ -1,6 +1,5 @@
-import { Users } from 'lucide-react';
-import { WorkspacePlaceholder } from '@/features/shell/components/WorkspacePlaceholder';
+import { ContactsDirectory } from '@/features/tickets/components/ContactsDirectory';
 
 export default function ContactsPage() {
-  return <WorkspacePlaceholder section="contacts" icon={<Users className="h-5 w-5" />} />;
+  return <ContactsDirectory />;
 }

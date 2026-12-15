@@ -1,0 +1,1099 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  renderCannedTemplate,
+  TICKET_PRIORITIES,
+  TICKET_STATUSES,
+  type CannedResponseDto,
+  type TicketPriority,
+  type TicketResponse,
+  type TicketStatus,
+} from '@kconnect/shared';
+import {
+  ArrowRightLeft,
+  CheckCircle2,
+  Clock,
+  Lock,
+  MessageSquare,
+  Paperclip,
+  Search,
+  Send,
+  UserCheck,
+  UserCircle2,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Dialog,
+  EmptyState,
+  ErrorBanner,
+  Input,
+  Select,
+  Skeleton,
+  useToastContext,
+} from '@/components/ui';
+import { useAuthStore } from '@/features/auth/store/auth.store';
+import { ApiClientError } from '@/lib/http/api.client';
+import { getAgentSocket } from '@/lib/socket/socket.client';
+import { cn } from '@/lib/utils/cn.util';
+import {
+  CANNED_RESPONSES_QUERY_KEY,
+  TICKETS_QUERY_KEY,
+  TICKET_COUNTS_QUERY_KEY,
+  changeTicketStatus,
+  claimTicket,
+  getContactDetail,
+  getTicketById,
+  getTicketCounts,
+  listCannedResponses,
+  listTeamsForTransfer,
+  listTicketMessages,
+  listTickets,
+  listUsersForTransfer,
+  markTicketRead,
+  sendTicketMessage,
+  transferTicket,
+  updateContactNotes,
+  updateTicket,
+  uploadAttachmentFile,
+  type InboxViewKey,
+} from '../api/tickets.api';
+import { useInboxRealtime } from '../hooks/useInboxRealtime';
+
+const VIEW_TABS: Array<{ key: InboxViewKey; label: string }> = [
+  { key: 'mine', label: 'My tickets' },
+  { key: 'unassigned', label: 'Unassigned' },
+  { key: 'team', label: 'Team queue' },
+  { key: 'all', label: 'All tickets' },
+];
+
+const PRIORITY_TONE: Record<TicketPriority, 'neutral' | 'info' | 'warning' | 'danger'> = {
+  low: 'neutral',
+  normal: 'info',
+  high: 'warning',
+  urgent: 'danger',
+};
+
+const STATUS_TONE: Record<TicketStatus, 'neutral' | 'info' | 'warning' | 'success'> = {
+  new: 'info',
+  open: 'success',
+  pending: 'warning',
+  resolved: 'neutral',
+  closed: 'neutral',
+};
+
+function formatRelativeTime(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.max(0, Math.floor(diffMs / 60_000));
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  return `${Math.floor(hrs / 24)}d`;
+}
+
+export interface InboxWorkbenchProps {
+  initialTicketId?: string | null;
+}
+
+export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) {
+  const queryClient = useQueryClient();
+  const { pushToast } = useToastContext();
+  const currentUser = useAuthStore((s) => s.user);
+
+  const [activeView, setActiveView] = useState<InboxViewKey>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('__all__');
+  const [searchText, setSearchText] = useState('');
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(initialTicketId);
+  const [composerMode, setComposerMode] = useState<'text' | 'note'>('text');
+  const [composerText, setComposerText] = useState('');
+  const [pendingAttachments, setPendingAttachments] = useState<Array<{ id: string; name: string }>>(
+    [],
+  );
+  const [cannedOpen, setCannedOpen] = useState(false);
+  const [cannedQuery, setCannedQuery] = useState('');
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTeamId, setTransferTeamId] = useState('__keep__');
+  const [transferAssigneeId, setTransferAssigneeId] = useState('__none__');
+  const [transferNote, setTransferNote] = useState('');
+  const [contactNotesDraft, setContactNotesDraft] = useState('');
+
+  const listParentRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const { isConnected, typingActorName } = useInboxRealtime(selectedTicketId);
+
+  const { data: counts } = useQuery({
+    queryKey: TICKET_COUNTS_QUERY_KEY,
+    queryFn: getTicketCounts,
+  });
+
+  const {
+    data: tickets = [],
+    isLoading: ticketsLoading,
+    error: ticketsError,
+  } = useQuery({
+    queryKey: [...TICKETS_QUERY_KEY, activeView, statusFilter, searchText],
+    queryFn: () =>
+      listTickets({
+        view: activeView,
+        status: statusFilter !== '__all__' ? statusFilter : undefined,
+        q: searchText || undefined,
+      }),
+  });
+
+  const activeTicketFromList = useMemo(
+    () => tickets.find((t) => t.id === selectedTicketId) ?? null,
+    [tickets, selectedTicketId],
+  );
+
+  const { data: activeTicketDetail } = useQuery({
+    queryKey: ['ticket', selectedTicketId],
+    queryFn: () => getTicketById(selectedTicketId!),
+    enabled: Boolean(selectedTicketId),
+  });
+
+  const activeTicket: TicketResponse | null = activeTicketDetail ?? activeTicketFromList;
+
+  const { data: messages = [], isLoading: messagesLoading } = useQuery({
+    queryKey: ['ticket-messages', selectedTicketId],
+    queryFn: () => listTicketMessages(selectedTicketId!),
+    enabled: Boolean(selectedTicketId),
+  });
+
+  const { data: contactDetail } = useQuery({
+    queryKey: ['contact', activeTicket?.contact_id],
+    queryFn: () => getContactDetail(activeTicket!.contact_id),
+    enabled: Boolean(activeTicket?.contact_id),
+  });
+
+  const { data: cannedResponses = [] } = useQuery({
+    queryKey: [...CANNED_RESPONSES_QUERY_KEY, cannedQuery],
+    queryFn: () => listCannedResponses(cannedQuery || undefined),
+    enabled: cannedOpen,
+  });
+
+  const { data: transferTeams = [] } = useQuery({
+    queryKey: ['teams-transfer'],
+    queryFn: listTeamsForTransfer,
+    enabled: transferOpen,
+  });
+
+  const { data: transferUsers = [] } = useQuery({
+    queryKey: ['users-transfer'],
+    queryFn: listUsersForTransfer,
+    enabled: transferOpen,
+  });
+
+  useEffect(() => {
+    if (contactDetail) {
+      setContactNotesDraft(contactDetail.notes ?? '');
+    }
+  }, [contactDetail]);
+
+  // Mark latest customer message read when viewing a ticket with unread items
+  useEffect(() => {
+    if (!activeTicket || activeTicket.unread_agent_count === 0 || messages.length === 0) return;
+    const customerMsgs = messages.filter((m) => m.sender_type === 'contact');
+    const latest = customerMsgs[customerMsgs.length - 1];
+    if (latest) {
+      void markTicketRead(activeTicket.id, latest.id).then(() => {
+        void queryClient.invalidateQueries({ queryKey: TICKETS_QUERY_KEY });
+      });
+    }
+  }, [activeTicket, messages, queryClient]);
+
+  const rowVirtualizer = useVirtualizer({
+    count: tickets.length,
+    getScrollElement: () => listParentRef.current,
+    estimateSize: () => 86,
+    overscan: 6,
+  });
+
+  const refreshTicketQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: TICKETS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: TICKET_COUNTS_QUERY_KEY });
+    if (selectedTicketId) {
+      void queryClient.invalidateQueries({ queryKey: ['ticket', selectedTicketId] });
+      void queryClient.invalidateQueries({ queryKey: ['ticket-messages', selectedTicketId] });
+    }
+  };
+
+  const sendMessageMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeTicket) return;
+      const clientId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `msg-${Date.now()}`;
+      return sendTicketMessage(activeTicket.id, {
+        type: composerMode,
+        content: composerText.trim(),
+        attachment_ids: pendingAttachments.map((a) => a.id),
+        mention_user_ids: [],
+        client_message_id: clientId,
+      });
+    },
+    onSuccess: () => {
+      setComposerText('');
+      setPendingAttachments([]);
+      setCannedOpen(false);
+      refreshTicketQueries();
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Message failed',
+        description: err instanceof ApiClientError ? err.message : 'Unable to send message',
+      });
+    },
+  });
+
+  const claimMutation = useMutation({
+    mutationFn: (ticketId: string) => claimTicket(ticketId),
+    onSuccess: () => {
+      pushToast({ tone: 'success', title: 'Ticket claimed' });
+      refreshTicketQueries();
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Claim failed',
+        description: err instanceof ApiClientError ? err.message : 'Ticket already assigned',
+      });
+      refreshTicketQueries();
+    },
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: ({ ticketId, status }: { ticketId: string; status: TicketStatus }) =>
+      changeTicketStatus(ticketId, status),
+    onSuccess: () => {
+      refreshTicketQueries();
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Status update failed',
+        description: err instanceof ApiClientError ? err.message : 'Invalid status transition',
+      });
+    },
+  });
+
+  const priorityMutation = useMutation({
+    mutationFn: ({
+      ticketId,
+      priority,
+      version,
+    }: {
+      ticketId: string;
+      priority: TicketPriority;
+      version: number;
+    }) => updateTicket(ticketId, { priority, expected_version: version }),
+    onSuccess: () => {
+      refreshTicketQueries();
+    },
+  });
+
+  const transferMutation = useMutation({
+    mutationFn: () => {
+      if (!activeTicket) throw new Error('No active ticket');
+      return transferTicket(activeTicket.id, {
+        ...(transferTeamId !== '__keep__' ? { team_id: transferTeamId } : {}),
+        ...(transferAssigneeId !== '__none__' ? { assignee_id: transferAssigneeId } : {}),
+        note: transferNote.trim(),
+        expected_version: activeTicket.version,
+      });
+    },
+    onSuccess: () => {
+      setTransferOpen(false);
+      setTransferNote('');
+      setTransferTeamId('__keep__');
+      setTransferAssigneeId('__none__');
+      pushToast({ tone: 'success', title: 'Ticket transferred' });
+      refreshTicketQueries();
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Transfer failed',
+        description: err instanceof ApiClientError ? err.message : 'Unable to transfer ticket',
+      });
+    },
+  });
+
+  const notesMutation = useMutation({
+    mutationFn: () => {
+      if (!activeTicket) throw new Error('No contact');
+      return updateContactNotes(activeTicket.contact_id, { notes: contactNotesDraft });
+    },
+    onSuccess: () => {
+      pushToast({ tone: 'success', title: 'Contact notes saved' });
+      if (activeTicket) {
+        void queryClient.invalidateQueries({ queryKey: ['contact', activeTicket.contact_id] });
+      }
+    },
+  });
+
+  // Keyboard shortcuts: j/k navigate tickets, e resolve, a claim, p pending, / canned focus (T1.9.7)
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+
+      if (e.key === 'j' && tickets.length > 0) {
+        e.preventDefault();
+        const idx = tickets.findIndex((t) => t.id === selectedTicketId);
+        const next = tickets[Math.min(tickets.length - 1, idx + 1)];
+        if (next) setSelectedTicketId(next.id);
+      } else if (e.key === 'k' && tickets.length > 0) {
+        e.preventDefault();
+        const idx = tickets.findIndex((t) => t.id === selectedTicketId);
+        const prev = tickets[Math.max(0, idx <= 0 ? 0 : idx - 1)];
+        if (prev) setSelectedTicketId(prev.id);
+      } else if (
+        e.key === 'e' &&
+        activeTicket &&
+        activeTicket.status !== 'resolved' &&
+        activeTicket.status !== 'closed'
+      ) {
+        e.preventDefault();
+        statusMutation.mutate({ ticketId: activeTicket.id, status: 'resolved' });
+      } else if (
+        e.key === 'p' &&
+        activeTicket &&
+        (activeTicket.status === 'new' || activeTicket.status === 'open')
+      ) {
+        e.preventDefault();
+        statusMutation.mutate({ ticketId: activeTicket.id, status: 'pending' });
+      } else if (e.key === 'a' && activeTicket && !activeTicket.assignee_id) {
+        e.preventDefault();
+        claimMutation.mutate(activeTicket.id);
+      } else if (e.key === '/' && activeTicket) {
+        e.preventDefault();
+        composerRef.current?.focus();
+        setCannedOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tickets, selectedTicketId, activeTicket, statusMutation, claimMutation]);
+
+  const handleComposerChange = (value: string) => {
+    setComposerText(value);
+    if (value.startsWith('/')) {
+      setCannedOpen(true);
+      setCannedQuery(value.slice(1).split(/\s/)[0] ?? '');
+    } else if (cannedOpen) {
+      setCannedOpen(false);
+    }
+
+    const socket = getAgentSocket();
+    if (socket?.connected && activeTicket) {
+      socket.emit(value.trim().length > 0 ? 'typing.start' : 'typing.stop', {
+        ticket_id: activeTicket.id,
+        is_internal: composerMode === 'note',
+      });
+    }
+  };
+
+  const handleSelectCanned = (item: CannedResponseDto) => {
+    const rendered = renderCannedTemplate(item.content, {
+      contact: {
+        name: contactDetail?.name ?? activeTicket?.contact?.name ?? '',
+        email: contactDetail?.email ?? activeTicket?.contact?.email ?? '',
+      },
+      agent: { name: currentUser?.full_name ?? '' },
+      ticket: { code: activeTicket?.code ?? '' },
+    });
+    setComposerText(rendered);
+    setCannedOpen(false);
+    setCannedQuery('');
+    composerRef.current?.focus();
+  };
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape' && cannedOpen) {
+      e.preventDefault();
+      setCannedOpen(false);
+      return;
+    }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (!e.shiftKey && !cannedOpen))) {
+      e.preventDefault();
+      if (composerText.trim().length > 0 && !sendMessageMutation.isPending) {
+        sendMessageMutation.mutate();
+      }
+    }
+  };
+
+  const handleAttachmentSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const uploaded = await uploadAttachmentFile(file);
+      setPendingAttachments((prev) => [
+        ...prev.slice(0, 4),
+        { id: uploaded.id, name: uploaded.original_name },
+      ]);
+    } catch (err) {
+      pushToast({
+        tone: 'danger',
+        title: 'Attachment rejected',
+        description: err instanceof ApiClientError ? err.message : 'Unable to upload file',
+      });
+    }
+  };
+
+  const getCountForView = (key: InboxViewKey): number => {
+    if (!counts) return 0;
+    return counts[key] ?? 0;
+  };
+
+  return (
+    <div className="-m-4 sm:-m-6 flex h-[calc(100vh-3.5rem)] flex-col lg:flex-row overflow-hidden bg-[var(--color-surface)]">
+      {/* Pane 1: Views sidebar + virtualized ticket queue */}
+      <section
+        aria-label="Ticket queue"
+        className={cn(
+          'flex w-full lg:w-96 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-rail)]',
+          selectedTicketId ? 'hidden lg:flex' : 'flex',
+        )}
+      >
+        <div className="border-b border-[var(--color-border)] p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-sm font-semibold text-[var(--color-ink)]">Inbox</h1>
+            <span
+              className="inline-flex items-center gap-1 text-[11px] text-[var(--color-ink-muted)]"
+              title={isConnected ? 'Realtime connected' : 'Offline'}
+            >
+              {isConnected ? (
+                <Wifi className="h-3.5 w-3.5 text-[var(--color-presence-online)]" />
+              ) : (
+                <WifiOff className="h-3.5 w-3.5 text-[var(--color-ink-muted)]" />
+              )}
+              {isConnected ? 'Live' : 'Sync'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5" role="tablist" aria-label="Inbox views">
+            {VIEW_TABS.map((tab) => {
+              const active = activeView === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveView(tab.key)}
+                  className={cn(
+                    'flex items-center justify-between rounded-[var(--radius-sm)] px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                    active
+                      ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]'
+                      : 'text-[var(--color-ink-secondary)] hover:bg-[var(--color-surface-subtle)]',
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span className="font-mono text-[11px] opacity-80">
+                    {getCountForView(tab.key)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--color-ink-muted)]"
+                aria-hidden="true"
+              />
+              <Input
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search tickets…"
+                aria-label="Search tickets"
+                className="pl-8 h-8 text-xs"
+              />
+            </div>
+            <Select
+              ariaLabel="Filter by status"
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              options={[
+                { value: '__all__', label: 'All statuses' },
+                ...TICKET_STATUSES.map((s) => ({ value: s, label: s })),
+              ]}
+              className="w-32 text-xs"
+            />
+          </div>
+        </div>
+
+        <div ref={listParentRef} className="flex-1 overflow-y-auto">
+          {ticketsError ? (
+            <div className="p-3">
+              <ErrorBanner message="Failed to load tickets" />
+            </div>
+          ) : ticketsLoading ? (
+            <div className="space-y-2 p-3">
+              <Skeleton className="h-16" />
+              <Skeleton className="h-16" />
+              <Skeleton className="h-16" />
+            </div>
+          ) : tickets.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<MessageSquare className="h-5 w-5" />}
+                title="No tickets in this view"
+                description="Incoming customer chats will appear here automatically."
+              />
+            </div>
+          ) : (
+            <div
+              style={{
+                height: `${rowVirtualizer.getTotalSize()}px`,
+                position: 'relative',
+                width: '100%',
+              }}
+            >
+              {rowVirtualizer.getVirtualItems().map((vRow) => {
+                const ticket = tickets[vRow.index];
+                if (!ticket) return null;
+                const isSelected = ticket.id === selectedTicketId;
+                return (
+                  <button
+                    key={ticket.id}
+                    type="button"
+                    onClick={() => setSelectedTicketId(ticket.id)}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${vRow.start}px)`,
+                    }}
+                    className={cn(
+                      'flex flex-col gap-1 border-b border-[var(--color-border)] px-3.5 py-2.5 text-left transition-colors cursor-pointer',
+                      isSelected
+                        ? 'bg-[var(--color-accent-soft)]/50'
+                        : 'bg-[var(--color-surface)] hover:bg-[var(--color-surface-subtle)]',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                        {ticket.contact?.name ?? ticket.contact?.email ?? 'Anonymous visitor'}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] text-[var(--color-ink-muted)]">
+                        {formatRelativeTime(ticket.last_message_at)}
+                      </span>
+                    </div>
+                    <p className="truncate text-xs text-[var(--color-ink-secondary)]">
+                      {ticket.last_message_preview || ticket.subject}
+                    </p>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1">
+                        <span className="font-mono text-[10px] text-[var(--color-ink-muted)]">
+                          {ticket.code}
+                        </span>
+                        <Badge tone={STATUS_TONE[ticket.status]}>{ticket.status}</Badge>
+                        <Badge tone={PRIORITY_TONE[ticket.priority]}>{ticket.priority}</Badge>
+                      </div>
+                      {ticket.unread_agent_count > 0 && (
+                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-accent)] px-1 text-[10px] font-bold text-white">
+                          {ticket.unread_agent_count}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Pane 2: Conversation thread & composer */}
+      <section
+        aria-label="Conversation"
+        className={cn(
+          'flex flex-1 flex-col min-w-0 bg-[var(--color-canvas)]',
+          !selectedTicketId ? 'hidden lg:flex' : 'flex',
+        )}
+      >
+        {!activeTicket ? (
+          <div className="flex flex-1 items-center justify-center p-8">
+            <EmptyState
+              icon={<MessageSquare className="h-6 w-6" />}
+              title="Select a conversation"
+              description="Choose a ticket from the queue or press j / k to navigate."
+            />
+          </div>
+        ) : (
+          <>
+            {/* Conversation Header */}
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="lg:hidden"
+                  onClick={() => setSelectedTicketId(null)}
+                >
+                  Back
+                </Button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-[var(--color-ink-muted)]">
+                      {activeTicket.code}
+                    </span>
+                    <h2 className="truncate text-sm font-semibold text-[var(--color-ink)]">
+                      {activeTicket.subject}
+                    </h2>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  ariaLabel="Ticket status"
+                  value={activeTicket.status}
+                  onValueChange={(v) =>
+                    statusMutation.mutate({
+                      ticketId: activeTicket.id,
+                      status: v as TicketStatus,
+                    })
+                  }
+                  options={TICKET_STATUSES.map((s) => ({ value: s, label: s }))}
+                  className="w-28 text-xs"
+                />
+                <Select
+                  ariaLabel="Ticket priority"
+                  value={activeTicket.priority}
+                  onValueChange={(v) =>
+                    priorityMutation.mutate({
+                      ticketId: activeTicket.id,
+                      priority: v as TicketPriority,
+                      version: activeTicket.version,
+                    })
+                  }
+                  options={TICKET_PRIORITIES.map((p) => ({ value: p, label: p }))}
+                  className="w-24 text-xs"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<ArrowRightLeft className="h-3.5 w-3.5" />}
+                  onClick={() => setTransferOpen(true)}
+                >
+                  Transfer
+                </Button>
+                {activeTicket.status !== 'resolved' && activeTicket.status !== 'closed' && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      statusMutation.mutate({ ticketId: activeTicket.id, status: 'resolved' })
+                    }
+                  >
+                    Resolve
+                  </Button>
+                )}
+              </div>
+            </header>
+
+            {/* Unassigned Claim Banner */}
+            {!activeTicket.assignee_id && activeTicket.status !== 'closed' && (
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] bg-[var(--color-accent-soft)]/40 px-4 py-2 text-xs">
+                <span className="font-medium text-[var(--color-ink)]">
+                  This conversation is unassigned. Claim it to take ownership.
+                </span>
+                <Button
+                  size="sm"
+                  leftIcon={<UserCheck className="h-3.5 w-3.5" />}
+                  isLoading={claimMutation.isPending}
+                  onClick={() => claimMutation.mutate(activeTicket.id)}
+                >
+                  Claim ticket
+                </Button>
+              </div>
+            )}
+
+            {/* Message Thread */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3" aria-live="polite">
+              {messagesLoading ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-14 w-2/3" />
+                  <Skeleton className="ml-auto h-14 w-2/3" />
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  const isNote = msg.is_internal || msg.type === 'note';
+                  const isSystem = msg.sender_type === 'system' || msg.type === 'event';
+                  const isAgent = msg.sender_type === 'agent';
+
+                  if (isSystem) {
+                    return (
+                      <div
+                        key={msg.id}
+                        className="mx-auto max-w-md rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1 text-center text-[11px] text-[var(--color-ink-muted)]"
+                      >
+                        {msg.content}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className={cn(
+                        'flex flex-col max-w-[78%]',
+                        isAgent ? 'ml-auto items-end' : 'mr-auto items-start',
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'rounded-[var(--radius-md)] px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words',
+                          isNote
+                            ? 'border border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100'
+                            : isAgent
+                              ? 'bg-[var(--color-accent)] text-white'
+                              : 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink)]',
+                        )}
+                      >
+                        {isNote && (
+                          <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide opacity-80">
+                            <Lock className="h-3 w-3" /> Internal Note
+                          </div>
+                        )}
+                        {msg.content}
+                        {msg.attachment_ids.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {msg.attachment_ids.map((fileId) => (
+                              <a
+                                key={fileId}
+                                href={`${(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/+$/, '')}/files/${fileId}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded bg-black/10 px-2 py-0.5 text-xs underline"
+                              >
+                                <Paperclip className="h-3 w-3" /> Attachment
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <span className="mt-1 text-[10px] text-[var(--color-ink-muted)]">
+                        {msg.sender_type} ·{' '}
+                        {new Date(msg.created_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                        {isAgent && !isNote ? ` · ${msg.delivery_status}` : ''}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+
+              {typingActorName && (
+                <div className="flex items-center gap-1.5 text-xs italic text-[var(--color-ink-muted)]">
+                  <Clock className="h-3.5 w-3.5" /> {typingActorName} is typing…
+                </div>
+              )}
+            </div>
+
+            {/* Reply / Internal Note Composer with `/` Canned Responses Popup */}
+            <div className="relative border-t border-[var(--color-border)] bg-[var(--color-surface)] p-3 space-y-2">
+              {cannedOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Canned responses"
+                  className="absolute bottom-full left-3 right-3 mb-1 max-h-56 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] shadow-[var(--shadow-lg)] divide-y divide-[var(--color-border)]"
+                >
+                  {cannedResponses.length === 0 ? (
+                    <p className="p-3 text-xs text-[var(--color-ink-muted)]">
+                      No matching canned responses for /{cannedQuery}
+                    </p>
+                  ) : (
+                    cannedResponses.map((cr) => (
+                      <button
+                        key={cr.id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onClick={() => handleSelectCanned(cr)}
+                        className="flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-[var(--color-surface-subtle)] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-[var(--color-accent)]">
+                            /{cr.shortcut}
+                          </span>
+                          <span className="text-xs font-medium text-[var(--color-ink)]">
+                            {cr.title}
+                          </span>
+                          <Badge tone="neutral">{cr.scope}</Badge>
+                        </div>
+                        <p className="truncate text-xs text-[var(--color-ink-muted)]">
+                          {cr.content}
+                        </p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1" role="tablist" aria-label="Composer mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={composerMode === 'text'}
+                    onClick={() => setComposerMode('text')}
+                    className={cn(
+                      'rounded-[var(--radius-sm)] px-2.5 py-1 text-xs font-medium cursor-pointer',
+                      composerMode === 'text'
+                        ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]'
+                        : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]',
+                    )}
+                  >
+                    Reply
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={composerMode === 'note'}
+                    onClick={() => setComposerMode('note')}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2.5 py-1 text-xs font-medium cursor-pointer',
+                      composerMode === 'note'
+                        ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200'
+                        : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]',
+                    )}
+                  >
+                    <Lock className="h-3 w-3" /> Internal Note
+                  </button>
+                </div>
+
+                <span className="text-[11px] text-[var(--color-ink-muted)]">
+                  Type <code>/</code> for canned replies · Shortcuts: j/k, e, a, p
+                </span>
+              </div>
+
+              {pendingAttachments.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {pendingAttachments.map((att) => (
+                    <Badge key={att.id} tone="info">
+                      {att.name}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-end gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => void handleAttachmentSelect(e)}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Attach file"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Paperclip className="h-4 w-4" />
+                </Button>
+                <textarea
+                  ref={composerRef}
+                  rows={2}
+                  value={composerText}
+                  onChange={(e) => handleComposerChange(e.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                  placeholder={
+                    composerMode === 'note'
+                      ? 'Write an internal note (@mention teammates)…'
+                      : 'Reply to customer (type / for canned responses)…'
+                  }
+                  className={cn(
+                    'flex-1 resize-none rounded-[var(--radius-md)] border px-3 py-2 text-sm text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]',
+                    composerMode === 'note'
+                      ? 'border-amber-300 bg-amber-50/40 dark:border-amber-700 dark:bg-amber-950/30'
+                      : 'border-[var(--color-border)] bg-[var(--color-surface-subtle)]',
+                  )}
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={composerText.trim().length === 0}
+                  isLoading={sendMessageMutation.isPending}
+                  leftIcon={<Send className="h-3.5 w-3.5" />}
+                  onClick={() => sendMessageMutation.mutate()}
+                >
+                  {composerMode === 'note' ? 'Add Note' : 'Send'}
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Pane 3: Contact Context Sidebar */}
+      {activeTicket && (
+        <aside
+          aria-label="Contact details"
+          className="hidden xl:flex xl:w-72 shrink-0 flex-col border-l border-[var(--color-border)] bg-[var(--color-surface)] p-4 overflow-y-auto space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]">
+              <UserCircle2 className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
+                {contactDetail?.name ?? activeTicket.contact?.name ?? 'Anonymous visitor'}
+              </p>
+              <p className="truncate text-xs text-[var(--color-ink-muted)]">
+                {contactDetail?.email ?? activeTicket.contact?.email ?? 'No email'}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 border-t border-[var(--color-border)] pt-3 text-xs">
+            <div className="flex justify-between">
+              <span className="text-[var(--color-ink-muted)]">Verified</span>
+              <span>{contactDetail?.is_identity_verified ? 'Yes' : 'No'}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[var(--color-ink-muted)]">Device</span>
+              <span>{activeTicket.source_meta.device_type}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[var(--color-ink-muted)]">Country</span>
+              <span>{activeTicket.source_meta.country ?? '—'}</span>
+            </div>
+            {activeTicket.source_meta.page_url && (
+              <div className="pt-1">
+                <span className="text-[var(--color-ink-muted)] block">Current page</span>
+                <p className="truncate font-mono text-[11px] text-[var(--color-ink-secondary)]">
+                  {activeTicket.source_meta.page_url}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
+            <label className="text-xs font-semibold text-[var(--color-ink)] block">
+              Agent notes
+              <textarea
+                rows={3}
+                value={contactNotesDraft}
+                onChange={(e) => setContactNotesDraft(e.target.value)}
+                className="mt-1 w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2 text-xs text-[var(--color-ink)]"
+              />
+            </label>
+            <Button
+              size="sm"
+              variant="secondary"
+              isLoading={notesMutation.isPending}
+              onClick={() => notesMutation.mutate()}
+            >
+              Save notes
+            </Button>
+          </div>
+
+          {contactDetail && contactDetail.recent_tickets.length > 0 && (
+            <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
+              <h3 className="text-xs font-semibold text-[var(--color-ink)]">Recent tickets</h3>
+              <ul className="space-y-1.5">
+                {contactDetail.recent_tickets.map((rt) => (
+                  <li key={rt.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTicketId(rt.id)}
+                      className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs hover:bg-[var(--color-surface-subtle)] cursor-pointer"
+                    >
+                      <span className="truncate font-mono">{rt.code}</span>
+                      <Badge tone={STATUS_TONE[rt.status]}>{rt.status}</Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Transfer Dialog */}
+      <Dialog
+        open={transferOpen}
+        onOpenChange={setTransferOpen}
+        title="Transfer ticket"
+        description="Hand over this conversation to another team or teammate with an internal handover note."
+      >
+        <div className="space-y-3">
+          <Select
+            label="Target team"
+            value={transferTeamId}
+            onValueChange={setTransferTeamId}
+            options={[
+              { value: '__keep__', label: 'Keep current team' },
+              ...transferTeams.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+          />
+          <Select
+            label="Target agent"
+            value={transferAssigneeId}
+            onValueChange={setTransferAssigneeId}
+            options={[
+              { value: '__none__', label: 'Unassigned (team queue)' },
+              ...transferUsers.map((u) => ({ value: u.id, label: u.full_name })),
+            ]}
+          />
+          <label className="block text-xs font-medium text-[var(--color-ink)]">
+            Handover note (required)
+            <textarea
+              rows={3}
+              required
+              value={transferNote}
+              onChange={(e) => setTransferNote(e.target.value)}
+              placeholder="Summarize context for the receiving agent…"
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2 text-sm text-[var(--color-ink)]"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="ghost" onClick={() => setTransferOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={
+                (transferTeamId === '__keep__' && transferAssigneeId === '__none__') ||
+                transferNote.trim().length === 0
+              }
+              isLoading={transferMutation.isPending}
+              onClick={() => transferMutation.mutate()}
+            >
+              Confirm transfer
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

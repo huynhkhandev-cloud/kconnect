@@ -1,29 +1,104 @@
+'use client';
+
 import Link from 'next/link';
-import { MessageSquareCode } from 'lucide-react';
+import {
+  Clock,
+  MessageSquareCode,
+  MessageSquareQuote,
+  ShieldCheck,
+  UserCog,
+  Users,
+  UsersRound,
+} from 'lucide-react';
+import { Can } from '@/features/auth/components/Can';
+
+const SETTINGS_CARDS = [
+  {
+    href: '/settings/channels',
+    title: 'Web Chat Channels',
+    description:
+      'Configure allowed origins, customize widget appearance, rotate tokens, and copy embed snippets.',
+    icon: MessageSquareCode,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/users',
+    title: 'Users & Roles',
+    description: 'Invite support agents, manage RBAC roles, and disable or re-enable accounts.',
+    icon: Users,
+    permission: 'users:manage' as const,
+  },
+  {
+    href: '/settings/teams',
+    title: 'Teams',
+    description: 'Organize support queues, team leads, and assignment strategies.',
+    icon: UsersRound,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/canned-responses',
+    title: 'Canned Responses',
+    description: 'Manage reusable /shortcut templates with dynamic customer and ticket variables.',
+    icon: MessageSquareQuote,
+    permission: undefined,
+  },
+  {
+    href: '/settings/business-hours',
+    title: 'Business Hours',
+    description: 'Configure weekly operating intervals and time zones for widget availability.',
+    icon: Clock,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/audit',
+    title: 'Audit Log',
+    description: 'Inspect append-only security and configuration change history.',
+    icon: ShieldCheck,
+    permission: 'audit:read' as const,
+  },
+  {
+    href: '/settings/profile',
+    title: 'My Profile & Sessions',
+    description: 'Update language, desktop/sound alerts, or revoke all active sessions.',
+    icon: UserCog,
+    permission: undefined,
+  },
+];
 
 export default function SettingsPage() {
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div>
         <h1 className="text-xl font-semibold text-[var(--color-ink)]">Settings</h1>
         <p className="mt-1 text-sm text-[var(--color-ink-muted)]">
-          Manage channels, workspace access, business hours, and operational configuration.
+          Manage channels, users, teams, canned responses, business hours, and audit history.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Link
-          href="/settings/channels"
-          className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-5 transition-colors hover:border-[var(--color-accent)]"
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent-subtle)] text-[var(--color-accent)]">
-            <MessageSquareCode className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <h2 className="text-sm font-semibold text-[var(--color-ink)]">Web Chat Channels</h2>
-          <p className="text-xs text-[var(--color-ink-muted)]">
-            Configure allowed origins, customize widget appearance, rotate tokens, and copy embed
-            snippets.
-          </p>
-        </Link>
+        {SETTINGS_CARDS.map((card) => {
+          const Icon = card.icon;
+          const node = (
+            <Link
+              key={card.href}
+              href={card.href}
+              className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-5 transition-colors hover:border-[var(--color-accent)]"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h2 className="text-sm font-semibold text-[var(--color-ink)]">{card.title}</h2>
+              <p className="text-xs text-[var(--color-ink-muted)]">{card.description}</p>
+            </Link>
+          );
+
+          return card.permission ? (
+            <Can key={card.href} permission={card.permission}>
+              {node}
+            </Can>
+          ) : (
+            node
+          );
+        })}
       </div>
     </div>
   );

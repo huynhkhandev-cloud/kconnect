@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { Permission, UserAvailability } from '@kconnect/shared';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { BarChart3, Bell, Inbox, LogOut, Menu, Settings, Users, X } from 'lucide-react';
+import { BarChart3, Inbox, LogOut, Menu, Settings, Users, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Badge, Button, Skeleton, useToastContext } from '@/components/ui';
 import { LanguageToggle } from '@/components/ui/LanguageToggle';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { authApi } from '@/features/auth/api/auth.api';
 import { useAuthStore } from '@/features/auth/store/auth.store';
+import { NotificationBell } from '@/features/tickets/components/NotificationBell';
 import { getAccessToken } from '@/lib/http/auth-token.store';
 import { cn } from '@/lib/utils/cn.util';
 
@@ -263,25 +264,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </DropdownMenu.Root>
             )}
 
-            {/* Notification bell placeholder (real-time notifications added in EPIC-1/2) */}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <Button variant="ghost" size="sm" aria-label={tNav('notifications')}>
-                  <Bell className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  align="end"
-                  sideOffset={6}
-                  className="z-50 w-64 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-4 text-center shadow-[var(--shadow-md)]"
-                >
-                  <p className="text-xs text-[var(--color-ink-muted)]">
-                    {tWorkspace('notificationsEmpty')}
-                  </p>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+            <NotificationBell />
 
             <LanguageToggle />
             <ThemeToggle />
