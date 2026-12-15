@@ -79,3 +79,7 @@ AutomationRuleSchema.index(
     partialFilterExpression: { deleted_at: null },
   },
 );
+AutomationRuleSchema.index(
+  { trigger: 1, is_active: 1, deleted_at: 1, position: 1 },
+  { name: 'idx_automation_rules_lookup' },
+);

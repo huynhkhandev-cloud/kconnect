@@ -104,5 +104,6 @@ UserSchema.index(
     partialFilterExpression: { deleted_at: null },
   },
 );
+UserSchema.index({ email: 1, deleted_at: 1 }, { name: 'idx_users_email_deleted_at' });
 UserSchema.index({ role: 1, status: 1 }, { name: 'idx_users_role_status' });
 UserSchema.index({ availability: 1, status: 1 }, { name: 'idx_users_availability_status' });

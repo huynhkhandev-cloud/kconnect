@@ -119,5 +119,9 @@ ContactSchema.index(
     },
   },
 );
+ContactSchema.index(
+  { external_id: 1, deleted_at: 1 },
+  { name: 'idx_contacts_external_id_deleted_at' },
+);
 ContactSchema.index({ email: 1 }, { name: 'idx_contacts_email' });
 ContactSchema.index({ name: 'text', email: 'text' }, { name: 'idx_contacts_name_email_text' });

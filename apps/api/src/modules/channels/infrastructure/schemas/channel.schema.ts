@@ -173,4 +173,8 @@ ChannelSchema.index(
     partialFilterExpression: { deleted_at: null },
   },
 );
+ChannelSchema.index(
+  { public_token: 1, deleted_at: 1 },
+  { name: 'idx_channels_public_token_deleted_at' },
+);
 ChannelSchema.index({ type: 1 }, { name: 'idx_channels_type' });

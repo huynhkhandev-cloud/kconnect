@@ -1,0 +1,30 @@
+name: Lighthouse CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/dashboard/**'
+      - 'packages/shared/**'
+      - 'ops/perf/lighthouserc.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    name: Dashboard Web Vitals & Accessibility Budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build shared & dashboard
+        run: npm run build -w packages/shared && npm run build -w apps/dashboard
+      - name: Run Lighthouse CI assertions
+        run: npx --yes @lhci/cli@0.14.0 autorun --config=ops/perf/lighthouserc.json
