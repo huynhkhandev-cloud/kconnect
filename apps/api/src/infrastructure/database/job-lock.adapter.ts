@@ -2,6 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import type { JobLockPort } from '../../common/jobs/job-lock.port';
+import { TenantContext } from '../../common/tenancy/tenant-context.util';
+
+export function resolveScopedJobLockKey(jobName: string): string {
+  if (jobName.startsWith('ws:') || jobName.startsWith('platform:')) {
+    return jobName;
+  }
+  const workspaceId = TenantContext.get()?.workspaceId;
+  return workspaceId ? `ws:${workspaceId}:${jobName}` : jobName;
+}
 
 interface JobLockRawDoc {
   _id: string;
@@ -19,12 +28,13 @@ export class DatabaseJobLockAdapter implements JobLockPort {
     ttlMs: number,
     now = new Date(),
   ): Promise<boolean> {
+    const lockKey = resolveScopedJobLockKey(jobName);
     const col = this.connection.collection<JobLockRawDoc>('job_locks');
     const lockedUntil = new Date(now.getTime() + ttlMs);
     try {
       const result = await col.findOneAndUpdate(
         {
-          _id: jobName,
+          _id: lockKey,
           $or: [{ locked_until: { $lte: now } }, { locked_by: ownerId }],
         },
         {
@@ -45,7 +55,8 @@ export class DatabaseJobLockAdapter implements JobLockPort {
   }
 
   async release(jobName: string, ownerId: string): Promise<void> {
+    const lockKey = resolveScopedJobLockKey(jobName);
     const col = this.connection.collection<JobLockRawDoc>('job_locks');
-    await col.deleteOne({ _id: jobName, locked_by: ownerId });
+    await col.deleteOne({ _id: lockKey, locked_by: ownerId });
   }
 }

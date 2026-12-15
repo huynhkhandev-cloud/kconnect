@@ -11,6 +11,7 @@ import type {
 import { Connection, Model, trusted, Types, type ClientSession } from 'mongoose';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { AppError } from '../../../common/errors/app-error.util';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { applySoftDeleteFilter } from '../../../infrastructure/database/base-repository.util';
 import { isValidObjectId } from '../../../infrastructure/database/object-id.util';
 import { AuditLogMongoRepository } from '../../audit';
@@ -163,11 +164,13 @@ export class TicketMongoRepository
   ) {}
 
   async nextTicketCode(): Promise<string> {
-    // eslint-disable-next-line no-restricted-syntax -- tracked for S6.3 workspace-namespaced ticket_code counter
+    const workspaceId = TenantContext.get()?.workspaceId;
+    const counterId = workspaceId ? `ws:${workspaceId}:ticket_code` : 'ticket_code';
+    // eslint-disable-next-line no-restricted-syntax -- workspace-namespaced ticket_code counter (T6.3.3)
     const result = await this.connection
       .collection<{ _id: string; seq: number }>('counters')
       .findOneAndUpdate(
-        { _id: 'ticket_code' },
+        { _id: counterId },
         { $inc: { seq: 1 } },
         { upsert: true, returnDocument: 'after' },
       );

@@ -190,6 +190,20 @@ Execute in order when scaling from 1 API instance to N instances:
    - Keep local `UPLOAD_DIR` intact for at least 7 days after S3 cutover; to roll back to single-instance, scale down to 1 API instance, set `STORAGE_DRIVER=local_disk` and `JOB_SCHEDULER_DRIVER=in_process`, unset `REDIS_URL`, and sync any newly uploaded S3 objects back to `UPLOAD_DIR`.
    - All migrations are additive (`expand → migrate → contract`) so rolling back the API binary requires zero destructive schema reverts.
 
+### 10.2 Multi-tenant migration, rollout & rollback rehearsal (S6.3 / T6.3.4)
+
+Execute in order when enabling pooled multi-tenancy (`docs/17-saas-multitenancy.md §8`):
+
+1. **Pre-flight backup:** Take a fresh encrypted MongoDB backup (`ops/backup/backup-mongodb.sh`) and verify checksums.
+2. **Deploy code with `FEATURE_MULTI_TENANT=false`:** Keep legacy single-tenant JWTs accepted while `workspaces`, `workspace_members`, and `workspace_invitations` collections come online.
+3. **Run expand migrations (`202612150014` & `202612150015`):**
+   - `ensureDefaultWorkspaceAndMemberships` creates the default workspace (`DEFAULT_WORKSPACE_SLUG`) and maps existing users to `workspace_members` (first active admin becomes `owner`), copying `counters.ticket_code` to `ws:<defaultWorkspaceId>:ticket_code`.
+   - `backfillWorkspaceIdsBatched` populates `workspace_id` across all 29 tenant-owned collections in resumable batches with checkpoints in `migration_checkpoints`.
+   - `createWorkspacePrefixedIndexes` adds `workspace_id`-prefixed compound indexes without dropping legacy single-tenant indexes.
+4. **Verify before cutover:** Run `verifyZeroMissingWorkspaceId(db)` (must report `totalMissing === 0`) and confirm `explain('queryPlanner')` uses `IXSCAN` (verified in `apps/api/src/infrastructure/database/tenant-migration.util.spec.ts`).
+5. **Enable enforcement:** Set `FEATURE_MULTI_TENANT=true` and reload PM2 (`pm2 reload ecosystem.config.cjs --update-env`).
+6. **Instant rollback plan:** If any anomaly is observed, set `FEATURE_MULTI_TENANT=false` and reload PM2. Because legacy single-tenant indexes and documents remain intact (expand-only), single-tenant traffic resumes immediately with zero data loss.
+
 ## 11. Release checklist
 
 - [ ] CI green on the release commit (lint, types, tests, build, size budget)
