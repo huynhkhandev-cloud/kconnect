@@ -136,13 +136,14 @@ export function transferTicket(
 
 export function listTicketMessages(
   ticketId: string,
-  options?: { after_id?: string; limit?: number },
+  options?: { after_id?: string; limit?: number; signal?: AbortSignal },
 ): Promise<TicketMessageResponse[]> {
   const qs = new URLSearchParams();
   qs.set('limit', String(options?.limit ?? 100));
   if (options?.after_id) qs.set('after_id', options.after_id);
   return apiClient.request<TicketMessageResponse[]>(
     `/tickets/${ticketId}/messages?${qs.toString()}`,
+    { signal: options?.signal },
   );
 }
 

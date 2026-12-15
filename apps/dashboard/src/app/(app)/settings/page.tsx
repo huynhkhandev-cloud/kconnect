@@ -13,6 +13,7 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Webhook,
   Zap,
 } from 'lucide-react';
 import { Can } from '@/features/auth/components/Can';
@@ -92,6 +93,14 @@ const SETTINGS_CARDS = [
     title: 'Business Hours',
     description: 'Configure weekly operating intervals and time zones for widget availability.',
     icon: Clock,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/integrations',
+    title: 'API Tokens & Webhooks',
+    description:
+      'Issue scoped bearer API tokens and configure HMAC-signed HTTPS outbound webhooks.',
+    icon: Webhook,
     permission: 'settings:write' as const,
   },
   {

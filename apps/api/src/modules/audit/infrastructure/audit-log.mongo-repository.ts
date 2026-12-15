@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types, trusted } from 'mongoose';
+import { Model, Types, trusted, type ClientSession } from 'mongoose';
 import type { AuditLogRecord, CreateAuditLogInput } from '../domain/audit-log.entity';
 import type {
   AuditLogRepository,
@@ -35,13 +35,13 @@ export class AuditLogMongoRepository implements AuditLogRepository {
     private readonly model: Model<HydratedAuditLogDocument>,
   ) {}
 
-  async create(input: CreateAuditLogInput): Promise<AuditLogRecord> {
+  async create(input: CreateAuditLogInput, session?: ClientSession): Promise<AuditLogRecord> {
     const actorObjectId =
       input.actorId && Types.ObjectId.isValid(input.actorId)
         ? new Types.ObjectId(input.actorId)
         : null;
 
-    const doc = await this.model.create({
+    const doc = new this.model({
       actor_type: input.actorType,
       actor_id: actorObjectId,
       action: input.action,
@@ -56,6 +56,7 @@ export class AuditLogMongoRepository implements AuditLogRepository {
       request_id: input.requestId ?? null,
     });
 
+    await doc.save({ session });
     return mapAuditDoc(doc);
   }
 

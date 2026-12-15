@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import type {
   ContactRecentTicketSummary,
+  LiveBoardQuery,
   TicketCountsResponse,
   TicketPriority,
   TicketSort,
@@ -12,6 +13,7 @@ import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { AppError } from '../../../common/errors/app-error.util';
 import { applySoftDeleteFilter } from '../../../infrastructure/database/base-repository.util';
 import { isValidObjectId } from '../../../infrastructure/database/object-id.util';
+import { AuditLogMongoRepository } from '../../audit';
 import type { ContactTicketsCursorPage, ContactTicketsLookupPort } from '../../contacts';
 import type { TeamOpenTicketsChecker } from '../../teams';
 import {
@@ -31,6 +33,7 @@ import type {
   CreateTicketWithFirstMessageInput,
   CursorTicketsPage,
   ListTicketsFilter,
+  LiveTicketSnapshot,
   TicketRepository,
   UpdateTicketOptimisticPatch,
 } from '../domain/ticket.repository';
@@ -156,6 +159,7 @@ export class TicketMongoRepository
     private readonly activityModel: Model<HydratedTicketActivityDocument>,
     @InjectModel(TicketMessageDocument.name)
     private readonly messageModel: Model<HydratedTicketMessageDocument>,
+    private readonly audit: AuditLogMongoRepository,
   ) {}
 
   async nextTicketCode(): Promise<string> {
@@ -787,6 +791,9 @@ export class TicketMongoRepository
         updatedAt: now,
       };
 
+      if (input.supervisorAudit) {
+        await this.audit.create(input.supervisorAudit, session);
+      }
       return { previous, updated };
     };
 
@@ -1123,6 +1130,97 @@ export class TicketMongoRepository
       )
       .exec();
     return updated ? mapTicketDocToEntity(updated) : null;
+  }
+
+  async liveSnapshot({ view, page, limit }: LiveBoardQuery): Promise<LiveTicketSnapshot> {
+    const filter = {
+      active: {},
+      queue: { assignee_id: null },
+      at_risk: { sla_status: 'at_risk' },
+      breached: { sla_status: 'breached' },
+    };
+    const sort: Record<string, 1 | -1> =
+      view === 'queue'
+        ? { waiting_since: 1, _id: 1 }
+        : view === 'active'
+          ? { last_message_at: -1, _id: -1 }
+          : { due_at: 1, _id: 1 };
+    // Count the entire open workload and page a narrow projection from the same read.
+    const [snapshot] = await this.ticketModel
+      .aggregate<{
+        totals: LiveTicketSnapshot['totals'][];
+        loads: { _id: Types.ObjectId; count: number }[];
+        tickets: LiveTicketSnapshot['tickets'];
+      }>([
+        { $match: applySoftDeleteFilter({ status: { $in: [...OPEN_TICKET_STATUSES] } }) },
+        {
+          $project: {
+            code: 1,
+            subject: 1,
+            channel_type: 1,
+            priority: 1,
+            status: 1,
+            assignee_id: 1,
+            version: { $ifNull: ['$version', 0] },
+            last_message_at: { $ifNull: ['$last_message_at', '$created_at'] },
+            created_at: 1,
+            queued_at: { $ifNull: ['$queued_at', null] },
+            waiting_since: { $ifNull: ['$queued_at', '$created_at'] },
+            sla_status: { $ifNull: ['$sla.status', 'none'] },
+            due_at: {
+              $cond: [
+                '$first_response_at',
+                '$sla.resolution_due_at',
+                { $ifNull: ['$sla.first_response_due_at', '$sla.resolution_due_at'] },
+              ],
+            },
+          },
+        },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  active: { $sum: 1 },
+                  queue: { $sum: { $cond: [{ $eq: ['$assignee_id', null] }, 1, 0] } },
+                  at_risk: { $sum: { $cond: [{ $eq: ['$sla_status', 'at_risk'] }, 1, 0] } },
+                  breached: { $sum: { $cond: [{ $eq: ['$sla_status', 'breached'] }, 1, 0] } },
+                },
+              },
+              { $unset: '_id' },
+            ],
+            loads: [
+              { $match: { assignee_id: { $ne: null } } },
+              { $group: { _id: '$assignee_id', count: { $sum: 1 } } },
+            ],
+            tickets: [
+              { $match: filter[view] },
+              { $sort: sort },
+              { $skip: (page - 1) * limit },
+              { $limit: limit },
+              {
+                $set: {
+                  id: { $toString: '$_id' },
+                  assignee_id: { $toString: '$assignee_id' },
+                  created_at: { $toString: '$created_at' },
+                  last_message_at: { $toString: '$last_message_at' },
+                  queued_at: { $toString: '$queued_at' },
+                  due_at: { $toString: '$due_at' },
+                },
+              },
+              { $unset: ['_id', 'waiting_since'] },
+            ],
+          },
+        },
+      ])
+      .exec();
+
+    return {
+      totals: snapshot?.totals[0] ?? { active: 0, queue: 0, at_risk: 0, breached: 0 },
+      tickets: snapshot?.tickets ?? [],
+      loads: new Map(snapshot?.loads.map((row) => [row._id.toHexString(), row.count])),
+    };
   }
 
   async countActiveTicketsByAssignee(): Promise<Map<string, number>> {

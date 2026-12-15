@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { Permission, UserAvailability } from '@kconnect/shared';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { BarChart3, Inbox, LogOut, Menu, Settings, Users, X } from 'lucide-react';
+import { Activity, BarChart3, Inbox, LogOut, Menu, Settings, Users, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Badge, Button, Skeleton, useToastContext } from '@/components/ui';
 import { LanguageToggle } from '@/components/ui/LanguageToggle';
@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils/cn.util';
 
 export interface NavItemConfig {
   href: string;
-  labelKey: 'inbox' | 'contacts' | 'reports' | 'settings';
+  labelKey: 'inbox' | 'contacts' | 'live' | 'reports' | 'settings';
   icon: typeof Inbox;
   requiredPermissions?: Permission[];
 }
@@ -26,6 +26,7 @@ export interface NavItemConfig {
 export const NAV_ITEMS: NavItemConfig[] = [
   { href: '/inbox', labelKey: 'inbox', icon: Inbox },
   { href: '/contacts', labelKey: 'contacts', icon: Users, requiredPermissions: ['contacts:read'] },
+  { href: '/live', labelKey: 'live', icon: Activity, requiredPermissions: ['reports:read'] },
   {
     href: '/reports',
     labelKey: 'reports',

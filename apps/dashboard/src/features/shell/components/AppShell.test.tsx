@@ -67,12 +67,14 @@ describe('NFR-UX-004 / T0.8.5 App shell, role-aware navigation and i18n', () => 
     expect(filterVisibleNavItems(managerPerms).map((i) => i.labelKey)).toEqual([
       'inbox',
       'contacts',
+      'live',
       'reports',
       'settings',
     ]);
     expect(filterVisibleNavItems(adminPerms).map((i) => i.labelKey)).toEqual([
       'inbox',
       'contacts',
+      'live',
       'reports',
       'settings',
     ]);

@@ -1,5 +1,5 @@
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
-import type { Permission, UserRole } from '@kconnect/shared';
+import type { ApiTokenScope, Permission, UserRole } from '@kconnect/shared';
 import type { AuthenticatedUser } from './auth-user.types';
 
 export const IS_PUBLIC_KEY = 'kconnect:is_public';
@@ -14,6 +14,12 @@ export const Roles = (...roles: UserRole[]): MethodDecorator & ClassDecorator =>
 export const RequirePermissions = (
   ...permissions: Permission[]
 ): MethodDecorator & ClassDecorator => SetMetadata(PERMISSIONS_KEY, permissions);
+
+export const API_TOKEN_SCOPES_KEY = 'kconnect:api_token_scopes';
+
+// Only explicitly opted-in handlers are available to external integrations.
+export const AllowApiToken = (first: ApiTokenScope, ...others: ApiTokenScope[]): MethodDecorator =>
+  SetMetadata(API_TOKEN_SCOPES_KEY, [first, ...others]);
 
 export const CurrentUser = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): AuthenticatedUser => {

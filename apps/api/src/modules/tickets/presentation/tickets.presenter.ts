@@ -1,9 +1,16 @@
 import type { TicketActivityResponse, TicketResponse } from '@kconnect/shared';
+import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import type { ContactEntity } from '../../contacts';
 import type { TicketEntity } from '../domain/ticket.entity';
 import type { TicketActivityEntity } from '../domain/ticket-activity.entity';
 
-export function presentTicket(ticket: TicketEntity, contact: ContactEntity | null): TicketResponse {
+export function presentTicket(
+  ticket: TicketEntity,
+  contact: ContactEntity | null,
+  actor?: AuthenticatedUser,
+): TicketResponse {
+  const includeContact =
+    actor?.authType !== 'api_token' || actor.apiTokenScopes?.includes('contacts:read');
   return {
     id: ticket.id,
     code: ticket.code,
@@ -11,14 +18,15 @@ export function presentTicket(ticket: TicketEntity, contact: ContactEntity | nul
     channel_id: ticket.channelId,
     channel_type: ticket.channelType,
     contact_id: ticket.contactId,
-    contact: contact
-      ? {
-          id: contact.id,
-          name: contact.name,
-          email: contact.email,
-          avatar_url: contact.avatarUrl,
-        }
-      : null,
+    contact:
+      includeContact && contact
+        ? {
+            id: contact.id,
+            name: contact.name,
+            email: contact.email,
+            avatar_url: contact.avatarUrl,
+          }
+        : null,
     status: ticket.status,
     priority: ticket.priority,
     category_id: ticket.categoryId,

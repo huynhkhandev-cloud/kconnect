@@ -35,7 +35,11 @@ import {
   type UpdateTicketRequest,
 } from '@kconnect/shared';
 import type { Request } from 'express';
-import { CurrentUser, RequirePermissions } from '../../../common/auth/auth.decorator';
+import {
+  AllowApiToken,
+  CurrentUser,
+  RequirePermissions,
+} from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { withCursorMeta, type PaginatedResult } from '../../../common/http/envelope.decorator';
 import { extractHttpAuditContext } from '../../../common/http/request-audit.util';
@@ -54,6 +58,7 @@ export class TicketsController {
   ) {}
 
   @Get()
+  @AllowApiToken('tickets:read')
   async listTickets(
     @CurrentUser() actor: AuthenticatedUser,
     @Query(new ZodValidationPipe(listTicketsQuerySchema)) query: ListTicketsQuery,
@@ -65,7 +70,7 @@ export class TicketsController {
   > {
     const page = await this.ticketsService.listTickets(actor, query);
     return withCursorMeta(
-      page.items.map(({ ticket, contact }) => presentTicket(ticket, contact)),
+      page.items.map(({ ticket, contact }) => presentTicket(ticket, contact, actor)),
       {
         limit: query.limit,
         next_cursor: page.nextCursor,
@@ -75,6 +80,7 @@ export class TicketsController {
   }
 
   @Get('counts')
+  @AllowApiToken('tickets:read')
   async getCounts(@CurrentUser() actor: AuthenticatedUser): Promise<TicketCountsResponse> {
     return this.ticketsService.getCounts(actor);
   }
@@ -91,35 +97,39 @@ export class TicketsController {
   }
 
   @Post()
+  @AllowApiToken('tickets:write')
   @HttpCode(HttpStatus.CREATED)
   async createTicket(
     @CurrentUser() actor: AuthenticatedUser,
     @Body(new ZodValidationPipe(createTicketRequestSchema)) body: CreateTicketRequest,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.ticketsService.createTicketAsAgent(actor, body);
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Get(':id')
+  @AllowApiToken('tickets:read')
   async getTicket(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.ticketsService.getTicketById(actor, id);
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Patch(':id')
+  @AllowApiToken('tickets:write')
   async updateTicket(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
     @Body(new ZodValidationPipe(updateTicketRequestSchema)) body: UpdateTicketRequest,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.ticketsService.updateTicket(actor, id, body);
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Post(':id/status')
+  @AllowApiToken('tickets:write')
   @HttpCode(HttpStatus.OK)
   async changeStatus(
     @CurrentUser() actor: AuthenticatedUser,
@@ -127,20 +137,22 @@ export class TicketsController {
     @Body(new ZodValidationPipe(changeTicketStatusRequestSchema)) body: ChangeTicketStatusRequest,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.ticketsService.changeStatus(actor, id, body);
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Post(':id/claim')
+  @AllowApiToken('tickets:write')
   @HttpCode(HttpStatus.OK)
   async claimTicket(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.assignmentService.claimTicket(actor, id);
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Post(':id/assign')
+  @AllowApiToken('tickets:write')
   @HttpCode(HttpStatus.OK)
   async assignTicket(
     @CurrentUser() actor: AuthenticatedUser,
@@ -148,10 +160,11 @@ export class TicketsController {
     @Body(new ZodValidationPipe(assignTicketRequestSchema)) body: AssignTicketRequest,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.assignmentService.assignTicket(actor, id, body);
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Post(':id/transfer')
+  @AllowApiToken('tickets:write')
   @HttpCode(HttpStatus.OK)
   async transferTicket(
     @CurrentUser() actor: AuthenticatedUser,
@@ -159,7 +172,7 @@ export class TicketsController {
     @Body(new ZodValidationPipe(transferTicketRequestSchema)) body: TransferTicketRequest,
   ): Promise<TicketResponse> {
     const { ticket, contact } = await this.assignmentService.transferTicket(actor, id, body);
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Post(':id/merge')
@@ -177,10 +190,11 @@ export class TicketsController {
       body.target_ticket_id,
       extractHttpAuditContext(req),
     );
-    return presentTicket(ticket, contact);
+    return presentTicket(ticket, contact, actor);
   }
 
   @Get(':id/activities')
+  @AllowApiToken('tickets:read')
   async listActivities(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,

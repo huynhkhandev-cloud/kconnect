@@ -1,4 +1,4 @@
-import type { Permission, TeamMemberRole, UserRole } from '@kconnect/shared';
+import type { ApiTokenScope, Permission, TeamMemberRole, UserRole } from '@kconnect/shared';
 
 export interface UserTeamMembership {
   teamId: string;
@@ -11,6 +11,8 @@ export interface AuthenticatedUser {
   sid: string;
   permissions: Permission[];
   teamMemberships: UserTeamMembership[];
+  authType?: 'jwt' | 'api_token';
+  apiTokenScopes?: ApiTokenScope[];
 }
 
 export interface AccessTokenClaims {

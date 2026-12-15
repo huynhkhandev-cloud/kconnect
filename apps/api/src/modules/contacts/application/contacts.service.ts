@@ -351,6 +351,9 @@ export class ContactsService {
     id: string,
   ): Promise<{ contact: ContactEntity; recentTickets: ContactRecentTicketSummary[] }> {
     const contact = await this.getContactById(id);
+    if (actor.authType === 'api_token' && !actor.apiTokenScopes?.includes('tickets:read')) {
+      return { contact, recentTickets: [] };
+    }
     const recentTickets = await this.ticketsLookup.findRecentTicketsForContact(
       contact.id,
       actor,

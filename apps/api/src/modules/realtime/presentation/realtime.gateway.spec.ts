@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
+import { liveBoardSchema } from '@kconnect/shared';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import type {
   AuthTokensResponse,
@@ -9,7 +11,9 @@ import type {
   RealtimeAck,
   TeamResponse,
   TicketMessageResponse,
+  TicketResponse,
 } from '@kconnect/shared';
+import { Types } from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { io, type Socket as ClientSocket } from 'socket.io-client';
 import request from 'supertest';
@@ -17,6 +21,7 @@ import type { App } from 'supertest/types';
 import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
 import { signWidgetSessionToken } from '../../../common/auth/widget-session-token.util';
+import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
 import {
   startTestMongoReplSet,
@@ -84,6 +89,8 @@ describe('NFR-REL-002, NFR-REL-003 & T1.5.1..T1.5.7 Realtime Socket.IO gateways 
   let jwtSecret: string;
 
   let adminToken: string;
+  let managerToken: string;
+  let managerId: string;
   let agentAToken: string;
   let agentBToken: string;
   let agentAId: string;
@@ -161,6 +168,15 @@ describe('NFR-REL-002, NFR-REL-003 & T1.5.1..T1.5.7 Realtime Socket.IO gateways 
       role: 'admin',
       status: 'active',
     });
+    const manager = await userRepo.create({
+      email: 'manager@rt.test',
+      fullName: 'RT Manager',
+      passwordHash: pw,
+      role: 'manager',
+      status: 'active',
+    });
+    managerId = manager.id;
+    managerToken = (await loginAs('manager@rt.test', 'StrongPass123!')).access_token;
     const agentA = await userRepo.create({
       email: 'agenta@rt.test',
       fullName: 'RT Agent A',
@@ -384,6 +400,110 @@ describe('NFR-REL-002, NFR-REL-003 & T1.5.1..T1.5.7 Realtime Socket.IO gateways 
       agentBSock.close();
       widget1Sock.close();
       widget2Sock.close();
+    }
+  });
+
+  it('FR-RPT-005 restricts live supervision, pushes updates and audits versioned take-overs', async () => {
+    const server = app.getHttpServer();
+    const board = '/api/v1/live/board';
+    const manager = 'Bearer ' + managerToken;
+    const agent = 'Bearer ' + agentAToken;
+    await request(server).get(board).set('Authorization', agent).expect(403);
+    await request(server)
+      .get(board)
+      .set('Authorization', 'Bearer ' + adminToken)
+      .expect(200);
+    await request(server)
+      .get(board + '?view=wrong')
+      .set('Authorization', manager)
+      .expect(400);
+    const supervisor = await connectSocket(baseUrl + '/agent', { auth: { token: managerToken } });
+    const ordinary = await connectSocket(baseUrl + '/agent', { auth: { token: agentBToken } });
+    const agentBoardEvents: unknown[] = [];
+    ordinary.on('board.updated', (payload) => agentBoardEvents.push(payload));
+    try {
+      const created = await request(server)
+        .post('/api/v1/tickets')
+        .set('Authorization', manager)
+        .send({
+          contact_id: contact2Id,
+          channel_id: channelId,
+          team_id: null,
+          subject: 'Live queue check',
+          message: 'Need help',
+        })
+        .expect(201);
+      const ticket = (created.body as ApiSuccess<TicketResponse>).data;
+      const id = new Types.ObjectId(ticket.id);
+      const tickets = mongo.connection.collection('tickets');
+      await tickets.updateOne(
+        { _id: id },
+        { $set: { 'sla.status': 'at_risk', assignee_id: null, queued_at: new Date() } },
+      );
+      const signal = waitForEvent(supervisor, 'board.updated');
+      await app.get(EventEmitter2).emitAsync(DOMAIN_EVENTS.SLA_AT_RISK, {
+        ticketId: ticket.id,
+        ticketCode: ticket.code,
+        teamId: null,
+        assigneeId: null,
+        status: 'at_risk',
+        target: 'resolution',
+        dueAt: new Date(),
+      });
+      await signal;
+      const getBoard = async (view: string) => {
+        const res = await request(server)
+          .get(board + '?view=' + view)
+          .set('Authorization', manager)
+          .expect(200);
+        return liveBoardSchema.parse((res.body as ApiSuccess<unknown>).data);
+      };
+      const queue = await getBoard('queue');
+      expect(queue.totals.queue).toBeGreaterThanOrEqual(1);
+      expect(queue.tickets.some((t) => t.id === ticket.id)).toBe(true);
+      const risk = await getBoard('at_risk');
+      expect(risk.totals.at_risk).toBeGreaterThanOrEqual(1);
+      expect(risk.agents.find((a) => a.id === agentAId)).toMatchObject({ full_name: 'RT Agent A' });
+      expect(JSON.stringify(risk)).not.toContain('password_hash');
+      const row = risk.tickets.find((t) => t.id === ticket.id)!;
+      const path = '/api/v1/live/tickets/' + ticket.id + '/assign';
+      const body = { assignee_id: managerId, expected_version: row.version };
+      await request(server).post(path).set('Authorization', agent).send(body).expect(403);
+      await request(server)
+        .post(path)
+        .set('Authorization', manager)
+        .send({ assignee_id: managerId })
+        .expect(400);
+      const changed = waitForEvent(supervisor, 'board.updated');
+      await request(server).post(path).set('Authorization', manager).send(body).expect(200);
+      await changed;
+      await request(server).post(path).set('Authorization', manager).send(body).expect(409);
+      const assigned = await getBoard('at_risk');
+      expect(assigned.agents.find((a) => a.id === managerId)?.open_ticket_count).toBeGreaterThan(0);
+      expect((await getBoard('queue')).tickets.some((t) => t.id === ticket.id)).toBe(false);
+      const taken = assigned.tickets.find((t) => t.id === ticket.id)!;
+      expect(taken.assignee_id).toBe(managerId);
+      await request(server)
+        .post(path)
+        .set('Authorization', manager)
+        .send({ assignee_id: agentAId, expected_version: taken.version })
+        .expect(200);
+      const audit = await mongo.connection
+        .collection('audit_logs')
+        .find({ entity_id: ticket.id, action: 'ticket.supervisor_assigned' })
+        .toArray();
+      expect(audit).toHaveLength(2);
+      expect(audit).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            changes: { before: { assignee_id: null }, after: { assignee_id: managerId } },
+          }),
+        ]),
+      );
+      expect(agentBoardEvents).toEqual([]);
+    } finally {
+      supervisor.disconnect();
+      ordinary.disconnect();
     }
   });
 

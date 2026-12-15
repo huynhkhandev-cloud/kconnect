@@ -1,9 +1,9 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { Permission, UserRole } from '@kconnect/shared';
+import type { ApiTokenScope, Permission, UserRole } from '@kconnect/shared';
 import type { Request } from 'express';
 import { AppError } from '../errors/app-error.util';
-import { IS_PUBLIC_KEY, PERMISSIONS_KEY, ROLES_KEY } from './auth.decorator';
+import { API_TOKEN_SCOPES_KEY, IS_PUBLIC_KEY, PERMISSIONS_KEY, ROLES_KEY } from './auth.decorator';
 import type { AuthenticatedUser } from './auth-user.types';
 
 interface AuthenticatedRequest extends Request {
@@ -36,6 +36,19 @@ export class RolesGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const user = request.user;
+
+    if (user?.authType === 'api_token') {
+      const scopes = this.reflector.get<ApiTokenScope[]>(
+        API_TOKEN_SCOPES_KEY,
+        context.getHandler(),
+      );
+      if (!scopes?.length || !scopes.every((scope) => user.apiTokenScopes?.includes(scope))) {
+        throw new AppError('forbidden', 'API token lacks required scope for this endpoint');
+      }
+    }
+
     if (
       (!requiredRoles || requiredRoles.length === 0) &&
       (!requiredPermissions || requiredPermissions.length === 0)
@@ -43,8 +56,6 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const user = request.user;
     if (!user) {
       throw new AppError('unauthenticated', 'Authentication required');
     }

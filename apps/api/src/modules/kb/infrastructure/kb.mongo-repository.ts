@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { KbArticleStatus } from '@kconnect/shared';
-import { Model, Types } from 'mongoose';
+import { Model, trusted, Types } from 'mongoose';
 import type { ArticleCategoryEntity, ArticleEntity } from '../domain/kb.entity';
 import type {
   CreateArticleRecord,
@@ -129,7 +129,7 @@ export class KbMongoRepository implements KbRepository {
 
     if (filter.q && filter.q.trim().length > 0) {
       const rx = new RegExp(escapeRegexLiteral(filter.q.trim()), 'i');
-      query.$or = [{ title: rx }, { excerpt: rx }, { body_markdown: rx }, { tags: rx }];
+      query.$or = trusted([{ title: rx }, { excerpt: rx }, { body_markdown: rx }, { tags: rx }]);
     }
 
     const docs = await this.articleModel

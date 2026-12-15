@@ -60,6 +60,7 @@ Join rules are server-enforced: an agent may only join `ticket:*` rooms for tick
 | `ticket.queue_changed` | `team:{id}` | `{team_id, queue_length}` |
 | `sla.at_risk` / `sla.breached` | `team:{id}`, `user:{assignee}` | `{ticket_id, kind: 'first_response'|'resolution', due_at}` |
 | `notification.created` | `user:{id}` | `{notification}` |
+| `board.updated` | `board` | `{ticket_id: string or null}` invalidates the live snapshot and matching open conversation. Refresh on reconnect and presence changes. |
 | `presence.changed` | `team:{id}`, `board` | `{user_id, availability, changed_at}` |
 | `contact.updated` | `ticket:{id}` | `{contact_id, changes}` |
 | `session.revoked` | `user:{id}` | `{reason}` — client must log out |

@@ -195,7 +195,8 @@ State machine (enforced in `Ticket.changeStatus`):
 | `GET /reports/agents` | M | Per-agent volume, response, CSAT, load |
 | `GET /reports/csat` | M | Distribution and comments |
 | `GET /reports/export` | M | `?report=…&format=csv` |
-| `GET /live/board` | M | Queue, presence, at-risk (also pushed via socket) |
+| `GET /live/board` | M | Active ticket totals, presence, workload and ticket summaries. Filter with `view=active\|queue\|at_risk\|breached`, `page` and `limit` (default 30, maximum 100). |
+| `POST /live/tickets/{id}/assign` | M | Reassign with `{assignee_id, expected_version}`. Use the current user ID for take-over. Records `ticket.supervisor_assigned` and returns 409 on a stale version. |
 
 ### 2.11 Audit
 
@@ -224,6 +225,26 @@ Public-ish API used only by the widget; authenticated by the channel `public_tok
 | `GET /health` | Liveness: `{status:'ok'}` |
 | `GET /ready` | Readiness: checks MongoDB (and Redis if enabled) |
 | `GET /version` | Build info |
+
+### 2.14 Integrations (FR-INT-001, FR-INT-002)
+
+Admins manage integrations in Settings → API Tokens & Webhooks. Use an admin session for the following routes.
+
+| Path | Operation |
+|------|-----------|
+| `GET /integrations/api-tokens` | List prefixes, scopes, last use, expiry and revocation |
+| `POST /integrations/api-tokens` | Supply `name`, `scopes` and optional `expires_in_days` (1–365). Save `plain_token` from this response. |
+| `DELETE /integrations/api-tokens/{id}` | Revoke a token immediately |
+| `GET /integrations/webhooks` | List endpoints and subscriptions |
+| `POST /integrations/webhooks` | Supply `name`, public HTTPS `url`, `events` and optional `is_active`. Save the returned `signing_secret`. |
+| `PATCH /integrations/webhooks/{id}` | Update endpoint settings or pause delivery |
+| `DELETE /integrations/webhooks/{id}` | Remove an endpoint |
+| `POST /integrations/webhooks/{id}/test` | Send one signed test ping |
+| `GET /integrations/webhooks/{id}/deliveries` | Latest 50 deliveries, attempts, HTTP status and next retry. Logs expire after 30 days. |
+
+Integrators send `Authorization: Bearer kc_live_…`. Each token shares one `RATE_LIMIT_GENERAL_PER_MIN` allowance across routes. Read scopes are `tickets:read`, `contacts:read`, `reports:read` and `kb:read`. Contact ticket history needs both contact and ticket read scopes. `tickets:write` and `contacts:write` authorize individual mutations. Bulk actions, merges and administration require dashboard authentication.
+
+Subscribe to `ticket.created`, `ticket.updated`, `ticket.assigned`, `ticket.status_changed`, `message.created` (public messages), `sla.at_risk` or `sla.breached`. Verify `X-KConnect-Signature` against `sha256=` followed by the lowercase hex HMAC-SHA256 of the exact request bytes using the signing secret. Deduplicate by `X-KConnect-Delivery-Id`. Acknowledge with 2xx within 8 seconds. Failed deliveries retry after 30, 120, 480 and 1,920 seconds at the next scheduler poll.
 
 ## 3. Error codes
 

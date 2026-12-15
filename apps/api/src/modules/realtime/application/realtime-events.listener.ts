@@ -39,6 +39,23 @@ export class RealtimeEventsListener {
   ) {}
 
   @OnEvent(DOMAIN_EVENTS.TICKET_CREATED)
+  @OnEvent(DOMAIN_EVENTS.TICKET_UPDATED)
+  @OnEvent(DOMAIN_EVENTS.TICKET_ASSIGNED)
+  @OnEvent(DOMAIN_EVENTS.TICKET_STATUS_CHANGED)
+  @OnEvent(DOMAIN_EVENTS.MESSAGE_CREATED)
+  @OnEvent(DOMAIN_EVENTS.ROUTING_NO_AGENT_AVAILABLE)
+  @OnEvent(DOMAIN_EVENTS.SLA_AT_RISK)
+  @OnEvent(DOMAIN_EVENTS.SLA_BREACHED)
+  @OnEvent(DOMAIN_EVENTS.SLA_MET)
+  @OnEvent(DOMAIN_EVENTS.USER_CAPACITY_CHANGED)
+  @OnEvent(DOMAIN_EVENTS.USER_DISABLED)
+  handleBoardUpdate(event: { ticketId?: string }): void {
+    this.emitter.emitToAgentRooms([BOARD_ROOM], 'board.updated', {
+      ticket_id: event.ticketId ?? null,
+    });
+  }
+
+  @OnEvent(DOMAIN_EVENTS.TICKET_CREATED)
   handleTicketCreated(event: TicketCreatedEvent): void {
     const rooms: string[] = [BOARD_ROOM];
     if (event.teamId) rooms.push(teamRoom(event.teamId));

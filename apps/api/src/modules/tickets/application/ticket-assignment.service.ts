@@ -10,6 +10,7 @@ import {
   type TicketTransferredEvent,
   type TicketUpdatedEvent,
 } from '../../../common/events/domain-events.constants';
+import type { HttpAuditContext } from '../../../common/http/request-audit.util';
 import { CONTACT_REPOSITORY, type ContactRepository } from '../../contacts';
 import { TEAM_REPOSITORY, type TeamRepository } from '../../teams';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
@@ -99,8 +100,12 @@ export class TicketAssignmentService {
     ticketId: string,
     input: AssignTicketRequest,
     automationCtx?: { ruleId: string; depth: number; chainId: string },
+    supervision?: HttpAuditContext,
   ): Promise<HydratedTicketResult> {
     const visible = await this.ticketsService.getVisibleTicketEntity(actor, ticketId);
+    if (supervision && !isOpenForLoadCount(visible.status)) {
+      throw new AppError('invalid_status_transition', 'Supervision requires an active ticket');
+    }
     const activityActorType: 'user' | 'automation' = automationCtx ? 'automation' : 'user';
     const activityActorId = automationCtx ? automationCtx.ruleId : actor.id;
 
@@ -126,6 +131,20 @@ export class TicketAssignmentService {
       assignedAt: targetAssigneeId ? now : null,
       queuedAt: targetAssigneeId ? null : now,
       openIfNew: targetAssigneeId !== null,
+      supervisorAudit: supervision
+        ? {
+            ...supervision,
+            actorType: 'user',
+            actorId: actor.id,
+            action: 'ticket.supervisor_assigned',
+            entityType: 'ticket',
+            entityId: visible.id,
+            changes: {
+              before: { assignee_id: visible.assigneeId },
+              after: { assignee_id: targetAssigneeId },
+            },
+          }
+        : undefined,
     });
 
     if (updated.assigneeId) {

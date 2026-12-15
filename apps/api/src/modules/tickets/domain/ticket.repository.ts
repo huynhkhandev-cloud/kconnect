@@ -1,5 +1,7 @@
 import type {
   ChannelType,
+  LiveBoard,
+  LiveBoardQuery,
   MessageSenderType,
   SlaStatus,
   TicketCountsResponse,
@@ -9,6 +11,7 @@ import type {
   TicketView,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import type { AuditRecordEvent } from '../../../common/events/domain-events.constants';
 import type { TicketEntity, TicketSlaStateEntity, TicketSourceMetaEntity } from './ticket.entity';
 import type { CreateTicketActivityInput, TicketActivityEntity } from './ticket-activity.entity';
 
@@ -104,6 +107,7 @@ export interface AtomicAssignmentUpdateInput {
   assignedAt: Date | null;
   queuedAt: Date | null;
   openIfNew?: boolean;
+  supervisorAudit?: AuditRecordEvent;
 }
 
 export interface AtomicAssignmentUpdateResult {
@@ -111,7 +115,14 @@ export interface AtomicAssignmentUpdateResult {
   updated: TicketEntity;
 }
 
+export interface LiveTicketSnapshot {
+  totals: LiveBoard['totals'];
+  tickets: LiveBoard['tickets'];
+  loads: Map<string, number>;
+}
+
 export interface TicketRepository {
+  liveSnapshot(query: LiveBoardQuery): Promise<LiveTicketSnapshot>;
   nextTicketCode(): Promise<string>;
   findTicketByClientMessageId(
     contactId: string,

@@ -17,6 +17,6 @@ import { AuditLogsController } from './presentation/audit-logs.controller';
     },
     RecordAuditListener,
   ],
-  exports: [AUDIT_LOG_REPOSITORY],
+  exports: [AUDIT_LOG_REPOSITORY, AuditLogMongoRepository],
 })
 export class AuditModule {}

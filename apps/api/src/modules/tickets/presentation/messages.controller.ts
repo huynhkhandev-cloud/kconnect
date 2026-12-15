@@ -21,7 +21,7 @@ import {
   type TicketMessageResponse,
 } from '@kconnect/shared';
 import type { Response } from 'express';
-import { CurrentUser } from '../../../common/auth/auth.decorator';
+import { AllowApiToken, CurrentUser } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { withCursorMeta, type PaginatedResult } from '../../../common/http/envelope.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
@@ -33,6 +33,7 @@ export class MessagesController {
   constructor(private readonly messagesService: MessagesService) {}
 
   @Get('messages')
+  @AllowApiToken('tickets:read')
   async listMessages(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
@@ -52,6 +53,7 @@ export class MessagesController {
   }
 
   @Post('messages')
+  @AllowApiToken('tickets:write')
   async sendMessage(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
@@ -64,6 +66,7 @@ export class MessagesController {
   }
 
   @Post('read')
+  @AllowApiToken('tickets:write')
   @HttpCode(HttpStatus.OK)
   async markRead(
     @CurrentUser() actor: AuthenticatedUser,

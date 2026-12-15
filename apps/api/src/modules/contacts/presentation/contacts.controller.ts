@@ -27,7 +27,7 @@ import {
   type UpdateContactRequest,
 } from '@kconnect/shared';
 import type { Request } from 'express';
-import { CurrentUser, Roles } from '../../../common/auth/auth.decorator';
+import { AllowApiToken, CurrentUser, Roles } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import {
   withCursorMeta,
@@ -44,6 +44,7 @@ export class ContactsController {
   constructor(private readonly contactsService: ContactsService) {}
 
   @Get()
+  @AllowApiToken('contacts:read')
   async listContacts(
     @Query(new ZodValidationPipe(listContactsQuerySchema)) query: ListContactsQuery,
   ): Promise<PaginatedResult<ContactResponse, { page: number; limit: number; total: number }>> {
@@ -56,6 +57,7 @@ export class ContactsController {
   }
 
   @Post()
+  @AllowApiToken('contacts:write')
   @HttpCode(HttpStatus.CREATED)
   async createContact(
     @CurrentUser() actor: AuthenticatedUser,
@@ -71,6 +73,7 @@ export class ContactsController {
   }
 
   @Get(':id')
+  @AllowApiToken('contacts:read')
   async getContact(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
@@ -80,6 +83,7 @@ export class ContactsController {
   }
 
   @Patch(':id')
+  @AllowApiToken('contacts:write')
   async updateContact(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
@@ -96,6 +100,7 @@ export class ContactsController {
   }
 
   @Get(':id/tickets')
+  @AllowApiToken('contacts:read', 'tickets:read')
   async listContactTickets(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,

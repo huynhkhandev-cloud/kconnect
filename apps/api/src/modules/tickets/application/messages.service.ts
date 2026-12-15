@@ -87,7 +87,7 @@ export class MessagesService {
       cursor: query.cursor,
       afterId: query.after_id,
       limit: query.limit,
-      includeInternal: query.include_internal,
+      includeInternal: actor.authType !== 'api_token' && query.include_internal,
     });
   }
 

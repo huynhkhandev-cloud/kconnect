@@ -11,7 +11,7 @@ import {
   type ReportSlaResponse,
 } from '@kconnect/shared';
 import type { Response } from 'express';
-import { Roles } from '../../../common/auth/auth.decorator';
+import { AllowApiToken, Roles } from '../../../common/auth/auth.decorator';
 import { SkipEnvelope } from '../../../common/http/envelope.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { ReportsService } from '../application/reports.service';
@@ -22,6 +22,7 @@ export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get('overview')
+  @AllowApiToken('reports:read')
   getOverview(
     @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQuery,
   ): Promise<ReportOverviewResponse> {
@@ -29,6 +30,7 @@ export class ReportsController {
   }
 
   @Get('response-times')
+  @AllowApiToken('reports:read')
   getResponseTimes(
     @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQuery,
   ): Promise<ReportResponseTimesResponse> {
@@ -36,6 +38,7 @@ export class ReportsController {
   }
 
   @Get('sla')
+  @AllowApiToken('reports:read')
   getSla(
     @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQuery,
   ): Promise<ReportSlaResponse> {
@@ -43,6 +46,7 @@ export class ReportsController {
   }
 
   @Get('agents')
+  @AllowApiToken('reports:read')
   getAgents(
     @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQuery,
   ): Promise<ReportAgentsResponse> {
@@ -50,6 +54,7 @@ export class ReportsController {
   }
 
   @Get('csat')
+  @AllowApiToken('reports:read')
   getCsat(
     @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQuery,
   ): Promise<ReportCsatResponse> {
@@ -58,6 +63,7 @@ export class ReportsController {
 
   @SkipEnvelope()
   @Get('export')
+  @AllowApiToken('reports:read')
   async exportCsv(
     @Query(new ZodValidationPipe(reportExportQuerySchema)) query: ReportExportQuery,
     @Res({ passthrough: true }) res: Response,

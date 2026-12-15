@@ -5,9 +5,11 @@ import {
   type AttachmentLinkerPort,
   type AttachmentOwnershipCheckInput,
 } from '../../common/storage/attachment-linker.port';
+import { AuditModule } from '../audit';
 import { ChannelsModule } from '../channels';
 import { CONTACT_TICKETS_LOOKUP, type ContactTicketsLookupPort } from '../contacts';
 import { TEAM_OPEN_TICKETS_CHECKER, type TeamOpenTicketsChecker } from '../teams';
+import { LiveBoardService } from './application/live-board.service';
 import { MessagesService } from './application/messages.service';
 import { SavedViewsService } from './application/saved-views.service';
 import { TicketAssignmentService } from './application/ticket-assignment.service';
@@ -29,6 +31,7 @@ import {
 } from './infrastructure/schemas/ticket-message.schema';
 import { TicketMongoRepository } from './infrastructure/ticket.mongo-repository';
 import { TicketMessageMongoRepository } from './infrastructure/ticket-message.mongo-repository';
+import { LiveBoardController } from './presentation/live-board.controller';
 import { MessagesController } from './presentation/messages.controller';
 import { SavedViewsController } from './presentation/saved-views.controller';
 import { TicketsController } from './presentation/tickets.controller';
@@ -59,6 +62,7 @@ class BindableAttachmentLinker implements AttachmentLinkerPort, BindablePort<Att
 
 @Module({
   imports: [
+    AuditModule,
     ChannelsModule,
     MongooseModule.forFeature([
       { name: TicketDocument.name, schema: TicketSchema },
@@ -67,8 +71,9 @@ class BindableAttachmentLinker implements AttachmentLinkerPort, BindablePort<Att
       { name: SavedView.name, schema: SavedViewSchema },
     ]),
   ],
-  controllers: [TicketsController, MessagesController, SavedViewsController],
+  controllers: [LiveBoardController, TicketsController, MessagesController, SavedViewsController],
   providers: [
+    LiveBoardService,
     TicketMongoRepository,
     {
       provide: TICKET_REPOSITORY,

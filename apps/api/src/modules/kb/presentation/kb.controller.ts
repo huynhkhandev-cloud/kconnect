@@ -18,7 +18,7 @@ import {
   type KbPublicSuggestQuery,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
-import { CurrentUser, Public, Roles } from '../../../common/auth/auth.decorator';
+import { AllowApiToken, CurrentUser, Public, Roles } from '../../../common/auth/auth.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { KbService } from '../application/kb.service';
 
@@ -66,6 +66,7 @@ export class KbController {
   // ---- Authenticated Dashboard & Agent endpoints ----
 
   @Get('categories')
+  @AllowApiToken('kb:read')
   listCategories() {
     return this.kbService.listCategories();
   }
@@ -99,11 +100,13 @@ export class KbController {
   }
 
   @Get('articles')
+  @AllowApiToken('kb:read')
   listArticles(@Query(new ZodValidationPipe(kbArticleQuerySchema)) query: KbArticleQuery) {
     return this.kbService.listArticles(query);
   }
 
   @Get('articles/:id')
+  @AllowApiToken('kb:read')
   getArticle(@Param('id', new ZodValidationPipe(objectIdSchema)) id: string) {
     return this.kbService.getArticleById(id);
   }

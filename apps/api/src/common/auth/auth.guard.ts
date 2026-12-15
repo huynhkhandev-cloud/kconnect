@@ -1,8 +1,10 @@
 import { CanActivate, ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { ApiTokenScope, Permission } from '@kconnect/shared';
 import type { Request } from 'express';
 import { AppConfigService } from '../config/app-config.service';
 import { AppError } from '../errors/app-error.util';
+import { isApiToken, type AuthenticatedApiToken } from './api-token-lookup.port';
 import { IS_PUBLIC_KEY } from './auth.decorator';
 import type { AuthenticatedUser } from './auth-user.types';
 import { AUTH_USER_LOOKUP, type AuthUserLookupPort } from './auth-user-lookup.port';
@@ -11,6 +13,32 @@ import { getPermissionsForRole } from './permission-matrix.constants';
 
 interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
+  apiToken?: AuthenticatedApiToken;
+}
+
+function mapApiTokenScopesToPermissions(scopes: ApiTokenScope[]): Permission[] {
+  const perms = new Set<Permission>();
+  for (const scope of scopes) {
+    if (scope === 'tickets:read') {
+      perms.add('tickets:read');
+      perms.add('tickets:read_all');
+    } else if (scope === 'tickets:write') {
+      perms.add('tickets:read');
+      perms.add('tickets:read_all');
+      perms.add('tickets:reply');
+      perms.add('tickets:note');
+      perms.add('tickets:claim');
+      perms.add('tickets:assign');
+    } else if (scope === 'contacts:read') {
+      perms.add('contacts:read');
+    } else if (scope === 'contacts:write') {
+      perms.add('contacts:read');
+      perms.add('contacts:write');
+    } else if (scope === 'reports:read') {
+      perms.add('reports:read');
+    }
+  }
+  return Array.from(perms);
 }
 
 @Injectable()
@@ -45,6 +73,27 @@ export class AuthGuard implements CanActivate {
     const token = authHeader.slice('Bearer '.length).trim();
     if (!token) {
       throw new AppError('unauthenticated', 'Authentication required');
+    }
+
+    if (isApiToken(token)) {
+      const apiToken = request.apiToken;
+      if (!apiToken) {
+        throw new AppError('unauthenticated', 'Invalid, revoked, or expired API token');
+      }
+      const owner = await this.userLookup?.findAuthSnapshotById(apiToken.createdByUserId);
+      if (owner?.status !== 'active' || owner.role !== 'admin') {
+        throw new AppError('unauthenticated', 'API token issuer is no longer an active admin');
+      }
+      request.user = {
+        id: apiToken.createdByUserId,
+        role: 'manager',
+        sid: `api_token:${apiToken.id}`,
+        permissions: mapApiTokenScopesToPermissions(apiToken.scopes),
+        teamMemberships: [],
+        authType: 'api_token',
+        apiTokenScopes: apiToken.scopes,
+      };
+      return true;
     }
 
     const claims = verifyAccessToken(token, this.config.get('JWT_ACCESS_SECRET'));
