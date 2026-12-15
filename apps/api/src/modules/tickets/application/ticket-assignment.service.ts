@@ -98,8 +98,11 @@ export class TicketAssignmentService {
     actor: AuthenticatedUser,
     ticketId: string,
     input: AssignTicketRequest,
+    automationCtx?: { ruleId: string; depth: number; chainId: string },
   ): Promise<HydratedTicketResult> {
     const visible = await this.ticketsService.getVisibleTicketEntity(actor, ticketId);
+    const activityActorType: 'user' | 'automation' = automationCtx ? 'automation' : 'user';
+    const activityActorId = automationCtx ? automationCtx.ruleId : actor.id;
 
     const targetAssigneeId = input.assignee_id;
     const isSelfAssign = targetAssigneeId === actor.id;
@@ -132,8 +135,8 @@ export class TicketAssignmentService {
     await this.ticketRepo.recordActivity({
       ticketId: updated.id,
       type: 'assigned',
-      actorType: 'user',
-      actorId: actor.id,
+      actorType: activityActorType,
+      actorId: activityActorId,
       payload: {
         from_assignee_id: previous.assigneeId,
         to_assignee_id: updated.assigneeId,
@@ -146,9 +149,16 @@ export class TicketAssignmentService {
       teamId: updated.teamId,
       assigneeId: updated.assigneeId,
       previousAssigneeId: previous.assigneeId,
-      actorId: actor.id,
+      actorType: activityActorType,
+      actorId: activityActorId,
+      ...(automationCtx
+        ? {
+            automationDepth: automationCtx.depth + 1,
+            automationChainId: automationCtx.chainId,
+          }
+        : {}),
     };
-    this.events.emit(DOMAIN_EVENTS.TICKET_ASSIGNED, assignedEvent);
+    await this.events.emitAsync(DOMAIN_EVENTS.TICKET_ASSIGNED, assignedEvent);
 
     const updatedEvent: TicketUpdatedEvent = {
       ticketId: updated.id,

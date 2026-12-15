@@ -495,6 +495,76 @@ export class MessagesService {
     return updatedIds;
   }
 
+  async sendMessageAsAutomation(input: {
+    ruleId: string;
+    ticketId: string;
+    type: 'text' | 'note';
+    content: string;
+    depth: number;
+    chainId: string;
+  }): Promise<SendMessageResult> {
+    const ticket = await this.ticketRepo.findById(input.ticketId);
+    if (!ticket) {
+      throw new AppError('ticket_not_found', 'Ticket not found');
+    }
+    const isInternal = input.type === 'note';
+    if (!isInternal && ticket.status === 'closed') {
+      throw new AppError(
+        'invalid_status_transition',
+        'Cannot send a public message on a closed ticket',
+      );
+    }
+
+    const { message } = await this.messageRepo.createIdempotent({
+      ticketId: ticket.id,
+      senderType: isInternal ? 'system' : 'bot',
+      senderId: null,
+      type: input.type,
+      content: input.content,
+      isInternal,
+      mentionUserIds: [],
+      attachmentIds: [],
+      clientMessageId: null,
+      metadata: { automation_rule_id: input.ruleId },
+    });
+
+    let latestTicket = ticket;
+    if (!isInternal) {
+      const counterUpdated = await this.ticketRepo.applyPublicMessageCounters(ticket.id, {
+        sentAt: message.createdAt,
+        preview: truncateMessagePreview(message.content),
+        senderType: 'bot',
+        incrementUnreadContact: 1,
+      });
+      if (counterUpdated) {
+        latestTicket = counterUpdated;
+      }
+    }
+
+    const event: MessageCreatedEvent = {
+      ticketId: latestTicket.id,
+      teamId: latestTicket.teamId,
+      assigneeId: latestTicket.assigneeId,
+      contactId: latestTicket.contactId,
+      messageId: message.id,
+      senderType: message.senderType,
+      senderId: message.senderId,
+      type: message.type,
+      content: message.content,
+      isInternal: message.isInternal,
+      mentionUserIds: message.mentionUserIds,
+      attachmentIds: message.attachmentIds,
+      clientMessageId: message.clientMessageId,
+      deliveryStatus: message.deliveryStatus,
+      createdAt: message.createdAt,
+      automationDepth: input.depth + 1,
+      automationChainId: input.chainId,
+    };
+    this.events.emit(DOMAIN_EVENTS.MESSAGE_CREATED, event);
+
+    return { message, ticket: latestTicket, isDuplicate: false };
+  }
+
   private emitMessageCreated(ticket: TicketEntity, message: TicketMessageEntity): void {
     const event: MessageCreatedEvent = {
       ticketId: ticket.id,

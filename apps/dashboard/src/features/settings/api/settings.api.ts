@@ -1,9 +1,14 @@
 import type {
   AppSettingResponse,
   AuditLogResponse,
+  AutomationRuleResponse,
+  AutomationRunResponse,
+  AutomationTemplateResponse,
+  AutomationTestResponse,
   BusinessHoursResponse,
   CannedResponseDto,
   CategoryResponse,
+  CreateAutomationRuleRequest,
   CreateBusinessHoursRequest,
   CreateCannedResponseRequest,
   CreateCategoryRequest,
@@ -22,6 +27,8 @@ import type {
   TagResponse,
   TeamMemberRole,
   TeamResponse,
+  TestAutomationRuleRequest,
+  UpdateAutomationRuleRequest,
   UpdateBusinessHoursRequest,
   UpdateCannedResponseRequest,
   UpdateCategoryRequest,
@@ -305,4 +312,50 @@ export function updateSlaPolicy(
 
 export function deleteSlaPolicy(id: string): Promise<{ deleted: true }> {
   return apiClient.request<{ deleted: true }>(`/sla-policies/${id}`, { method: 'DELETE' });
+}
+
+// Automation Rules (S3.1)
+export function listAutomationRules(): Promise<AutomationRuleResponse[]> {
+  return apiClient.request<AutomationRuleResponse[]>('/automation-rules');
+}
+
+export function listAutomationTemplates(): Promise<AutomationTemplateResponse[]> {
+  return apiClient.request<AutomationTemplateResponse[]>('/automation-rules/templates');
+}
+
+export function createAutomationRule(
+  payload: CreateAutomationRuleRequest,
+): Promise<AutomationRuleResponse> {
+  return apiClient.request<AutomationRuleResponse>('/automation-rules', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateAutomationRule(
+  id: string,
+  payload: UpdateAutomationRuleRequest,
+): Promise<AutomationRuleResponse> {
+  return apiClient.request<AutomationRuleResponse>(`/automation-rules/${id}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deleteAutomationRule(id: string): Promise<{ deleted: true }> {
+  return apiClient.request<{ deleted: true }>(`/automation-rules/${id}`, { method: 'DELETE' });
+}
+
+export function listAutomationRuns(id: string, limit = 30): Promise<AutomationRunResponse[]> {
+  return apiClient.request<AutomationRunResponse[]>(`/automation-rules/${id}/runs?limit=${limit}`);
+}
+
+export function testAutomationRule(
+  id: string,
+  payload: TestAutomationRuleRequest,
+): Promise<AutomationTestResponse> {
+  return apiClient.request<AutomationTestResponse>(`/automation-rules/${id}/test`, {
+    method: 'POST',
+    body: payload,
+  });
 }

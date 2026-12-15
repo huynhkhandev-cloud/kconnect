@@ -45,7 +45,7 @@ export class SlaEngineService {
     private readonly events: EventEmitter2,
   ) {}
 
-  @OnEvent(DOMAIN_EVENTS.TICKET_CREATED)
+  @OnEvent(DOMAIN_EVENTS.TICKET_CLASSIFIED)
   async handleTicketCreated(event: TicketCreatedEvent): Promise<void> {
     try {
       await this.initializeSlaForTicket(event.ticketId);

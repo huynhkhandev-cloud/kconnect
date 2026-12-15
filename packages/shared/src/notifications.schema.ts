@@ -7,6 +7,7 @@ export const NOTIFICATION_TYPES = [
   'new_message',
   'sla_at_risk',
   'sla_breached',
+  'automation_alert',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

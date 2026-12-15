@@ -12,6 +12,7 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Zap,
 } from 'lucide-react';
 import { Can } from '@/features/auth/components/Can';
 
@@ -52,6 +53,14 @@ const SETTINGS_CARDS = [
     description:
       'Build condition-based team routing rules, reorder priority, and dry-run assignments.',
     icon: GitBranch,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/automation',
+    title: 'Automation Rules',
+    description:
+      'Create event-driven workflows, enable templates, test dry runs, and review execution logs.',
+    icon: Zap,
     permission: 'settings:write' as const,
   },
   {

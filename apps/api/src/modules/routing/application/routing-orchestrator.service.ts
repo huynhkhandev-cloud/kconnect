@@ -54,7 +54,7 @@ export class RoutingOrchestratorService {
     private readonly events: EventEmitter2,
   ) {}
 
-  @OnEvent(DOMAIN_EVENTS.TICKET_CREATED)
+  @OnEvent(DOMAIN_EVENTS.TICKET_CLASSIFIED)
   async handleTicketCreated(event: TicketCreatedEvent): Promise<void> {
     try {
       await this.routeCreatedTicket(event);
@@ -178,8 +178,10 @@ export class RoutingOrchestratorService {
       },
     };
 
+    const automationSetTeamId =
+      ticket.teamId && ticket.teamId !== (channel?.defaultTeamId ?? null) ? ticket.teamId : null;
     const decision = await this.rulesService.selectTeam({
-      explicitTeamId: event.explicitTeamId ?? null,
+      explicitTeamId: event.explicitTeamId ?? automationSetTeamId,
       channelDefaultTeamId: channel?.defaultTeamId ?? null,
       context,
     });

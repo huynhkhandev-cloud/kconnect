@@ -1233,6 +1233,19 @@ export class TicketMongoRepository
     return updated ? mapTicketDocToEntity(updated) : null;
   }
 
+  async findIdleTickets(cutoff: Date, limit: number): Promise<TicketEntity[]> {
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      status: trusted({ $ne: 'closed' }),
+      last_message_at: trusted({ $lte: cutoff }),
+    });
+    const docs = await this.ticketModel
+      .find(filter)
+      .sort({ last_message_at: 1 })
+      .limit(limit)
+      .exec();
+    return docs.map(mapTicketDocToEntity);
+  }
+
   async reassignTicketsForMergedContact(
     sourceContactId: string,
     targetContactId: string,

@@ -10,6 +10,8 @@ export const DOMAIN_EVENTS = {
   CONTACT_IDENTIFIED: 'contact.identified',
   CONTACT_UPDATED: 'contact.updated',
   TICKET_CREATED: 'ticket.created',
+  TICKET_CLASSIFIED: 'ticket.classified',
+  TICKET_IDLE: 'ticket.idle',
   TICKET_UPDATED: 'ticket.updated',
   TICKET_STATUS_CHANGED: 'ticket.status_changed',
   TICKET_PRIORITY_CHANGED: 'ticket.priority_changed',
@@ -24,6 +26,14 @@ export const DOMAIN_EVENTS = {
   MESSAGE_CREATED: 'message.created',
   MESSAGE_UPDATED: 'message.updated',
 } as const;
+
+export const MAX_AUTOMATION_DEPTH = 5;
+
+export interface AutomationEventMeta {
+  automationDepth?: number;
+  automationChainId?: string;
+  eventId?: string;
+}
 
 export type AuditActorType = 'user' | 'system' | 'contact';
 
@@ -87,7 +97,7 @@ export interface ContactUpdatedEvent {
   changes: Record<string, unknown>;
 }
 
-export interface TicketCreatedEvent {
+export interface TicketCreatedEvent extends AutomationEventMeta {
   ticketId: string;
   code: string;
   teamId: string | null;
@@ -99,6 +109,12 @@ export interface TicketCreatedEvent {
   hasAttachments?: boolean;
   actorType: 'user' | 'contact' | 'system';
   actorId: string | null;
+}
+
+export interface TicketIdleEvent extends AutomationEventMeta {
+  ticketId: string;
+  idleMinutes: number;
+  evaluatedAt: Date;
 }
 
 export interface RoutingTeamSelectedEvent {
@@ -126,7 +142,7 @@ export interface RoutingNoAgentAvailableEvent {
   reason: string;
 }
 
-export interface SlaStatusTransitionEvent {
+export interface SlaStatusTransitionEvent extends AutomationEventMeta {
   ticketId: string;
   ticketCode: string;
   teamId: string | null;
@@ -145,7 +161,7 @@ export interface TicketUpdatedEvent {
   version: number;
 }
 
-export interface TicketStatusChangedEvent {
+export interface TicketStatusChangedEvent extends AutomationEventMeta {
   ticketId: string;
   teamId: string | null;
   assigneeId: string | null;
@@ -158,20 +174,22 @@ export interface TicketStatusChangedEvent {
   actorId: string | null;
 }
 
-export interface TicketPriorityChangedEvent {
+export interface TicketPriorityChangedEvent extends AutomationEventMeta {
   ticketId: string;
   teamId: string | null;
   assigneeId: string | null;
   from: string;
   to: string;
+  actorType?: 'user' | 'system' | 'automation';
   actorId: string | null;
 }
 
-export interface TicketAssignedEvent {
+export interface TicketAssignedEvent extends AutomationEventMeta {
   ticketId: string;
   teamId: string | null;
   assigneeId: string | null;
   previousAssigneeId: string | null;
+  actorType?: 'user' | 'system' | 'automation';
   actorId: string | null;
 }
 
@@ -185,7 +203,7 @@ export interface TicketTransferredEvent {
   actorId: string | null;
 }
 
-export interface MessageCreatedEvent {
+export interface MessageCreatedEvent extends AutomationEventMeta {
   ticketId: string;
   teamId: string | null;
   assigneeId: string | null;

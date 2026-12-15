@@ -172,6 +172,7 @@ export interface TicketRepository {
   ): Promise<TicketEntity | null>;
   countActiveTicketsByAssignee(): Promise<Map<string, number>>;
   findTicketsDueForSlaCheck(now: Date, limit: number): Promise<TicketEntity[]>;
+  findIdleTickets(cutoff: Date, limit: number): Promise<TicketEntity[]>;
   updateSlaState(ticketId: string, sla: TicketSlaStateEntity): Promise<TicketEntity | null>;
   markTicketMerged(sourceId: string, targetId: string, now: Date): Promise<TicketEntity | null>;
   incrementMessageCountForMerge(

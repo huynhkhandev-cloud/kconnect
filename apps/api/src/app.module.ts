@@ -18,6 +18,7 @@ import { MailModule } from './infrastructure/mail/mail.module';
 import { StorageModule } from './infrastructure/storage/storage.module';
 import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
+import { AutomationModule } from './modules/automation';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
 import { FilesModule } from './modules/files';
@@ -49,6 +50,7 @@ import { WidgetModule } from './modules/widget';
     SettingsModule,
     RoutingModule,
     SlaModule,
+    AutomationModule,
     RealtimeModule,
     NotificationsModule,
     WidgetModule,

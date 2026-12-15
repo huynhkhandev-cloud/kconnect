@@ -176,6 +176,7 @@ export class TicketsService {
       actorId: actor.id,
     };
     await this.events.emitAsync(DOMAIN_EVENTS.TICKET_CREATED, createdEvent);
+    await this.events.emitAsync(DOMAIN_EVENTS.TICKET_CLASSIFIED, createdEvent);
 
     const routed = (await this.ticketRepo.findById(ticket.id)) ?? ticket;
     return { ticket: routed, contact };
@@ -272,6 +273,7 @@ export class TicketsService {
       actorId: contact.id,
     };
     await this.events.emitAsync(DOMAIN_EVENTS.TICKET_CREATED, createdEvent);
+    await this.events.emitAsync(DOMAIN_EVENTS.TICKET_CLASSIFIED, createdEvent);
 
     const routed = (await this.ticketRepo.findById(result.ticket.id)) ?? result.ticket;
     return { ticket: routed, firstMessageId: result.firstMessageId };
@@ -347,8 +349,11 @@ export class TicketsService {
     actor: AuthenticatedUser,
     id: string,
     patch: UpdateTicketRequest,
+    automationCtx?: { ruleId: string; depth: number; chainId: string },
   ): Promise<HydratedTicketResult> {
     const existing = await this.getVisibleTicketEntity(actor, id);
+    const activityActorType: 'user' | 'automation' = automationCtx ? 'automation' : 'user';
+    const activityActorId = automationCtx ? automationCtx.ruleId : actor.id;
     const aggregate = new TicketAggregate(existing);
 
     const priorityDiff =
@@ -400,8 +405,8 @@ export class TicketsService {
       await this.ticketRepo.recordActivity({
         ticketId: updated.id,
         type: 'priority_changed',
-        actorType: 'user',
-        actorId: actor.id,
+        actorType: activityActorType,
+        actorId: activityActorId,
         payload: { from: priorityDiff.from, to: priorityDiff.to },
       });
 
@@ -411,7 +416,14 @@ export class TicketsService {
         assigneeId: updated.assigneeId,
         from: priorityDiff.from,
         to: priorityDiff.to,
-        actorId: actor.id,
+        actorType: activityActorType,
+        actorId: activityActorId,
+        ...(automationCtx
+          ? {
+              automationDepth: automationCtx.depth + 1,
+              automationChainId: automationCtx.chainId,
+            }
+          : {}),
       };
       await this.events.emitAsync(DOMAIN_EVENTS.TICKET_PRIORITY_CHANGED, priorityEvent);
     }
@@ -421,8 +433,8 @@ export class TicketsService {
       await this.ticketRepo.recordActivity({
         ticketId: updated.id,
         type: 'category_changed',
-        actorType: 'user',
-        actorId: actor.id,
+        actorType: activityActorType,
+        actorId: activityActorId,
         payload: { from: existing.categoryId, to: updated.categoryId },
       });
     }
@@ -436,8 +448,8 @@ export class TicketsService {
           await this.ticketRepo.recordActivity({
             ticketId: updated.id,
             type: 'tag_added',
-            actorType: 'user',
-            actorId: actor.id,
+            actorType: activityActorType,
+            actorId: activityActorId,
             payload: { tag_id: added },
           });
         }
@@ -447,8 +459,8 @@ export class TicketsService {
           await this.ticketRepo.recordActivity({
             ticketId: updated.id,
             type: 'tag_removed',
-            actorType: 'user',
-            actorId: actor.id,
+            actorType: activityActorType,
+            actorId: activityActorId,
             payload: { tag_id: removed },
           });
         }
@@ -477,8 +489,11 @@ export class TicketsService {
     actor: AuthenticatedUser,
     id: string,
     input: ChangeTicketStatusRequest,
+    automationCtx?: { ruleId: string; depth: number; chainId: string },
   ): Promise<HydratedTicketResult> {
     const existing = await this.getVisibleTicketEntity(actor, id);
+    const activityActorType: 'user' | 'automation' = automationCtx ? 'automation' : 'user';
+    const activityActorId = automationCtx ? automationCtx.ruleId : actor.id;
     if (input.status === 'resolved' && this.customFieldValidator) {
       await this.customFieldValidator.validateAndSanitize({
         entity: 'ticket',
@@ -514,8 +529,8 @@ export class TicketsService {
     await this.ticketRepo.recordActivity({
       ticketId: updated.id,
       type: transition.isReopen ? 'reopened' : 'status_changed',
-      actorType: 'user',
-      actorId: actor.id,
+      actorType: activityActorType,
+      actorId: activityActorId,
       payload: {
         from: transition.from,
         to: transition.to,
@@ -532,8 +547,14 @@ export class TicketsService {
       to: transition.to,
       isReopen: transition.isReopen,
       reason: input.reason ?? null,
-      actorType: 'user',
-      actorId: actor.id,
+      actorType: activityActorType,
+      actorId: activityActorId,
+      ...(automationCtx
+        ? {
+            automationDepth: automationCtx.depth + 1,
+            automationChainId: automationCtx.chainId,
+          }
+        : {}),
     };
     await this.events.emitAsync(DOMAIN_EVENTS.TICKET_STATUS_CHANGED, statusEvent);
 

@@ -17,3 +17,4 @@ export * from './audit.schema';
 export * from './classification.schema';
 export * from './routing.schema';
 export * from './sla.schema';
+export * from './automation.schema';
