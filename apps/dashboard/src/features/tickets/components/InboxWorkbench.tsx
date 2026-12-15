@@ -51,7 +51,10 @@ import {
   getTicketById,
   getTicketCounts,
   listCannedResponses,
+  listCategories,
+  listTags,
   listTeamsForTransfer,
+  listTicketCustomFields,
   listTicketMessages,
   listTickets,
   listUsersForTransfer,
@@ -108,8 +111,13 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
 
   const [activeView, setActiveView] = useState<InboxViewKey>('all');
   const [statusFilter, setStatusFilter] = useState<string>('__all__');
+  const [categoryFilter, setCategoryFilter] = useState<string>('__all__');
+  const [tagFilter, setTagFilter] = useState<string>('__all__');
   const [searchText, setSearchText] = useState('');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(initialTicketId);
+  const [customFieldDrafts, setCustomFieldDrafts] = useState<
+    Record<string, Record<string, unknown>>
+  >({});
   const [composerMode, setComposerMode] = useState<'text' | 'note'>('text');
   const [composerText, setComposerText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<Array<{ id: string; name: string }>>(
@@ -139,13 +147,37 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
     isLoading: ticketsLoading,
     error: ticketsError,
   } = useQuery({
-    queryKey: [...TICKETS_QUERY_KEY, activeView, statusFilter, searchText],
+    queryKey: [
+      ...TICKETS_QUERY_KEY,
+      activeView,
+      statusFilter,
+      categoryFilter,
+      tagFilter,
+      searchText,
+    ],
     queryFn: () =>
       listTickets({
         view: activeView,
         status: statusFilter !== '__all__' ? statusFilter : undefined,
+        category_id: categoryFilter !== '__all__' ? categoryFilter : undefined,
+        tag_ids: tagFilter !== '__all__' ? tagFilter : undefined,
         q: searchText || undefined,
       }),
+  });
+
+  const { data: categories = [] } = useQuery({
+    queryKey: ['inbox-categories'],
+    queryFn: listCategories,
+  });
+
+  const { data: tags = [] } = useQuery({
+    queryKey: ['inbox-tags'],
+    queryFn: listTags,
+  });
+
+  const { data: ticketCustomFields = [] } = useQuery({
+    queryKey: ['inbox-ticket-custom-fields'],
+    queryFn: listTicketCustomFields,
   });
 
   const activeTicketFromList = useMemo(
@@ -298,6 +330,37 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
     }) => updateTicket(ticketId, { priority, expected_version: version }),
     onSuccess: () => {
       refreshTicketQueries();
+    },
+  });
+
+  const classificationMutation = useMutation({
+    mutationFn: ({
+      ticketId,
+      patch,
+    }: {
+      ticketId: string;
+      patch: {
+        category_id?: string | null;
+        tag_ids?: string[];
+        custom_fields?: Record<string, unknown>;
+        expected_version?: number;
+      };
+    }) => updateTicket(ticketId, patch),
+    onSuccess: (updated) => {
+      setCustomFieldDrafts((prev) => {
+        const next = { ...prev };
+        delete next[updated.id];
+        return next;
+      });
+      pushToast({ tone: 'success', title: 'Ticket details saved' });
+      refreshTicketQueries();
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'Save failed',
+        description: err instanceof ApiClientError ? err.message : 'Validation failed',
+      });
     },
   });
 
@@ -542,6 +605,34 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
               className="w-32 text-xs"
             />
           </div>
+
+          {(categories.length > 0 || tags.length > 0) && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <Select
+                ariaLabel="Filter by category"
+                value={categoryFilter}
+                onValueChange={setCategoryFilter}
+                options={[
+                  { value: '__all__', label: 'All categories' },
+                  ...categories.map((c) => ({
+                    value: c.id,
+                    label: `${'— '.repeat(Math.max(0, c.depth - 1))}${c.name}`,
+                  })),
+                ]}
+                className="text-xs"
+              />
+              <Select
+                ariaLabel="Filter by tag"
+                value={tagFilter}
+                onValueChange={setTagFilter}
+                options={[
+                  { value: '__all__', label: 'All tags' },
+                  ...tags.map((t) => ({ value: t.id, label: t.name })),
+                ]}
+                className="text-xs"
+              />
+            </div>
+          )}
         </div>
 
         <div ref={listParentRef} className="flex-1 overflow-y-auto">
@@ -993,6 +1084,177 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                 <p className="truncate font-mono text-[11px] text-[var(--color-ink-secondary)]">
                   {activeTicket.source_meta.page_url}
                 </p>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
+            <h3 className="text-xs font-semibold text-[var(--color-ink)]">Classification</h3>
+            {categories.length > 0 && (
+              <Select
+                label="Category"
+                ariaLabel="Ticket category"
+                value={activeTicket.category_id ?? '__none__'}
+                onValueChange={(val) =>
+                  classificationMutation.mutate({
+                    ticketId: activeTicket.id,
+                    patch: {
+                      category_id: val === '__none__' ? null : val,
+                      expected_version: activeTicket.version,
+                    },
+                  })
+                }
+                options={[
+                  { value: '__none__', label: 'Uncategorized' },
+                  ...categories.map((c) => ({
+                    value: c.id,
+                    label: `${'— '.repeat(Math.max(0, c.depth - 1))}${c.name}`,
+                  })),
+                ]}
+                className="text-xs"
+              />
+            )}
+
+            {tags.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium text-[var(--color-ink-muted)] block">
+                  Tags
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {tags.map((tag) => {
+                    const attached = activeTicket.tag_ids.includes(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => {
+                          const nextTags = attached
+                            ? activeTicket.tag_ids.filter((id) => id !== tag.id)
+                            : [...activeTicket.tag_ids, tag.id];
+                          classificationMutation.mutate({
+                            ticketId: activeTicket.id,
+                            patch: { tag_ids: nextTags, expected_version: activeTicket.version },
+                          });
+                        }}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] cursor-pointer transition-colors',
+                          attached
+                            ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]'
+                            : 'border-[var(--color-border)] text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]',
+                        )}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: tag.color }}
+                        />
+                        {tag.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {ticketCustomFields.length > 0 && (
+              <div className="space-y-2 pt-1">
+                <span className="text-[11px] font-medium text-[var(--color-ink-muted)] block">
+                  Custom fields
+                </span>
+                {ticketCustomFields.map((field) => {
+                  const mergedValues = {
+                    ...activeTicket.custom_fields,
+                    ...(customFieldDrafts[activeTicket.id] ?? {}),
+                  };
+                  const currentVal = mergedValues[field.key];
+                  const updateDraft = (val: unknown) => {
+                    setCustomFieldDrafts((prev) => ({
+                      ...prev,
+                      [activeTicket.id]: {
+                        ...(prev[activeTicket.id] ?? {}),
+                        [field.key]: val,
+                      },
+                    }));
+                  };
+
+                  if (field.type === 'boolean') {
+                    return (
+                      <label
+                        key={field.id}
+                        className="flex items-center justify-between gap-2 text-xs text-[var(--color-ink)]"
+                      >
+                        <span>
+                          {field.label}
+                          {field.is_required_on_resolve ? ' *' : ''}
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(currentVal)}
+                          onChange={(e) => updateDraft(e.target.checked)}
+                        />
+                      </label>
+                    );
+                  }
+
+                  if (field.type === 'select') {
+                    return (
+                      <Select
+                        key={field.id}
+                        label={`${field.label}${field.is_required_on_resolve ? ' *' : ''}`}
+                        value={
+                          typeof currentVal === 'string' && currentVal ? currentVal : '__empty__'
+                        }
+                        onValueChange={(v) => updateDraft(v === '__empty__' ? '' : v)}
+                        options={[
+                          { value: '__empty__', label: 'Select…' },
+                          ...field.options.map((opt) => ({ value: opt, label: opt })),
+                        ]}
+                        className="text-xs"
+                      />
+                    );
+                  }
+
+                  return (
+                    <Input
+                      key={field.id}
+                      label={`${field.label}${field.is_required_on_resolve ? ' *' : ''}`}
+                      type={
+                        field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'
+                      }
+                      value={
+                        currentVal === undefined || currentVal === null ? '' : String(currentVal)
+                      }
+                      onChange={(e) =>
+                        updateDraft(
+                          field.type === 'number'
+                            ? e.target.value === ''
+                              ? ''
+                              : Number(e.target.value)
+                            : e.target.value,
+                        )
+                      }
+                      className="h-8 text-xs"
+                    />
+                  );
+                })}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isLoading={classificationMutation.isPending}
+                  onClick={() =>
+                    classificationMutation.mutate({
+                      ticketId: activeTicket.id,
+                      patch: {
+                        custom_fields: {
+                          ...activeTicket.custom_fields,
+                          ...(customFieldDrafts[activeTicket.id] ?? {}),
+                        },
+                        expected_version: activeTicket.version,
+                      },
+                    })
+                  }
+                >
+                  Save fields
+                </Button>
               </div>
             )}
           </div>

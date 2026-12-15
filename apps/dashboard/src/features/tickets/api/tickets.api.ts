@@ -1,10 +1,13 @@
 import type {
   AttachmentResponse,
   CannedResponseDto,
+  CategoryResponse,
   ContactDetailResponse,
   ContactResponse,
+  CustomFieldDefinitionResponse,
   NotificationResponse,
   SendMessageRequest,
+  TagResponse,
   TeamResponse,
   TicketCountsResponse,
   TicketMessageResponse,
@@ -29,6 +32,8 @@ export function listTickets(params: {
   view?: InboxViewKey;
   status?: string;
   priority?: string;
+  category_id?: string;
+  tag_ids?: string;
   q?: string;
   limit?: number;
   cursor?: string;
@@ -37,10 +42,24 @@ export function listTickets(params: {
   if (params.view) qs.set('view', params.view);
   if (params.status) qs.set('status', params.status);
   if (params.priority) qs.set('priority', params.priority);
+  if (params.category_id) qs.set('category_id', params.category_id);
+  if (params.tag_ids) qs.set('tag_ids', params.tag_ids);
   if (params.q?.trim()) qs.set('q', params.q.trim());
   qs.set('limit', String(params.limit ?? 50));
   if (params.cursor) qs.set('cursor', params.cursor);
   return apiClient.request<TicketResponse[]>(`/tickets?${qs.toString()}`);
+}
+
+export function listCategories(): Promise<CategoryResponse[]> {
+  return apiClient.request<CategoryResponse[]>('/categories');
+}
+
+export function listTags(): Promise<TagResponse[]> {
+  return apiClient.request<TagResponse[]>('/tags');
+}
+
+export function listTicketCustomFields(): Promise<CustomFieldDefinitionResponse[]> {
+  return apiClient.request<CustomFieldDefinitionResponse[]>('/custom-fields?entity=ticket');
 }
 
 export function getTicketCounts(): Promise<TicketCountsResponse> {
@@ -53,7 +72,14 @@ export function getTicketById(ticketId: string): Promise<TicketResponse> {
 
 export function updateTicket(
   ticketId: string,
-  payload: { subject?: string; priority?: TicketPriority; expected_version?: number },
+  payload: {
+    subject?: string;
+    priority?: TicketPriority;
+    category_id?: string | null;
+    tag_ids?: string[];
+    custom_fields?: Record<string, unknown>;
+    expected_version?: number;
+  },
 ): Promise<TicketResponse> {
   return apiClient.request<TicketResponse>(`/tickets/${ticketId}`, {
     method: 'PATCH',

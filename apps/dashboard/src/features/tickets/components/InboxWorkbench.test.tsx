@@ -193,6 +193,9 @@ describe('FR-TKT-007 & FR-TKT-008 / S1.9 InboxWorkbench component tests', () => 
     mockedApi.getContactDetail.mockResolvedValue(MOCK_CONTACT);
     mockedApi.markTicketRead.mockResolvedValue(undefined);
     mockedApi.listCannedResponses.mockResolvedValue(MOCK_CANNED);
+    mockedApi.listCategories.mockResolvedValue([]);
+    mockedApi.listTags.mockResolvedValue([]);
+    mockedApi.listTicketCustomFields.mockResolvedValue([]);
     mockedApi.claimTicket.mockResolvedValue({
       ...MOCK_TICKET,
       assignee_id: '6571a1f2c3d4e5f607182999',

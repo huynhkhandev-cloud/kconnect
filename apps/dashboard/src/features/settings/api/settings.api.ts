@@ -1,14 +1,25 @@
 import type {
+  AppSettingResponse,
   AuditLogResponse,
   BusinessHoursResponse,
   CannedResponseDto,
+  CategoryResponse,
   CreateBusinessHoursRequest,
   CreateCannedResponseRequest,
+  CreateCategoryRequest,
+  CreateCustomFieldRequest,
+  CreateTagRequest,
   CreateUserRequest,
+  CustomFieldDefinitionResponse,
+  CustomFieldEntityType,
+  TagResponse,
   TeamMemberRole,
   TeamResponse,
   UpdateBusinessHoursRequest,
   UpdateCannedResponseRequest,
+  UpdateCategoryRequest,
+  UpdateCustomFieldRequest,
+  UpdateTagRequest,
   UpdateUserRequest,
   UserResponse,
 } from '@kconnect/shared';
@@ -132,4 +143,89 @@ export function listAuditLogs(params: {
   if (params.entity_type?.trim()) qs.set('entity_type', params.entity_type.trim());
   if (params.cursor) qs.set('cursor', params.cursor);
   return apiClient.request<AuditLogResponse[]>(`/audit-logs?${qs.toString()}`);
+}
+
+// Categories (S2.1)
+export function listCategories(includeInactive = false): Promise<CategoryResponse[]> {
+  const suffix = includeInactive ? '?include_inactive=true' : '';
+  return apiClient.request<CategoryResponse[]>(`/categories${suffix}`);
+}
+
+export function createCategory(payload: CreateCategoryRequest): Promise<CategoryResponse> {
+  return apiClient.request<CategoryResponse>('/categories', { method: 'POST', body: payload });
+}
+
+export function updateCategory(
+  id: string,
+  payload: UpdateCategoryRequest,
+): Promise<CategoryResponse> {
+  return apiClient.request<CategoryResponse>(`/categories/${id}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deleteCategory(id: string): Promise<{ deleted: true }> {
+  return apiClient.request<{ deleted: true }>(`/categories/${id}`, { method: 'DELETE' });
+}
+
+// Tags (S2.1)
+export function listTags(q?: string): Promise<TagResponse[]> {
+  const suffix = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+  return apiClient.request<TagResponse[]>(`/tags${suffix}`);
+}
+
+export function createTag(payload: CreateTagRequest): Promise<TagResponse> {
+  return apiClient.request<TagResponse>('/tags', { method: 'POST', body: payload });
+}
+
+export function updateTag(id: string, payload: UpdateTagRequest): Promise<TagResponse> {
+  return apiClient.request<TagResponse>(`/tags/${id}`, { method: 'PATCH', body: payload });
+}
+
+export function deleteTag(id: string): Promise<{ deleted: true }> {
+  return apiClient.request<{ deleted: true }>(`/tags/${id}`, { method: 'DELETE' });
+}
+
+// Custom Fields (S2.1)
+export function listCustomFields(
+  entity?: CustomFieldEntityType,
+): Promise<CustomFieldDefinitionResponse[]> {
+  const suffix = entity ? `?entity=${entity}` : '';
+  return apiClient.request<CustomFieldDefinitionResponse[]>(`/custom-fields${suffix}`);
+}
+
+export function createCustomField(
+  payload: CreateCustomFieldRequest,
+): Promise<CustomFieldDefinitionResponse> {
+  return apiClient.request<CustomFieldDefinitionResponse>('/custom-fields', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateCustomField(
+  id: string,
+  payload: UpdateCustomFieldRequest,
+): Promise<CustomFieldDefinitionResponse> {
+  return apiClient.request<CustomFieldDefinitionResponse>(`/custom-fields/${id}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deleteCustomField(id: string): Promise<{ deleted: true }> {
+  return apiClient.request<{ deleted: true }>(`/custom-fields/${id}`, { method: 'DELETE' });
+}
+
+// App Settings (S2.1 / S2.2)
+export function listAppSettings(): Promise<AppSettingResponse[]> {
+  return apiClient.request<AppSettingResponse[]>('/app-settings');
+}
+
+export function upsertAppSetting(key: string, value: unknown): Promise<AppSettingResponse> {
+  return apiClient.request<AppSettingResponse>(`/app-settings/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    body: { value },
+  });
 }

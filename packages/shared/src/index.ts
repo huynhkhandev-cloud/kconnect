@@ -14,3 +14,4 @@ export * from './business-hours.schema';
 export * from './notifications.schema';
 export * from './widget.schema';
 export * from './audit.schema';
+export * from './classification.schema';

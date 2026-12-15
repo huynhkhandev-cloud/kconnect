@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
   ContactRecentTicketSummary,
@@ -9,6 +9,10 @@ import type {
   UpdateContactRequest,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import {
+  CUSTOM_FIELD_VALIDATOR,
+  type CustomFieldValidatorPort,
+} from '../../../common/classification/custom-field-validator.port';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
 import {
@@ -68,6 +72,9 @@ export class ContactsService {
     private readonly ticketsLookup: ContactTicketsLookupPort,
     private readonly config: AppConfigService,
     private readonly events: EventEmitter2,
+    @Optional()
+    @Inject(CUSTOM_FIELD_VALIDATOR)
+    private readonly customFieldValidator?: CustomFieldValidatorPort,
   ) {}
 
   buildContext(
@@ -271,6 +278,14 @@ export class ContactsService {
       }
     }
 
+    const validatedCustomFields = this.customFieldValidator
+      ? await this.customFieldValidator.validateAndSanitize({
+          entity: 'contact',
+          values: input.custom_fields ?? {},
+          mode: 'create',
+        })
+      : (input.custom_fields ?? {});
+
     const contact = await this.contactRepo.create({
       externalId: input.external_id ?? null,
       name: input.name ?? null,
@@ -278,7 +293,7 @@ export class ContactsService {
       phone: input.phone ?? null,
       avatarUrl: input.avatar_url ?? null,
       locale: input.locale ?? null,
-      customFields: input.custom_fields ?? {},
+      customFields: validatedCustomFields,
       tagIds: input.tag_ids ?? [],
       notes: input.notes ?? '',
     });
@@ -333,10 +348,19 @@ export class ContactsService {
     auditCtx: HttpAuditContext,
   ): Promise<ContactEntity> {
     const existing = await this.getContactById(id);
-    const mergedCustomFields =
+    const rawMergedCustomFields =
       patch.custom_fields !== undefined
         ? { ...existing.customFields, ...patch.custom_fields }
         : undefined;
+    const mergedCustomFields =
+      rawMergedCustomFields !== undefined && this.customFieldValidator
+        ? await this.customFieldValidator.validateAndSanitize({
+            entity: 'contact',
+            values: rawMergedCustomFields,
+            mode: 'update',
+            touchedKeys: Object.keys(patch.custom_fields ?? {}),
+          })
+        : rawMergedCustomFields;
 
     const updated = await this.contactRepo.update(id, {
       name: patch.name,

@@ -4,6 +4,7 @@ import { useAuthStore } from '@/features/auth/store/auth.store';
 import * as settingsApi from '../api/settings.api';
 import { AuditLogViewer } from './AuditLogViewer';
 import { BusinessHoursManager } from './BusinessHoursManager';
+import { ClassificationManager } from './ClassificationManager';
 import { UsersManager } from './UsersManager';
 
 jest.mock('../api/settings.api');
@@ -33,6 +34,23 @@ describe('FR-ADM-001 & E2E-08 / S1.13 Admin Settings role-gating tests', () => {
     ]);
     mockedApi.listUsers.mockResolvedValue([]);
     mockedApi.listBusinessHours.mockResolvedValue([]);
+    mockedApi.listCategories.mockResolvedValue([
+      {
+        id: '6571a1f2c3d4e5f607182910',
+        name: 'Billing',
+        slug: 'billing',
+        parent_id: null,
+        depth: 1,
+        default_team_id: null,
+        position: 0,
+        is_active: true,
+        created_at: '2026-12-15T01:00:00.000Z',
+        updated_at: '2026-12-15T01:00:00.000Z',
+      },
+    ]);
+    mockedApi.listTeams.mockResolvedValue([]);
+    mockedApi.listTags.mockResolvedValue([]);
+    mockedApi.listCustomFields.mockResolvedValue([]);
   });
 
   it('denies regular agents access to AuditLogViewer, UsersManager, and BusinessHoursManager', () => {
@@ -90,5 +108,32 @@ describe('FR-ADM-001 & E2E-08 / S1.13 Admin Settings role-gating tests', () => {
     );
 
     expect(await screen.findByText('user.role_changed')).toBeInTheDocument();
+  });
+
+  it('renders ClassificationManager categories for admins (S2.1)', async () => {
+    useAuthStore.setState({
+      user: {
+        id: '6571a1f2c3d4e5f607182999',
+        email: 'admin@kconnect.dev',
+        full_name: 'Admin Root',
+        avatar_url: null,
+        role: 'admin',
+        status: 'active',
+        availability: 'online',
+        locale: 'en',
+        time_zone: 'Asia/Ho_Chi_Minh',
+      },
+      permissions: ['audit:read', 'users:manage', 'settings:write', 'settings:read'],
+      isHydrated: true,
+    });
+
+    render(
+      <AppProviders initialLocale="en">
+        <ClassificationManager />
+      </AppProviders>,
+    );
+
+    expect(await screen.findByText('billing')).toBeInTheDocument();
+    expect(screen.getAllByText('Billing').length).toBeGreaterThanOrEqual(1);
   });
 });

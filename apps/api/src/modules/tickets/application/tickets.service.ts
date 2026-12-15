@@ -1,15 +1,20 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type {
-  ChangeTicketStatusRequest,
-  CreateTicketRequest,
-  ListTicketsQuery,
-  TicketCountsResponse,
-  TicketPriority,
-  UpdateTicketRequest,
+import {
+  MAX_TAGS_PER_TICKET,
+  type ChangeTicketStatusRequest,
+  type CreateTicketRequest,
+  type ListTicketsQuery,
+  type TicketCountsResponse,
+  type TicketPriority,
+  type UpdateTicketRequest,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { assertResourceAccess, canViewTicket } from '../../../common/auth/resource-policy.util';
+import {
+  CUSTOM_FIELD_VALIDATOR,
+  type CustomFieldValidatorPort,
+} from '../../../common/classification/custom-field-validator.port';
 import { AppError } from '../../../common/errors/app-error.util';
 import {
   DOMAIN_EVENTS,
@@ -62,6 +67,9 @@ export class TicketsService {
     @Inject(USER_REPOSITORY)
     private readonly userRepo: UserRepository,
     private readonly events: EventEmitter2,
+    @Optional()
+    @Inject(CUSTOM_FIELD_VALIDATOR)
+    private readonly customFieldValidator?: CustomFieldValidatorPort,
   ) {}
 
   async createTicketAsAgent(
@@ -90,6 +98,23 @@ export class TicketsService {
       }
     }
 
+    const dedupedTags = Array.from(new Set(input.tag_ids ?? []));
+    if (dedupedTags.length > MAX_TAGS_PER_TICKET) {
+      throw new AppError(
+        'validation_failed',
+        `A ticket can have at most ${MAX_TAGS_PER_TICKET} tags`,
+        [{ field: 'tag_ids', issue: `max ${MAX_TAGS_PER_TICKET} tags allowed` }],
+      );
+    }
+
+    const validatedCustomFields = this.customFieldValidator
+      ? await this.customFieldValidator.validateAndSanitize({
+          entity: 'ticket',
+          values: input.custom_fields ?? {},
+          mode: 'create',
+        })
+      : (input.custom_fields ?? {});
+
     const code = await this.ticketRepo.nextTicketCode();
     const now = new Date();
     const teamId = input.team_id !== undefined ? input.team_id : channel.defaultTeamId;
@@ -104,12 +129,12 @@ export class TicketsService {
       status: assigneeId ? 'open' : 'new',
       priority: input.priority,
       categoryId: input.category_id ?? null,
-      tagIds: input.tag_ids ?? [],
+      tagIds: dedupedTags,
       teamId,
       assigneeId,
       assignedAt: assigneeId ? now : null,
       queuedAt: assigneeId ? null : now,
-      customFields: input.custom_fields ?? {},
+      customFields: validatedCustomFields,
       sourceMeta: {
         ...EMPTY_TICKET_SOURCE_META,
         pageUrl: contact.lastContext.pageUrl,
@@ -188,6 +213,16 @@ export class TicketsService {
       language: contact.locale,
     };
 
+    const validatedCustomFields =
+      this.customFieldValidator && input.customFields && Object.keys(input.customFields).length > 0
+        ? await this.customFieldValidator.validateAndSanitize({
+            entity: 'ticket',
+            values: input.customFields,
+            mode: 'update',
+            touchedKeys: Object.keys(input.customFields),
+          })
+        : (input.customFields ?? {});
+
     const result = await this.ticketRepo.createWithFirstMessage({
       code,
       subject: input.subject?.trim() || deriveTicketSubject(input.message),
@@ -202,7 +237,7 @@ export class TicketsService {
       assigneeId: null,
       assignedAt: null,
       queuedAt: now,
-      customFields: input.customFields ?? {},
+      customFields: validatedCustomFields,
       sourceMeta,
       relatedTicketId: input.relatedTicketId ?? null,
       firstMessage: {
@@ -304,10 +339,29 @@ export class TicketsService {
     const priorityDiff =
       patch.priority !== undefined ? aggregate.changePriority(patch.priority) : null;
 
-    const mergedCustomFields =
+    const dedupedTags =
+      patch.tag_ids !== undefined ? Array.from(new Set(patch.tag_ids)) : undefined;
+    if (dedupedTags && dedupedTags.length > MAX_TAGS_PER_TICKET) {
+      throw new AppError(
+        'validation_failed',
+        `A ticket can have at most ${MAX_TAGS_PER_TICKET} tags`,
+        [{ field: 'tag_ids', issue: `max ${MAX_TAGS_PER_TICKET} tags allowed` }],
+      );
+    }
+
+    const rawMergedCustomFields =
       patch.custom_fields !== undefined
         ? { ...existing.customFields, ...patch.custom_fields }
         : undefined;
+    const mergedCustomFields =
+      rawMergedCustomFields !== undefined && this.customFieldValidator
+        ? await this.customFieldValidator.validateAndSanitize({
+            entity: 'ticket',
+            values: rawMergedCustomFields,
+            mode: 'update',
+            touchedKeys: Object.keys(patch.custom_fields ?? {}),
+          })
+        : rawMergedCustomFields;
 
     const updated = await this.ticketRepo.updateWithOptimisticLock(
       existing.id,
@@ -316,7 +370,7 @@ export class TicketsService {
         subject: patch.subject,
         priority: patch.priority,
         categoryId: patch.category_id,
-        tagIds: patch.tag_ids,
+        tagIds: dedupedTags,
         customFields: mergedCustomFields,
       },
     );
@@ -407,6 +461,13 @@ export class TicketsService {
     input: ChangeTicketStatusRequest,
   ): Promise<HydratedTicketResult> {
     const existing = await this.getVisibleTicketEntity(actor, id);
+    if (input.status === 'resolved' && this.customFieldValidator) {
+      await this.customFieldValidator.validateAndSanitize({
+        entity: 'ticket',
+        values: existing.customFields,
+        mode: 'resolve',
+      });
+    }
     const aggregate = new TicketAggregate(existing);
     const transition = aggregate.changeStatus(input.status, new Date());
     const nextState = aggregate.snapshot();

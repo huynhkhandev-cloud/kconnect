@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import {
   Clock,
+  FolderTree,
   MessageSquareCode,
   MessageSquareQuote,
   ShieldCheck,
@@ -33,6 +34,14 @@ const SETTINGS_CARDS = [
     title: 'Teams',
     description: 'Organize support queues, team leads, and assignment strategies.',
     icon: UsersRound,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/classification',
+    title: 'Classification & Fields',
+    description:
+      'Configure hierarchical categories, colored tags, and ticket/contact custom fields.',
+    icon: FolderTree,
     permission: 'settings:write' as const,
   },
   {
