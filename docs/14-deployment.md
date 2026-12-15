@@ -123,7 +123,7 @@ The API sets `trust proxy` so rate limiting and logs use the real client IP. Sta
 
 - **Migrations** (`migrate-mongo`): run once per release before switching traffic; all changes follow *expand → migrate → contract*: (1) add new fields/indexes while old code still works, (2) deploy code that writes both/reads new, (3) backfill, (4) remove old fields in a later release. This keeps rollbacks safe.
 - **Indexes**: created through migrations (`autoIndex=false` in production); large builds happen off-peak, monitored.
-- **Backups**: rely on the provider's continuous/daily snapshots (retention ≥ 7 days, ideally 35); additionally a weekly logical export (`mongodump`) stored encrypted off-site. **Restore drill** at least quarterly into a scratch database, verifying ticket counts and a sample of messages.
+- **Backups**: rely on the provider's continuous/daily snapshots (retention ≥ 7 days, ideally 35); additionally a weekly logical export (`ops/backup/backup-mongodb.sh`) stored encrypted off-site and nightly upload backups (`ops/backup/backup-uploads.sh`). **Restore drill** (`ops/backup/restore-drill.sh`) runs at least quarterly into a scratch database, verifying ticket counts, sample messages, and RTO (< 15 min) / RPO (≤ 24 h).
 - **Redis**: treat as ephemeral if used for cache/queues only; if BullMQ is used, enable persistence (AOF) and `noeviction`.
 - **Capacity**: watch collection sizes (`ticket_messages` grows fastest), index sizes and slow queries (profiler threshold 100 ms) at the provider dashboard.
 
