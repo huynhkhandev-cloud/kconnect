@@ -9,3 +9,6 @@ export * from './tickets.schema';
 export * from './messages.schema';
 export * from './realtime.schema';
 export * from './files.schema';
+export * from './canned-responses.schema';
+export * from './business-hours.schema';
+export * from './notifications.schema';

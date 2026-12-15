@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { AppConfigService } from '../../common/config/app-config.service';
 import type { MailMessage, MailPort } from '../../common/mail/mail.port';
+import {
+  assertSafeEmailRecipient,
+  sanitizeEmailSubject,
+} from '../../common/mail/mail-templates.util';
 
 @Injectable()
 export class SmtpMailAdapter implements MailPort {
@@ -26,15 +30,18 @@ export class SmtpMailAdapter implements MailPort {
   }
 
   async send(message: MailMessage): Promise<void> {
+    const safeTo = assertSafeEmailRecipient(message.to);
+    const safeSubject = sanitizeEmailSubject(message.subject);
+
     if (!this.transporter) {
-      this.logger.log({ to: message.to, subject: message.subject }, 'Mail skipped (no SMTP_HOST)');
+      this.logger.log({ to: safeTo, subject: safeSubject }, 'Mail skipped (no SMTP_HOST)');
       return;
     }
 
     await this.transporter.sendMail({
       from: this.config.get('MAIL_FROM') ?? 'no-reply@kconnect.local',
-      to: message.to,
-      subject: message.subject,
+      to: safeTo,
+      subject: safeSubject,
       text: message.text,
       ...(message.html ? { html: message.html } : {}),
     });

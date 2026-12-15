@@ -21,7 +21,9 @@ import { AuthModule } from './modules/auth';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
 import { FilesModule } from './modules/files';
+import { NotificationsModule } from './modules/notifications';
 import { RealtimeModule } from './modules/realtime';
+import { SettingsModule } from './modules/settings';
 import { TeamsModule } from './modules/teams';
 import { TicketsModule } from './modules/tickets';
 import { UsersModule } from './modules/users';
@@ -41,7 +43,9 @@ import { UsersModule } from './modules/users';
     ContactsModule,
     TicketsModule,
     FilesModule,
+    SettingsModule,
     RealtimeModule,
+    NotificationsModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
