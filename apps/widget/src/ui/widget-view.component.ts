@@ -15,6 +15,7 @@ export class WidgetViewComponent {
   private readonly badgeEl: HTMLSpanElement;
   private readonly panelEl: HTMLDivElement;
   private readonly titleEl: HTMLHeadingElement;
+  private readonly closeBtn: HTMLButtonElement;
   private readonly statusDotEl: HTMLSpanElement;
   private readonly statusTextEl: HTMLSpanElement;
   private readonly errorEl: HTMLDivElement;
@@ -69,12 +70,12 @@ export class WidgetViewComponent {
     statusRow.append(this.statusDotEl, this.statusTextEl);
     headerInfo.append(this.titleEl, statusRow);
 
-    const closeBtn = doc.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'kc-icon-btn';
-    closeBtn.textContent = '✕';
-    closeBtn.addEventListener('click', () => this.controller.dispatch('close'));
-    header.append(headerInfo, closeBtn);
+    this.closeBtn = doc.createElement('button');
+    this.closeBtn.type = 'button';
+    this.closeBtn.className = 'kc-icon-btn';
+    this.closeBtn.textContent = '✕';
+    this.closeBtn.addEventListener('click', () => this.controller.dispatch('close'));
+    header.append(headerInfo, this.closeBtn);
 
     this.errorEl = doc.createElement('div');
     this.errorEl.className = 'kc-error';
@@ -95,6 +96,8 @@ export class WidgetViewComponent {
     this.fileInputEl = doc.createElement('input');
     this.fileInputEl.type = 'file';
     this.fileInputEl.style.display = 'none';
+    this.fileInputEl.setAttribute('aria-hidden', 'true');
+    this.fileInputEl.tabIndex = -1;
     this.fileInputEl.addEventListener('change', () => {
       const file = this.fileInputEl.files?.[0];
       if (file) {
@@ -321,7 +324,9 @@ export class WidgetViewComponent {
     }
 
     // Composer labels & prefill
+    this.closeBtn.setAttribute('aria-label', dict.closeLabel);
     this.textareaEl.placeholder = dict.composerPlaceholder;
+    this.textareaEl.setAttribute('aria-label', dict.messageLabel);
     this.sendBtn.textContent = dict.sendLabel;
     this.attachBtn.setAttribute('aria-label', dict.attachLabel);
     if (state.prefill && this.textareaEl.value.length === 0) {

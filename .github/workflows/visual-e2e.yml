@@ -1,0 +1,44 @@
+name: Visual & Cross-Browser E2E
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/dashboard/**'
+      - 'apps/widget/**'
+      - 'ops/e2e/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playwright-matrix:
+    name: Cross-Browser & Responsive Matrix (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit, mobile-chrome, mobile-safari]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build shared, dashboard, and widget
+        run: npm run build -w packages/shared && npm run build -w apps/dashboard && npm run build -w apps/widget
+      - name: Install Playwright browser (${{ matrix.project }})
+        run: npx --yes @playwright/test@1.51.1 install --with-deps chromium firefox webkit
+      - name: Start dashboard and run cross-browser responsive & a11y suite
+        run: |
+          npm run start -w apps/dashboard &
+          SERVER_PID=$!
+          trap "kill ${SERVER_PID} 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/login >/dev/null; then break; fi
+            sleep 1
+          done
+          DASHBOARD_URL=http://127.0.0.1:3000 npx --yes @playwright/test@1.51.1 test -c ops/e2e/playwright.config.mjs --project=${{ matrix.project }}

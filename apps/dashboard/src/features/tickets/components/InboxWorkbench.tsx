@@ -1360,6 +1360,9 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                   ref={fileInputRef}
                   type="file"
                   className="hidden"
+                  aria-label="Attach file"
+                  aria-hidden="true"
+                  tabIndex={-1}
                   onChange={(e) => void handleAttachmentSelect(e)}
                 />
                 <Button
