@@ -11,6 +11,7 @@ Phases map to the priority column in [02-requirements.md](02-requirements.md): *
 | **M2 Routing & SLA (V2a)** | Routing rules, auto-assignment, categories/tags, business hours, SLA | 4–5 weeks |
 | **M3 Automation & Email (V2b)** | Rule engine, email channel, CSAT, reports, custom fields | 4–5 weeks |
 | **M4 Intelligence & Omnichannel (V3)** | AI assist, KB, Zalo/Facebook, skill routing, escalation, API tokens/webhooks, live board | 6+ weeks |
+| **M6 AI Knowledge (P4)** | Workspace knowledge base on Context Hub, AI suggestions and auto-reply, credits, handoff | 6–8 weeks |
 | **M5 SaaS (P3)** | Multi-tenant workspaces, Free + paid plans, quotas/buckets, SePay payments, platform admin console, support mode | 10–12 weeks |
 
 Team assumption: 2 backend, 1–2 frontend, 1 QA/DevOps part-time.
@@ -117,6 +118,22 @@ Designs: [17](17-saas-multitenancy.md), [18](18-billing-plans-quotas.md), [19](1
 
 Exit: isolation suite green; Free signup → upgrade → SePay payment → plan active works end-to-end in staging with the simulator and in SePay test mode; reconciliation difference 0; platform admin matrix tests pass; E2E-09/10/11 pass.
 
+## 5c. M6 — AI Knowledge and Auto-Reply (Context Hub)
+
+Design: [21](21-ai-knowledge-contexthub.md). Requires M5 stories 6.1 (tenancy), 6.5 and 6.6 (entitlements, quotas). Task tracker epic: **EPIC-7**.
+
+| # | Story | Req |
+|---|-------|-----|
+| 7.1 | Knowledge provider port, Context Hub client, connection and encrypted key | FR-AIK-001/002 |
+| 7.2 | Knowledge management: documents, sync jobs, test query, UI | FR-AIK-003/004/005 |
+| 7.3 | Auto-reply engine: policy, retrieval, generation, guardrails, handoff | FR-AIK-006…009, 013 |
+| 7.4 | Plan entitlements and AI credits | FR-AIK-010, 014 |
+| 7.5 | AI settings, agent suggestions UX and answer log | FR-AIK-006, 012 |
+| 7.6 | Context Hub changes: provisioning API, per-key rate limit, delete document | FR-AIK-015 |
+| 7.7 | Security, privacy, evaluation set, E2E-12, rollout | FR-AIK-011 |
+
+Exit: a Business workspace connects a hub org, adds documents, and the bot answers with citations and hands off correctly; credits are metered; evaluation thresholds met; hub outage test passes.
+
 ## 6. Cross-cutting backlog (continuous)
 
 - Observability: Sentry release tracking, dashboards for key metrics, alert tuning.
@@ -157,3 +174,8 @@ Exit: isolation suite green; Free signup → upgrade → SePay payment → plan 
 | Q12 | Receiving bank account(s) and legal entity that owns them; refund policy | M5 |
 | Q13 | Is "bucket" the metered quota allowance as defined in [18 §1](18-billing-plans-quotas.md), or a storage bucket per workspace (or both)? | M5 |
 | Q14 | Free-plan abuse policy: max Free workspaces per user, inactivity archive period | M5 |
+| Q15 | Launch with bring-your-own hub org only, or build managed provisioning (needs hub changes) first? | M6 |
+| Q16 | Sub-processor wording and customer-data terms for sending queries to Context Hub | M6 |
+| Q17 | Is Context Hub licensed/hosted for commercial multi-tenant use, and what SLA and rate limits apply? | M6 |
+| Q18 | LLM provider, model and cost per answer; how many credits per answer or long conversation | M6 |
+| Q19 | Do we need a native retrieval fallback (Mongo vector search) for hub independence? | M6 |

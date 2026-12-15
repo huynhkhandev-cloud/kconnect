@@ -46,7 +46,11 @@ Keys are stable `snake_case`; new features are additive (`features` collection, 
 | `max_upload_mb` | size | MB | upload | Per file |
 | `tickets_per_month` | **meter** | tickets created | create ticket (any channel) | Bucket `tickets` |
 | `email_sends_per_month` | **meter** | outbound emails | mail dispatcher | Bucket `email_sends` |
-| `ai_credits_per_month` | **meter** | credits | classifier | Bucket `ai_credits` |
+| `ai_credits_per_month` | **meter** | credits | classifier, AI answers/suggestions ([21](21-ai-knowledge-contexthub.md)) | Bucket `ai_credits` |
+| `ai_knowledge` | flag | bool | AI Knowledge settings, hub connection | M6 |
+| `ai_suggest_replies` | flag | bool | draft replies for agents | M6 |
+| `ai_auto_reply` | flag | bool | bot answers customers | M6 |
+| `ai_knowledge_docs` | gauge | count | create knowledge document | M6 |
 | `remove_branding` | flag | bool | widget config | Hides "Powered by KConnect" |
 | `two_factor_enforcement` | flag | bool | auth policy | |
 | `priority_support` | flag | bool | informational | Shown on plans page |

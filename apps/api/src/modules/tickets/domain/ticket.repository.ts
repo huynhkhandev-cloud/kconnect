@@ -35,8 +35,11 @@ export interface CreateTicketWithFirstMessageInput {
     senderType: MessageSenderType;
     senderId: string | null;
     content: string;
+    contentHtml?: string | null;
     attachmentIds?: string[];
     clientMessageId?: string | null;
+    externalId?: string | null;
+    metadata?: Record<string, unknown>;
   };
   activityActorType: 'user' | 'contact' | 'system';
   activityActorId: string | null;
@@ -119,6 +122,7 @@ export interface TicketRepository {
     input: CreateTicketWithFirstMessageInput,
   ): Promise<{ ticket: TicketEntity; firstMessageId: string }>;
   findById(id: string): Promise<TicketEntity | null>;
+  findByCode(code: string): Promise<TicketEntity | null>;
   findLatestActiveByContactAndChannel(
     contactId: string,
     channelId: string,

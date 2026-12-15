@@ -30,10 +30,12 @@ export interface CreateTicketMessageInput {
   senderId: string | null;
   type: MessageType;
   content: string;
+  contentHtml?: string | null;
   isInternal: boolean;
   mentionUserIds: string[];
   attachmentIds: string[];
   clientMessageId: string | null;
+  externalId?: string | null;
   metadata?: Record<string, unknown>;
 }
 

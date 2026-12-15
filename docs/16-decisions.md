@@ -137,3 +137,15 @@ Format: **Status** (`accepted` / `superseded by D-xxx` / `proposed`) · **Contex
 - **Context**: Staff must manage every workspace and every existing feature.
 - **Decision**: Platform roles (`super_admin`, `finance`, `support`) with a dedicated `/admin` console for platform concerns, and an impersonation-style **support mode** that reuses the normal dashboard with workspace-admin rights, read-only by default, time-boxed, audited in both logs and visible to workspace owners; secrets and private notes are never exposed.
 - **Consequences**: No duplicated tenant screens in the console; strict controls (mandatory 2FA, step-up, audit) are part of the feature; see [20](20-platform-admin.md).
+
+## D-021 — Knowledge retrieval behind a `KnowledgeProvider` port; Context Hub first, bring-your-own org
+- **Status**: accepted (2026-12-15); managed provisioning and native fallback open (Q15, Q19)
+- **Context**: Workspaces need their own knowledge for AI replies. Context Hub already provides multi-tenant ingestion and hybrid RAG, but org creation is human-only and rate limits are per source IP.
+- **Decision**: Integrate through a port with a Context Hub adapter. MVP: each workspace connects its own hub org with a least-privilege `orgk_*` key (encrypted). Managed per-workspace provisioning requires hub-side changes and is a separate story.
+- **Consequences**: Fast to ship and swappable; customers need a hub account in the MVP; hub availability, terms and rate limits become dependencies; see [21](21-ai-knowledge-contexthub.md).
+
+## D-022 — Answer generation, guardrails and billing stay in KConnect
+- **Status**: accepted
+- **Context**: The hub org engine returns grounded context only.
+- **Decision**: KConnect builds the prompt, calls the LLM, enforces guardrails and handoff, labels bot messages, and meters one `ai_credits` unit per answer.
+- **Consequences**: Full control of quality, cost and compliance; KConnect needs an LLM provider and an evaluation set; credits must be consumed idempotently.

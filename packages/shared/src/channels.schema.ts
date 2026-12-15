@@ -134,7 +134,7 @@ export const createChannelRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
     type: channelTypeSchema.default('web_chat'),
-    allowed_origins: z.array(exactOriginSchema).min(1).max(50),
+    allowed_origins: z.array(exactOriginSchema).max(50).default([]),
     is_identity_verification_required: z.boolean().default(false),
     requires_consent: z.boolean().default(false),
     default_team_id: objectIdSchema.nullable().default(null),
@@ -143,7 +143,11 @@ export const createChannelRequestSchema = z
     config: safeRecordMapSchema.optional(),
     is_active: z.boolean().default(true),
   })
-  .strict();
+  .strict()
+  .refine((data) => data.type !== 'web_chat' || data.allowed_origins.length >= 1, {
+    message: 'web_chat channels require at least one exact allowed origin',
+    path: ['allowed_origins'],
+  });
 
 export type CreateChannelRequest = z.infer<typeof createChannelRequestSchema>;
 

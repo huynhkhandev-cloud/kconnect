@@ -48,9 +48,13 @@ export interface SendContactMessageInput {
   contactId: string;
   channelId: string;
   ticketId?: string | null;
+  subject?: string;
   content: string;
+  contentHtml?: string | null;
   attachmentIds?: string[];
   clientMessageId?: string | null;
+  externalId?: string | null;
+  metadata?: Record<string, unknown>;
   categoryId?: string | null;
   customFields?: Record<string, unknown>;
 }
@@ -270,11 +274,15 @@ export class MessagesService {
       const { ticket, firstMessageId } = await this.ticketsService.createTicketForVisitor({
         contactId: contact.id,
         channelId: input.channelId,
+        subject: input.subject,
         message: input.content,
+        contentHtml: input.contentHtml ?? null,
         categoryId: input.categoryId ?? null,
         customFields: input.customFields,
         attachmentIds: contactAttachmentIds,
         clientMessageId: input.clientMessageId,
+        externalId: input.externalId ?? null,
+        metadata: input.metadata,
         relatedTicketId: targetTicket?.status === 'closed' ? targetTicket.id : null,
       });
 
@@ -314,10 +322,13 @@ export class MessagesService {
       senderId: contact.id,
       type: 'text',
       content: input.content,
+      contentHtml: input.contentHtml ?? null,
       isInternal: false,
       mentionUserIds: [],
       attachmentIds: contactAttachmentIds,
       clientMessageId: input.clientMessageId ?? null,
+      externalId: input.externalId ?? null,
+      metadata: input.metadata,
     });
 
     if (isDuplicate) {

@@ -21,6 +21,7 @@ import { AuthModule } from './modules/auth';
 import { AutomationModule } from './modules/automation';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
+import { EmailChannelModule } from './modules/email-channel';
 import { FilesModule } from './modules/files';
 import { NotificationsModule } from './modules/notifications';
 import { RealtimeModule } from './modules/realtime';
@@ -54,6 +55,7 @@ import { WidgetModule } from './modules/widget';
     RealtimeModule,
     NotificationsModule,
     WidgetModule,
+    EmailChannelModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],

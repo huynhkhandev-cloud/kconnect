@@ -212,6 +212,28 @@ Phase **P3 = SaaS (M5)**; designs in [17](17-saas-multitenancy.md)–[20](20-pla
 | FR-SUP-004 | Workspace owner sees support access history and notifications | P3 | Settings → Audit entries with reason |
 | FR-SUP-005 | Cross-workspace search returns locations only | P3 | No message content returned |
 
+### 1.14 AI knowledge and auto-reply (AIK)
+
+Phase **P4 = M6**; design in [21](21-ai-knowledge-contexthub.md). Depends on SaaS entitlements ([18](18-billing-plans-quotas.md)).
+
+| ID | Requirement | Phase | Acceptance criteria |
+|----|-------------|-------|---------------------|
+| FR-AIK-001 | `KnowledgeProvider` port with a Context Hub adapter | P4 | No hub types outside `infrastructure/context-hub`; adapter contract tests pass |
+| FR-AIK-002 | Workspace owner connects a hub org (org id + `orgk_*` key); key encrypted, never returned | P4 | Dry-run query validates the key; only `key_last4` is readable |
+| FR-AIK-003 | Workspace admins manage knowledge documents (text/markdown, file upload) | P4 | Document counted against `ai_knowledge_docs`; sync status visible |
+| FR-AIK-004 | Documents sync idempotently to the hub and can be re-synced | P4 | Same document twice = one hub document; drift repaired nightly |
+| FR-AIK-005 | "Try it" test query shows retrieved sources and a generated answer | P4 | Consumes credits; shows citations |
+| FR-AIK-006 | Modes `off`, `suggest`, `auto`, `auto_outside_hours` per workspace and channel | P4 | Policy matrix tests; mode forced down when the plan lacks the feature |
+| FR-AIK-007 | Auto-reply grounded on retrieved context with citations; otherwise handoff | P4 | Answer without a citation is never sent |
+| FR-AIK-008 | Handoff to human with routing and an internal note | P4 | Ticket assigned via routing rules; note lists question and sources |
+| FR-AIK-009 | Bot messages are labelled and capped per ticket | P4 | `sender_type='bot'`; cap enforced |
+| FR-AIK-010 | Each answer/suggestion consumes one `ai_credits` unit atomically and idempotently | P4 | Retries do not double-charge; exhaustion triggers handoff and admin notice |
+| FR-AIK-011 | Customer text is PII-redacted before leaving KConnect; outputs pass secret/PII guard | P4 | Redaction and guardrail tests |
+| FR-AIK-012 | Answer log with outcome, citations, credits, latency | P4 | Visible to managers; retention applies |
+| FR-AIK-013 | Hub outage degrades to normal routing without blocking chat | P4 | Circuit breaker test |
+| FR-AIK-014 | Plan gating: `ai_knowledge`, `ai_suggest_replies`, `ai_auto_reply`, `ai_knowledge_docs`, `ai_credits_per_month` | P4 | Feature-matrix test covers `/ai/*` routes |
+| FR-AIK-015 | Managed provisioning of hub orgs per workspace | P4 | Requires hub changes (S7.6) |
+
 ## 2. Non-functional requirements
 
 ### 2.1 Performance (PERF)

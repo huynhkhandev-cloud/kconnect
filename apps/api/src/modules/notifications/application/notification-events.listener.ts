@@ -172,8 +172,9 @@ export class NotificationEventsListener {
         }
       }
 
-      // 3. Public agent reply -> debounced email to customer who has left the page (if email known)
-      if (event.senderType === 'agent' && !event.isInternal) {
+      // 3. Public agent reply -> debounced email to customer who has left the page (non-email channels only;
+      // email-channel tickets are delivered directly with threading headers by EmailChannelAdapter)
+      if (event.senderType === 'agent' && !event.isInternal && ticket?.channelType !== 'email') {
         const contactOnline = this.realtimeEmitter
           ? await this.realtimeEmitter.hasConnectedSocketsForRoom(
               'widget',

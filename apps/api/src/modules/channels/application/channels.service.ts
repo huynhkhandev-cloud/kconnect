@@ -83,6 +83,18 @@ export class ChannelsService {
     return decryptSecret(channel.identitySecretEncrypted, this.config.get('APP_ENCRYPTION_KEY'));
   }
 
+  decryptChannelConfig(channel: ChannelEntity): Record<string, unknown> {
+    const encrypted = channel.config?._encrypted;
+    if (typeof encrypted !== 'string' || !encrypted) {
+      return {};
+    }
+    const rawJson = decryptSecret(encrypted, this.config.get('APP_ENCRYPTION_KEY'));
+    const parsed: unknown = JSON.parse(rawJson);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  }
+
   isOriginAllowed(channel: ChannelEntity, origin: string | undefined | null): boolean {
     return isOriginAllowedForChannel(channel, origin);
   }

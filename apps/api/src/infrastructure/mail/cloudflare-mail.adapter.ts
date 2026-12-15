@@ -45,6 +45,15 @@ export class CloudflareMailAdapter implements MailPort {
       return;
     }
 
+    const safeHeaders = message.headers
+      ? Object.fromEntries(
+          Object.entries(message.headers).map(([k, v]) => [
+            k.replace(/[\r\n]+/g, '').trim(),
+            v.replace(/[\r\n]+/g, ' ').trim(),
+          ]),
+        )
+      : undefined;
+
     const response = await fetch(
       `${CLOUDFLARE_API_BASE}/accounts/${encodeURIComponent(accountId)}/email/sending/send`,
       {
@@ -54,11 +63,15 @@ export class CloudflareMailAdapter implements MailPort {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from: this.config.get('MAIL_FROM') ?? DEFAULT_FROM,
+          from: message.from
+            ? assertSafeEmailRecipient(message.from)
+            : (this.config.get('MAIL_FROM') ?? DEFAULT_FROM),
           to: safeTo,
+          ...(message.replyTo ? { reply_to: assertSafeEmailRecipient(message.replyTo) } : {}),
           subject: safeSubject,
           text: message.text,
           ...(message.html ? { html: message.html } : {}),
+          ...(safeHeaders && Object.keys(safeHeaders).length > 0 ? { headers: safeHeaders } : {}),
         }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },

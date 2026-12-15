@@ -29,4 +29,7 @@ export interface TicketMessageRepository {
     readAt: Date,
   ): Promise<string[]>;
   reassignMessagesToTicket(sourceTicketId: string, targetTicketId: string): Promise<number>;
+  findByExternalId(externalId: string): Promise<TicketMessageEntity | null>;
+  findExternalIdsForTicket(ticketId: string, limit?: number): Promise<string[]>;
+  setExternalId(messageId: string, externalId: string): Promise<void>;
 }

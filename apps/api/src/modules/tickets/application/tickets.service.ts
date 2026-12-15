@@ -46,12 +46,15 @@ export interface CreateVisitorTicketInput {
   contactId: string;
   channelId: string;
   message: string;
+  contentHtml?: string | null;
   subject?: string;
   priority?: TicketPriority;
   categoryId?: string | null;
   customFields?: Record<string, unknown>;
   sourceMeta?: TicketSourceMetaEntity;
   clientMessageId?: string | null;
+  externalId?: string | null;
+  metadata?: Record<string, unknown>;
   relatedTicketId?: string | null;
   attachmentIds?: string[];
 }
@@ -250,8 +253,11 @@ export class TicketsService {
         senderType: 'contact',
         senderId: contact.id,
         content: input.message,
+        contentHtml: input.contentHtml ?? null,
         attachmentIds: input.attachmentIds,
         clientMessageId: input.clientMessageId ?? null,
+        externalId: input.externalId ?? null,
+        metadata: input.metadata,
       },
       activityActorType: 'contact',
       activityActorId: contact.id,

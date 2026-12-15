@@ -262,11 +262,14 @@ export class TicketMongoRepository
               : null,
             type: 'text',
             content: input.firstMessage.content,
+            content_html: input.firstMessage.contentHtml ?? null,
             is_internal: false,
             attachment_ids: (input.firstMessage.attachmentIds ?? [])
               .filter(isValidObjectId)
               .map((id) => new Types.ObjectId(id)),
             client_message_id: input.firstMessage.clientMessageId ?? null,
+            external_id: input.firstMessage.externalId ?? null,
+            metadata: input.firstMessage.metadata ? { ...input.firstMessage.metadata } : {},
             delivery_status: 'sent',
           },
         ],
@@ -1244,6 +1247,13 @@ export class TicketMongoRepository
       .limit(limit)
       .exec();
     return docs.map(mapTicketDocToEntity);
+  }
+
+  async findByCode(code: string): Promise<TicketEntity | null> {
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) return null;
+    const doc = await this.ticketModel.findOne(applySoftDeleteFilter({ code: normalized })).exec();
+    return doc ? mapTicketDocToEntity(doc) : null;
   }
 
   async reassignTicketsForMergedContact(

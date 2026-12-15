@@ -18,3 +18,4 @@ export * from './classification.schema';
 export * from './routing.schema';
 export * from './sla.schema';
 export * from './automation.schema';
+export * from './email-channel.schema';

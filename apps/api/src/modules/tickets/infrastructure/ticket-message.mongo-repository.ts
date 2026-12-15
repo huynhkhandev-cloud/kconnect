@@ -142,6 +142,7 @@ export class TicketMessageMongoRepository implements TicketMessageRepository {
         sender_id: input.senderId ? new Types.ObjectId(input.senderId) : null,
         type: input.type,
         content: input.content,
+        content_html: input.contentHtml ?? null,
         is_internal: input.isInternal,
         mention_user_ids: input.mentionUserIds
           .filter(isValidObjectId)
@@ -150,6 +151,7 @@ export class TicketMessageMongoRepository implements TicketMessageRepository {
           .filter(isValidObjectId)
           .map((id) => new Types.ObjectId(id)),
         client_message_id: input.clientMessageId,
+        external_id: input.externalId ?? null,
         delivery_status: 'sent',
         metadata: input.metadata ? { ...input.metadata } : {},
       });
@@ -356,5 +358,40 @@ export class TicketMessageMongoRepository implements TicketMessageRepository {
       })
       .exec();
     return res.modifiedCount;
+  }
+
+  async findByExternalId(externalId: string): Promise<TicketMessageEntity | null> {
+    const trimmed = externalId.trim();
+    if (!trimmed) return null;
+    const doc = await this.messageModel
+      .findOne(applySoftDeleteFilter({ external_id: trimmed }))
+      .exec();
+    return doc ? mapTicketMessageDocToEntity(doc) : null;
+  }
+
+  async findExternalIdsForTicket(ticketId: string, limit = 20): Promise<string[]> {
+    if (!isValidObjectId(ticketId)) return [];
+    const filter: Record<string, unknown> = applySoftDeleteFilter({
+      ticket_id: new Types.ObjectId(ticketId),
+      external_id: trusted({ $ne: null }),
+    });
+    const docs = await this.messageModel
+      .find(filter)
+      .sort({ created_at: 1, _id: 1 })
+      .limit(limit)
+      .select({ external_id: 1 })
+      .exec();
+    return docs
+      .map((d) => d.external_id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  }
+
+  async setExternalId(messageId: string, externalId: string): Promise<void> {
+    if (!isValidObjectId(messageId) || !externalId.trim()) return;
+    await this.messageModel
+      .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(messageId) }), {
+        $set: { external_id: externalId.trim() },
+      })
+      .exec();
   }
 }

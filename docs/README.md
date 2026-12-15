@@ -28,6 +28,7 @@ KConnect is a customer-care platform: live chat widget, multi-channel inbox, tic
 | 18 | [Billing: Plans, Features, Quotas & Buckets](18-billing-plans-quotas.md) | Implement plans, entitlements, quotas, subscriptions, invoices | Backend, Frontend, PM |
 | 19 | [Payments with SePay](19-sepay-payments.md) | Implement VietQR checkout, webhook, matching, reconciliation | Backend, DevOps |
 | 20 | [Platform Admin Console](20-platform-admin.md) | Build the staff console and support mode | Backend, Frontend |
+| 21 | [AI Knowledge & Auto-Reply (Context Hub)](21-ai-knowledge-contexthub.md) | Build workspace knowledge, AI suggestions/auto-reply, credits | Backend, Frontend, PM |
 
 ## Suggested paths by role
 
@@ -36,6 +37,7 @@ KConnect is a customer-care platform: live chat widget, multi-channel inbox, tic
 - **Tech lead / reviewer**: 03 → 04 → 11 → 16.
 - **DevOps**: 12 → 14 → 11.
 - **SaaS work (M5)**: 17 → 18 → 19 → 20 → 11 → 13.
+- **AI knowledge work (M6)**: 21 → 18 → 17 → 11.
 
 ## Locked project decisions (summary)
 
