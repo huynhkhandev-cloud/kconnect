@@ -56,6 +56,7 @@ export interface WidgetController {
     custom_fields?: Record<string, unknown>;
     website?: string;
   }): Promise<boolean>;
+  submitCsat(rating: number, comment?: string): Promise<boolean>;
   uploadAttachment(file: File): Promise<{ id: string; original_name: string }>;
   notifyTyping(isTyping: boolean): void;
   markLatestRead(): Promise<void>;
@@ -119,6 +120,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     prechat_completed: false,
     selected_topic: null,
     pending_custom_fields: {},
+    csat_submitted: false,
   };
 
   let activeSettings: KConnectWidgetSettings | null = null;
@@ -592,6 +594,24 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     }
   };
 
+  const submitCsat = async (rating: number, comment?: string): Promise<boolean> => {
+    if (!state.ticket_id || rating < 1 || rating > 5) return false;
+    try {
+      await apiClient.submitCsat({
+        ticket_id: state.ticket_id,
+        rating,
+        ...(comment && comment.trim().length > 0 ? { comment: comment.trim() } : {}),
+      });
+      setState({ csat_submitted: true, error_message: null });
+      return true;
+    } catch (err) {
+      const dict = getWidgetDictionary(state.locale);
+      setState({ error_message: dict.errorGeneric });
+      emitter.emit('error', err);
+      return false;
+    }
+  };
+
   const uploadAttachment = async (file: File): Promise<{ id: string; original_name: string }> => {
     const uploaded = await apiClient.uploadFile(file);
     return { id: uploaded.id, original_name: uploaded.original_name };
@@ -661,6 +681,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       prechat_completed: false,
       selected_topic: null,
       pending_custom_fields: {},
+      csat_submitted: false,
       typing_actor_name: null,
       offline_submitted: false,
       error_message: null,
@@ -776,6 +797,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     retryMessage,
     submitOfflineMessage,
     submitPreChat,
+    submitCsat,
     uploadAttachment,
     notifyTyping,
     markLatestRead,

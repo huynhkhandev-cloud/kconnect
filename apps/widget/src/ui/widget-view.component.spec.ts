@@ -220,4 +220,85 @@ describe('FR-INT-003, NFR-UX-002 & T1.6.4/T1.6.7 Shadow DOM Widget UI, XSS safet
     view.destroy();
     controller.destroy();
   });
+
+  it('renders accessible 1-5 star CSAT card when ticket is resolved and submits rating (E2E-06)', async () => {
+    const mockSocket = {
+      connected: false,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      emit: jest.fn(),
+      emitWithAck: jest.fn(),
+    } as unknown as WidgetSocketClient;
+
+    const apiClient = new WidgetApiClient('http://localhost:4000');
+    jest.spyOn(apiClient, 'createSession').mockResolvedValue({
+      session_token: 'sess-tok-csat',
+      expires_in: 86_400,
+      contact: { id: 'c3', name: 'Hoa', email: 'hoa@example.com', is_identity_verified: false },
+      channel: {
+        id: 'ch1',
+        name: 'Support',
+        is_online: true,
+        widget_settings: {
+          primary_color: '#1d4ed8',
+          position: 'right',
+          greeting: 'Welcome!',
+          offline_message: 'Offline',
+          launcher_label: 'Chat',
+          show_agent_avatars: true,
+        },
+      },
+      ticket: {
+        id: '6571a0ee0000000000000088',
+        code: 'KC-000088',
+        status: 'resolved',
+        unread_contact_count: 0,
+      },
+      unread_count: 0,
+    });
+    jest.spyOn(apiClient, 'getCurrentTicket').mockResolvedValue({
+      ticket: {
+        id: '6571a0ee0000000000000088',
+        code: 'KC-000088',
+        status: 'resolved',
+        unread_contact_count: 0,
+      },
+      messages: [],
+    });
+    const csatSpy = jest.spyOn(apiClient, 'submitCsat').mockResolvedValue({ id: 'cs1', rating: 5 });
+
+    const controller = createWidgetController({
+      locale: 'en',
+      apiClient,
+      socketClient: mockSocket,
+    });
+    const view = new WidgetViewComponent(controller, document.body);
+    const shadow = view.getShadowRoot();
+
+    await controller.init({ channel_token: 'ch_pub_test123456' });
+    controller.dispatch('open');
+
+    const card = shadow.querySelector<HTMLElement>('[data-testid="kc-csat-card"]');
+    expect(card).not.toBeNull();
+
+    const star5 = card!.querySelector<HTMLButtonElement>('button[data-rating="5"]')!;
+    star5.click();
+    const textarea = card!.querySelector<HTMLTextAreaElement>('textarea')!;
+    textarea.value = 'Very helpful!';
+    const submitBtn = card!.querySelector<HTMLButtonElement>('button.kc-btn')!;
+    submitBtn.click();
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(csatSpy).toHaveBeenCalledWith({
+      ticket_id: '6571a0ee0000000000000088',
+      rating: 5,
+      comment: 'Very helpful!',
+    });
+    expect(controller.getState().csat_submitted).toBe(true);
+
+    view.destroy();
+    controller.destroy();
+  });
 });

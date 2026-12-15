@@ -109,6 +109,7 @@ export interface WidgetPublicState {
   prechat_completed: boolean;
   selected_topic: string | null;
   pending_custom_fields: Record<string, unknown>;
+  csat_submitted: boolean;
 }
 
 export type WidgetEventName =

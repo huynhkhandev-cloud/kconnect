@@ -178,6 +178,7 @@ export interface TicketRepository {
   findTicketsDueForSlaCheck(now: Date, limit: number): Promise<TicketEntity[]>;
   findIdleTickets(cutoff: Date, limit: number): Promise<TicketEntity[]>;
   updateSlaState(ticketId: string, sla: TicketSlaStateEntity): Promise<TicketEntity | null>;
+  setCsatResponseId(ticketId: string, csatResponseId: string): Promise<void>;
   markTicketMerged(sourceId: string, targetId: string, now: Date): Promise<TicketEntity | null>;
   incrementMessageCountForMerge(
     targetId: string,

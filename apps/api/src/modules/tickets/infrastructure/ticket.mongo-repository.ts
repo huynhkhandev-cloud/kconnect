@@ -1256,6 +1256,15 @@ export class TicketMongoRepository
     return doc ? mapTicketDocToEntity(doc) : null;
   }
 
+  async setCsatResponseId(ticketId: string, csatResponseId: string): Promise<void> {
+    if (!isValidObjectId(ticketId) || !isValidObjectId(csatResponseId)) return;
+    await this.ticketModel
+      .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(ticketId) }), {
+        $set: { csat_response_id: new Types.ObjectId(csatResponseId) },
+      })
+      .exec();
+  }
+
   async reassignTicketsForMergedContact(
     sourceContactId: string,
     targetContactId: string,

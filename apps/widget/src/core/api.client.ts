@@ -116,6 +116,14 @@ export class WidgetApiClient {
     return this.request('POST', '/api/v1/widget/offline-messages', payload, true);
   }
 
+  async submitCsat(payload: {
+    ticket_id: string;
+    rating: number;
+    comment?: string;
+  }): Promise<{ id: string; rating: number }> {
+    return this.request('POST', '/api/v1/widget/csat', payload, true);
+  }
+
   async uploadFile(file: File): Promise<{
     id: string;
     original_name: string;

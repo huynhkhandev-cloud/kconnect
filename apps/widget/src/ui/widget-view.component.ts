@@ -324,7 +324,7 @@ export class WidgetViewComponent {
     this.lastViewMode = 'messages';
     const signature =
       state.messages.map((m) => `${m.id}:${m.delivery_status}`).join('|') +
-      `#${state.typing_actor_name ?? ''}#${state.ticket_status ?? ''}#${state.locale}`;
+      `#${state.typing_actor_name ?? ''}#${state.ticket_status ?? ''}#${state.csat_submitted}#${state.locale}`;
 
     if (modeChanged || signature !== this.lastMessagesSignature) {
       this.lastMessagesSignature = signature;
@@ -394,9 +394,80 @@ export class WidgetViewComponent {
       resolvedNote.className = 'kc-greeting';
       resolvedNote.textContent = dict.ticketResolvedNote;
       this.bodyEl.appendChild(resolvedNote);
+
+      if (state.ticket_id) {
+        this.bodyEl.appendChild(this.buildCsatCard(doc, state));
+      }
     }
 
     this.bodyEl.scrollTop = this.bodyEl.scrollHeight;
+  }
+
+  private buildCsatCard(doc: Document, state: WidgetPublicState): HTMLElement {
+    const dict = getWidgetDictionary(state.locale);
+    const card = doc.createElement('div');
+    card.className = 'kc-greeting';
+    card.setAttribute('data-testid', 'kc-csat-card');
+
+    if (state.csat_submitted) {
+      card.textContent = dict.csatThanksNote;
+      return card;
+    }
+
+    const title = doc.createElement('div');
+    title.textContent = dict.csatPromptTitle;
+    card.appendChild(title);
+
+    let selectedRating = 0;
+    const starsRow = doc.createElement('div');
+    starsRow.setAttribute('role', 'group');
+    starsRow.setAttribute('aria-label', dict.csatPromptTitle);
+    starsRow.style.display = 'flex';
+    starsRow.style.gap = '6px';
+    starsRow.style.margin = '8px 0';
+
+    const starButtons: HTMLButtonElement[] = [];
+    for (let star = 1; star <= 5; star += 1) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kc-icon-btn';
+      btn.setAttribute('aria-label', `${star} / 5`);
+      btn.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('data-rating', String(star));
+      btn.textContent = '☆';
+      btn.addEventListener('click', () => {
+        selectedRating = star;
+        starButtons.forEach((b, idx) => {
+          const active = idx + 1 <= selectedRating;
+          b.textContent = active ? '★' : '☆';
+          b.setAttribute('aria-pressed', String(idx + 1 === selectedRating));
+        });
+        submitBtn.disabled = false;
+      });
+      starButtons.push(btn);
+      starsRow.appendChild(btn);
+    }
+
+    const commentInput = doc.createElement('textarea');
+    commentInput.className = 'kc-textarea';
+    commentInput.rows = 2;
+    commentInput.placeholder = dict.csatCommentPlaceholder;
+    commentInput.style.width = '100%';
+    commentInput.style.marginBottom = '8px';
+
+    const submitBtn = doc.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'kc-btn';
+    submitBtn.textContent = dict.csatSubmitLabel;
+    submitBtn.disabled = true;
+    submitBtn.addEventListener('click', () => {
+      if (selectedRating < 1) return;
+      submitBtn.disabled = true;
+      void this.controller.submitCsat(selectedRating, commentInput.value);
+    });
+
+    card.append(starsRow, commentInput, submitBtn);
+    return card;
   }
 
   private renderOfflineForm(state: WidgetPublicState): void {

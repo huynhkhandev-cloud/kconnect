@@ -12,6 +12,6 @@ import { WidgetSessionGuard } from './presentation/widget-session.guard';
   imports: [ChannelsModule, ContactsModule, TicketsModule, FilesModule, SettingsModule],
   controllers: [WidgetController],
   providers: [WidgetService, WidgetSessionGuard],
-  exports: [WidgetService],
+  exports: [WidgetService, WidgetSessionGuard],
 })
 export class WidgetModule {}

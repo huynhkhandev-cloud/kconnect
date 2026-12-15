@@ -29,6 +29,10 @@ export interface WidgetDictionary {
   preChatSelectPlaceholder: string;
   queueWaitingNote: string;
   ticketResolvedNote: string;
+  csatPromptTitle: string;
+  csatCommentPlaceholder: string;
+  csatSubmitLabel: string;
+  csatThanksNote: string;
   startNewChatLabel: string;
   attachmentCountLabel: string;
   errorGeneric: string;
@@ -65,6 +69,10 @@ const DICTIONARIES: Record<SupportedLocale, WidgetDictionary> = {
     preChatSelectPlaceholder: 'Chọn một chủ đề…',
     queueWaitingNote: 'Chuyên viên sẽ tham gia hỗ trợ bạn trong giây lát.',
     ticketResolvedNote: 'Cuộc trò chuyện này đã được giải quyết.',
+    csatPromptTitle: 'Bạn đánh giá hỗ trợ này bao nhiêu sao?',
+    csatCommentPlaceholder: 'Nhận xét thêm (không bắt buộc)…',
+    csatSubmitLabel: 'Gửi đánh giá',
+    csatThanksNote: 'Cảm ơn bạn đã gửi đánh giá!',
     startNewChatLabel: 'Bắt đầu cuộc trò chuyện mới',
     attachmentCountLabel: 'tệp đính kèm',
     errorGeneric: 'Không thể kết nối. Vui lòng thử lại.',
@@ -99,6 +107,10 @@ const DICTIONARIES: Record<SupportedLocale, WidgetDictionary> = {
     preChatSelectPlaceholder: 'Select an option…',
     queueWaitingNote: 'An agent will join soon.',
     ticketResolvedNote: 'This conversation has been marked as resolved.',
+    csatPromptTitle: 'How would you rate our support?',
+    csatCommentPlaceholder: 'Optional feedback…',
+    csatSubmitLabel: 'Submit rating',
+    csatThanksNote: 'Thank you for your feedback!',
     startNewChatLabel: 'Start a new conversation',
     attachmentCountLabel: 'attachment(s)',
     errorGeneric: 'Connection issue. Please try again.',

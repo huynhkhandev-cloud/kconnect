@@ -19,3 +19,4 @@ export * from './routing.schema';
 export * from './sla.schema';
 export * from './automation.schema';
 export * from './email-channel.schema';
+export * from './csat.schema';
