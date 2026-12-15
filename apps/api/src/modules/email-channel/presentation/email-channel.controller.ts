@@ -7,6 +7,7 @@ import {
 } from '@kconnect/shared';
 import type { Request } from 'express';
 import { Public, Roles } from '../../../common/auth/auth.decorator';
+import { RequiresFeature } from '../../../common/billing/billing.decorator';
 import type { ChannelConnectivityResult } from '../../../common/channels/channel-adapter.port';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { EmailChannelAdapter } from '../application/email-channel.adapter';
@@ -31,6 +32,7 @@ export class EmailChannelController {
 
   @Post(':id/email/test-connectivity')
   @Roles('admin')
+  @RequiresFeature('email_channel')
   @HttpCode(HttpStatus.OK)
   async testEmailConnectivity(
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,

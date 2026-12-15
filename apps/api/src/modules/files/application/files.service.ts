@@ -1,12 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   CONTACT_DAILY_UPLOAD_QUOTA_BYTES,
   MAX_ATTACHMENTS_PER_MESSAGE,
   type AttachmentUploaderType,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import {
+  ENTITLEMENT_SERVICE,
+  type EntitlementServicePort,
+} from '../../../common/billing/entitlement.port';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
 import type {
@@ -44,6 +48,9 @@ export class FilesService implements AttachmentLinkerPort {
     private readonly ticketsService: TicketsService,
     @Inject(TICKET_REPOSITORY)
     private readonly ticketRepo: TicketRepository,
+    @Optional()
+    @Inject(ENTITLEMENT_SERVICE)
+    private readonly entitlements?: EntitlementServicePort,
   ) {}
 
   async uploadForUser(
@@ -180,6 +187,30 @@ export class FilesService implements AttachmentLinkerPort {
         'file_too_large',
         `File exceeds the maximum allowed size of ${maxBytes} bytes`,
       );
+    }
+
+    if (this.entitlements) {
+      const resolved = await this.entitlements.get();
+      if (resolved.enforced) {
+        const planMaxUploadMb = resolved.values.max_upload_mb;
+        if (typeof planMaxUploadMb === 'number' && planMaxUploadMb > 0) {
+          const planMaxBytes = planMaxUploadMb * 1024 * 1024;
+          if (file.buffer.byteLength > planMaxBytes) {
+            throw new AppError(
+              'limit_reached',
+              `File exceeds plan maximum upload size of ${planMaxUploadMb} MB`,
+              {
+                feature: 'max_upload_mb',
+                limit: planMaxUploadMb,
+                current: Number((file.buffer.byteLength / (1024 * 1024)).toFixed(2)),
+                upgrade_url: '/settings/billing/plans',
+              },
+            );
+          }
+        }
+        const deltaMb = Number((file.buffer.byteLength / (1024 * 1024)).toFixed(4));
+        await this.entitlements.assertWithinLimit('storage_mb', { delta: deltaMb });
+      }
     }
 
     const validated = validateUploadedFile(file.originalname, file.buffer);

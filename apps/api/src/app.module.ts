@@ -4,6 +4,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard } from './common/auth/auth.guard';
 import { RolesGuard } from './common/auth/roles.guard';
+import { EntitlementGuard } from './common/billing/entitlement.guard';
 import { AppConfigModule } from './common/config/app-config.module';
 import { AppConfigService } from './common/config/app-config.service';
 import { AppExceptionFilter } from './common/errors/app-exception.filter';
@@ -26,6 +27,7 @@ import { AiClassificationModule } from './modules/ai-classification';
 import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
 import { AutomationModule } from './modules/automation';
+import { BillingModule } from './modules/billing';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
 import { CsatModule } from './modules/csat';
@@ -60,6 +62,7 @@ import { WorkspacesModule } from './modules/workspaces';
     AuditModule,
     UsersModule,
     WorkspacesModule,
+    BillingModule,
     TeamsModule,
     ChannelsModule,
     ContactsModule,
@@ -123,6 +126,10 @@ import { WorkspacesModule } from './modules/workspaces';
     {
       provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: EntitlementGuard,
     },
     {
       provide: APP_FILTER,

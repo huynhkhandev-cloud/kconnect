@@ -19,6 +19,7 @@ import {
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { AllowApiToken, CurrentUser, Public, Roles } from '../../../common/auth/auth.decorator';
+import { RequiresFeature } from '../../../common/billing/billing.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { KbService } from '../application/kb.service';
 
@@ -72,6 +73,7 @@ export class KbController {
   }
 
   @Roles('admin', 'manager')
+  @RequiresFeature('knowledge_base')
   @Post('categories')
   createCategory(
     @CurrentUser() actor: AuthenticatedUser,

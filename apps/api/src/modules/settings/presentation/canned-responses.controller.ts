@@ -23,6 +23,7 @@ import {
 } from '@kconnect/shared';
 import { CurrentUser } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import { EnforceLimit } from '../../../common/billing/billing.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { CannedResponsesService } from '../application/canned-responses.service';
 import { presentCannedResponse } from './settings.presenter';
@@ -42,6 +43,7 @@ export class CannedResponsesController {
   }
 
   @Post()
+  @EnforceLimit('canned_responses')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentUser() actor: AuthenticatedUser,

@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import type { ApiErrorDetail, ErrorCode } from '@kconnect/shared';
+import type { ApiErrorDetails, ErrorCode } from '@kconnect/shared';
 
 export const ERROR_CODE_HTTP_STATUS: Record<ErrorCode, number> = {
   validation_failed: HttpStatus.BAD_REQUEST,
@@ -47,9 +47,9 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCode, number> = {
 export class AppError extends Error {
   readonly code: ErrorCode;
   readonly statusCode: number;
-  readonly details?: ApiErrorDetail[];
+  readonly details?: ApiErrorDetails;
 
-  constructor(code: ErrorCode, message: string, details?: ApiErrorDetail[]) {
+  constructor(code: ErrorCode, message: string, details?: ApiErrorDetails) {
     super(message);
     this.name = 'AppError';
     this.code = code;

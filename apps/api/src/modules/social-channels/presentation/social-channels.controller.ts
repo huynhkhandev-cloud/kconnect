@@ -21,6 +21,7 @@ import {
 } from '@kconnect/shared';
 import type { Request, Response } from 'express';
 import { Public, Roles } from '../../../common/auth/auth.decorator';
+import { RequiresFeature } from '../../../common/billing/billing.decorator';
 import type { ChannelConnectivityResult } from '../../../common/channels/channel-adapter.port';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { FacebookChannelAdapter } from '../application/facebook-channel.adapter';
@@ -79,6 +80,7 @@ export class SocialChannelsController {
 
   @Post(':id/zalo/test-connectivity')
   @Roles('admin')
+  @RequiresFeature('social_channels')
   @HttpCode(HttpStatus.OK)
   testZaloConnectivity(
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
@@ -88,6 +90,7 @@ export class SocialChannelsController {
 
   @Post(':id/facebook/test-connectivity')
   @Roles('admin')
+  @RequiresFeature('social_channels')
   @HttpCode(HttpStatus.OK)
   testFacebookConnectivity(
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,

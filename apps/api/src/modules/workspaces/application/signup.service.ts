@@ -9,6 +9,10 @@ import type {
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { generateOpaqueToken, hashOpaqueToken } from '../../../common/auth/jwt-token.util';
+import {
+  ENTITLEMENT_SERVICE,
+  type EntitlementServicePort,
+} from '../../../common/billing/entitlement.port';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
 import {
@@ -97,6 +101,9 @@ export class SignupService {
     @Optional()
     @Inject(PLATFORM_SIGNUP_POLICY_PORT)
     private readonly policyPort?: PlatformSignupPolicyPort,
+    @Optional()
+    @Inject(ENTITLEMENT_SERVICE)
+    private readonly entitlements?: EntitlementServicePort,
   ) {}
 
   private async resolvePolicy(): Promise<PlatformSignupPolicy> {
@@ -196,6 +203,8 @@ export class SignupService {
       locale: input.locale ?? 'vi',
       timeZone: input.time_zone ?? 'Asia/Ho_Chi_Minh',
     });
+
+    await this.entitlements?.ensureFreeSubscriptionForWorkspace(workspace.id);
 
     // Provision starter resources (default team, web_chat channel, starter canned reply)
     let defaultTeamId: string | null = null;
@@ -414,6 +423,8 @@ export class SignupService {
       locale: input.locale ?? 'vi',
       timeZone: input.time_zone ?? 'Asia/Ho_Chi_Minh',
     });
+
+    await this.entitlements?.ensureFreeSubscriptionForWorkspace(workspace.id);
 
     await this.emitAudit({
       actorType: 'user',

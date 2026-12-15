@@ -20,6 +20,7 @@ import {
 } from '@kconnect/shared';
 import { CurrentUser, Public } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import { RequiresFeature } from '../../../common/billing/billing.decorator';
 import { AppError } from '../../../common/errors/app-error.util';
 import { ThrottleProfile } from '../../../common/http/throttle-profile.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
@@ -58,6 +59,7 @@ export class CsatController {
   }
 
   @Post('tickets/:id/csat-request')
+  @RequiresFeature('csat')
   @HttpCode(HttpStatus.OK)
   async requestCsat(
     @CurrentUser() actor: AuthenticatedUser,

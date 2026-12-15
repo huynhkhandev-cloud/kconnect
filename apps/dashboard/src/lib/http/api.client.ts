@@ -1,4 +1,4 @@
-import type { ApiErrorDetail, AuthUserSummary } from '@kconnect/shared';
+import type { ApiErrorDetails, AuthUserSummary } from '@kconnect/shared';
 import { clearAccessToken, getAccessToken, setAccessToken } from './auth-token.store';
 import { CSRF_HEADER_NAME, readBrowserCsrfToken } from './csrf.util';
 
@@ -8,7 +8,7 @@ export interface ApiEnvelope<TData> {
   error: {
     code: string;
     message: string;
-    details?: ApiErrorDetail[];
+    details?: ApiErrorDetails;
   } | null;
   meta: {
     request_id?: string;
@@ -25,14 +25,14 @@ export interface BffAuthSessionResponse {
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
-  readonly details?: ApiErrorDetail[];
+  readonly details?: ApiErrorDetails;
   readonly requestId?: string;
 
   constructor(params: {
     status: number;
     code: string;
     message: string;
-    details?: ApiErrorDetail[];
+    details?: ApiErrorDetails;
     requestId?: string;
   }) {
     super(params.message);

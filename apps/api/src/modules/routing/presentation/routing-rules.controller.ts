@@ -27,6 +27,7 @@ import {
 import type { Request } from 'express';
 import { CurrentUser, RequirePermissions } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import { EnforceLimit } from '../../../common/billing/billing.decorator';
 import { extractHttpAuditContext } from '../../../common/http/request-audit.util';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { RoutingRulesService } from '../application/routing-rules.service';
@@ -44,6 +45,7 @@ export class RoutingRulesController {
   }
 
   @Post()
+  @EnforceLimit('routing_rules')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentUser() actor: AuthenticatedUser,

@@ -90,9 +90,11 @@ export function ResetPasswordForm() {
         setFormError(t('genericError'));
         return;
       }
-      for (const detail of err.details ?? []) {
-        if (detail.field === 'new_password' || detail.field === 'password') {
-          setError('new_password', { message: detail.issue });
+      if (Array.isArray(err.details)) {
+        for (const detail of err.details) {
+          if (detail.field === 'new_password' || detail.field === 'password') {
+            setError('new_password', { message: detail.issue });
+          }
         }
       }
       setFormError(err.message);

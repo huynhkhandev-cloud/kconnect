@@ -12,6 +12,10 @@ import {
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { assertResourceAccess, canViewTicket } from '../../../common/auth/resource-policy.util';
 import {
+  ENTITLEMENT_SERVICE,
+  type EntitlementServicePort,
+} from '../../../common/billing/entitlement.port';
+import {
   CUSTOM_FIELD_VALIDATOR,
   type CustomFieldValidatorPort,
 } from '../../../common/classification/custom-field-validator.port';
@@ -74,6 +78,9 @@ export class TicketsService {
     @Optional()
     @Inject(CUSTOM_FIELD_VALIDATOR)
     private readonly customFieldValidator?: CustomFieldValidatorPort,
+    @Optional()
+    @Inject(ENTITLEMENT_SERVICE)
+    private readonly entitlements?: EntitlementServicePort,
   ) {}
 
   async createTicketAsAgent(
@@ -124,41 +131,55 @@ export class TicketsService {
     const teamId = input.team_id !== undefined ? input.team_id : channel.defaultTeamId;
     const assigneeId = input.assignee_id ?? null;
 
-    const { ticket } = await this.ticketRepo.createWithFirstMessage({
-      code,
-      subject: input.subject.trim(),
-      channelId: channel.id,
-      channelType: channel.type,
-      contactId: contact.id,
-      status: assigneeId ? 'open' : 'new',
-      priority: input.priority,
-      categoryId: input.category_id ?? null,
-      tagIds: dedupedTags,
-      teamId,
-      assigneeId,
-      assignedAt: assigneeId ? now : null,
-      queuedAt: assigneeId ? null : now,
-      customFields: validatedCustomFields,
-      sourceMeta: {
-        ...EMPTY_TICKET_SOURCE_META,
-        pageUrl: contact.lastContext.pageUrl,
-        referrer: contact.lastContext.referrer,
-        userAgent: contact.lastContext.userAgent,
-        ipHash: contact.lastContext.ipHash,
-        country: contact.lastContext.country,
-        deviceType: contact.lastContext.deviceType,
-        language: contact.locale,
-      },
-      relatedTicketId: input.related_ticket_id ?? null,
-      firstMessage: {
-        senderType: 'agent',
-        senderId: actor.id,
-        content: input.message,
-        clientMessageId: input.client_message_id ?? null,
-      },
-      activityActorType: 'user',
-      activityActorId: actor.id,
+    const quotaIdempotencyKey = `ticket:${code}`;
+    await this.entitlements?.consume('tickets', 1, {
+      idempotencyKey: quotaIdempotencyKey,
+      refType: 'ticket',
+      refId: code,
     });
+
+    let ticket: TicketEntity;
+    try {
+      const created = await this.ticketRepo.createWithFirstMessage({
+        code,
+        subject: input.subject.trim(),
+        channelId: channel.id,
+        channelType: channel.type,
+        contactId: contact.id,
+        status: assigneeId ? 'open' : 'new',
+        priority: input.priority,
+        categoryId: input.category_id ?? null,
+        tagIds: dedupedTags,
+        teamId,
+        assigneeId,
+        assignedAt: assigneeId ? now : null,
+        queuedAt: assigneeId ? null : now,
+        customFields: validatedCustomFields,
+        sourceMeta: {
+          ...EMPTY_TICKET_SOURCE_META,
+          pageUrl: contact.lastContext.pageUrl,
+          referrer: contact.lastContext.referrer,
+          userAgent: contact.lastContext.userAgent,
+          ipHash: contact.lastContext.ipHash,
+          country: contact.lastContext.country,
+          deviceType: contact.lastContext.deviceType,
+          language: contact.locale,
+        },
+        relatedTicketId: input.related_ticket_id ?? null,
+        firstMessage: {
+          senderType: 'agent',
+          senderId: actor.id,
+          content: input.message,
+          clientMessageId: input.client_message_id ?? null,
+        },
+        activityActorType: 'user',
+        activityActorId: actor.id,
+      });
+      ticket = created.ticket;
+    } catch (err) {
+      await this.entitlements?.refund('tickets', 1, { idempotencyKey: quotaIdempotencyKey });
+      throw err;
+    }
 
     await this.contactRepo.incrementTicketCount(contact.id, 1, assigneeId ?? undefined);
     if (assigneeId) {
@@ -232,36 +253,49 @@ export class TicketsService {
           })
         : (input.customFields ?? {});
 
-    const result = await this.ticketRepo.createWithFirstMessage({
-      code,
-      subject: input.subject?.trim() || deriveTicketSubject(input.message),
-      channelId: channel.id,
-      channelType: channel.type,
-      contactId: contact.id,
-      status: 'new',
-      priority: input.priority ?? 'normal',
-      categoryId: input.categoryId ?? null,
-      tagIds: [],
-      teamId: channel.defaultTeamId,
-      assigneeId: null,
-      assignedAt: null,
-      queuedAt: now,
-      customFields: validatedCustomFields,
-      sourceMeta,
-      relatedTicketId: input.relatedTicketId ?? null,
-      firstMessage: {
-        senderType: 'contact',
-        senderId: contact.id,
-        content: input.message,
-        contentHtml: input.contentHtml ?? null,
-        attachmentIds: input.attachmentIds,
-        clientMessageId: input.clientMessageId ?? null,
-        externalId: input.externalId ?? null,
-        metadata: input.metadata,
-      },
-      activityActorType: 'contact',
-      activityActorId: contact.id,
+    const visitorQuotaKey = `ticket:${code}`;
+    await this.entitlements?.consume('tickets', 1, {
+      idempotencyKey: visitorQuotaKey,
+      refType: 'ticket',
+      refId: code,
     });
+
+    let result: { ticket: TicketEntity; firstMessageId: string };
+    try {
+      result = await this.ticketRepo.createWithFirstMessage({
+        code,
+        subject: input.subject?.trim() || deriveTicketSubject(input.message),
+        channelId: channel.id,
+        channelType: channel.type,
+        contactId: contact.id,
+        status: 'new',
+        priority: input.priority ?? 'normal',
+        categoryId: input.categoryId ?? null,
+        tagIds: [],
+        teamId: channel.defaultTeamId,
+        assigneeId: null,
+        assignedAt: null,
+        queuedAt: now,
+        customFields: validatedCustomFields,
+        sourceMeta,
+        relatedTicketId: input.relatedTicketId ?? null,
+        firstMessage: {
+          senderType: 'contact',
+          senderId: contact.id,
+          content: input.message,
+          contentHtml: input.contentHtml ?? null,
+          attachmentIds: input.attachmentIds,
+          clientMessageId: input.clientMessageId ?? null,
+          externalId: input.externalId ?? null,
+          metadata: input.metadata,
+        },
+        activityActorType: 'contact',
+        activityActorId: contact.id,
+      });
+    } catch (err) {
+      await this.entitlements?.refund('tickets', 1, { idempotencyKey: visitorQuotaKey });
+      throw err;
+    }
 
     await this.contactRepo.incrementTicketCount(contact.id, 1);
 

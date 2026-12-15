@@ -20,12 +20,14 @@ import {
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { CurrentUser, Roles } from '../../../common/auth/auth.decorator';
+import { RequiresFeature } from '../../../common/billing/billing.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { ApiTokensService } from '../application/api-tokens.service';
 import { OutboundWebhooksService } from '../application/outbound-webhooks.service';
 
 @Controller('integrations')
 @Roles('admin')
+@RequiresFeature('api_access')
 export class IntegrationsController {
   constructor(
     private readonly tokensService: ApiTokensService,

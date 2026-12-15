@@ -43,6 +43,7 @@ import {
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { withCursorMeta, type PaginatedResult } from '../../../common/http/envelope.decorator';
 import { extractHttpAuditContext } from '../../../common/http/request-audit.util';
+import { ConsumesQuota } from '../../../common/billing/billing.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { TicketAssignmentService } from '../application/ticket-assignment.service';
 import { TicketOperationsService } from '../application/ticket-operations.service';
@@ -98,6 +99,7 @@ export class TicketsController {
 
   @Post()
   @AllowApiToken('tickets:write')
+  @ConsumesQuota('tickets')
   @HttpCode(HttpStatus.CREATED)
   async createTicket(
     @CurrentUser() actor: AuthenticatedUser,

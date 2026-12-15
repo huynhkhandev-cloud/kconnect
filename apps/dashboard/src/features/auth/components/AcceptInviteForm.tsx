@@ -68,9 +68,11 @@ export function AcceptInviteForm() {
         setFormError(t('genericError'));
         return;
       }
-      for (const detail of err.details ?? []) {
-        if (detail.field === 'full_name' || detail.field === 'password') {
-          setError(detail.field, { message: detail.issue });
+      if (Array.isArray(err.details)) {
+        for (const detail of err.details) {
+          if (detail.field === 'full_name' || detail.field === 'password') {
+            setError(detail.field, { message: detail.issue });
+          }
         }
       }
       setFormError(err.message);

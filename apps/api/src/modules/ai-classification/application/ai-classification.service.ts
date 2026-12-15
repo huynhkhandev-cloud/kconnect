@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import type {
   ClassifierMode,
@@ -7,6 +7,10 @@ import type {
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { getPermissionsForRole } from '../../../common/auth/permission-matrix.constants';
+import {
+  ENTITLEMENT_SERVICE,
+  type EntitlementServicePort,
+} from '../../../common/billing/entitlement.port';
 import { AppError } from '../../../common/errors/app-error.util';
 import {
   DOMAIN_EVENTS,
@@ -64,6 +68,9 @@ export class AiClassificationService {
     private readonly keywordClassifier: TicketClassifier,
     @Inject(LLM_CLASSIFIER)
     private readonly llmClassifier: TicketClassifier,
+    @Optional()
+    @Inject(ENTITLEMENT_SERVICE)
+    private readonly entitlements?: EntitlementServicePort,
   ) {}
 
   @OnEvent(DOMAIN_EVENTS.TICKET_CREATED)
@@ -83,6 +90,12 @@ export class AiClassificationService {
     if (!ticket) {
       throw new AppError('ticket_not_found', 'Ticket not found');
     }
+
+    await this.entitlements?.consume('ai_credits', 1, {
+      idempotencyKey: `ai_classify:${ticketId}`,
+      refType: 'ticket',
+      refId: ticketId,
+    });
 
     const [categories, providerSetting, modeSetting, threshold] = await Promise.all([
       this.categoryRepo.findAll(false),

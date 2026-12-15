@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
   emailChannelConfigSchema,
@@ -6,6 +6,10 @@ import {
   type InboundEmailWebhookRequest,
   type InboundEmailWebhookResponse,
 } from '@kconnect/shared';
+import {
+  ENTITLEMENT_SERVICE,
+  type EntitlementServicePort,
+} from '../../../common/billing/entitlement.port';
 import type {
   ChannelAdapter,
   ChannelConnectivityResult,
@@ -59,6 +63,9 @@ export class EmailChannelAdapter implements ChannelAdapter<
     private readonly messagesService: MessagesService,
     @Inject(MAIL_PORT)
     private readonly mailPort: MailPort,
+    @Optional()
+    @Inject(ENTITLEMENT_SERVICE)
+    private readonly entitlements?: EntitlementServicePort,
   ) {}
 
   private assertEmailChannelEnabled(): void {
@@ -237,6 +244,25 @@ export class EmailChannelAdapter implements ChannelAdapter<
     }
     if (message.references && message.references.length > 0) {
       headers['References'] = message.references.join(' ');
+    }
+
+    if (this.entitlements) {
+      try {
+        await this.entitlements.consume('email_sends', 1, {
+          idempotencyKey: `email_out:${message.messageId}`,
+          refType: 'ticket_message',
+          refId: message.messageId,
+        });
+      } catch (err) {
+        if (err instanceof AppError && err.code === 'quota_exceeded') {
+          this.logger.warn(
+            { ticketId: message.ticketId, messageId: message.messageId },
+            'Outbound email skipped_quota (email_sends bucket exhausted)',
+          );
+          return { externalId: 'skipped_quota' };
+        }
+        throw err;
+      }
     }
 
     await this.mailPort.send({

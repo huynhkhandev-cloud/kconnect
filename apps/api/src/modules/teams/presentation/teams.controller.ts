@@ -33,6 +33,7 @@ import {
 import type { Request } from 'express';
 import { CurrentUser, Roles } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import { EnforceLimit } from '../../../common/billing/billing.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import type { RequestWithId } from '../../../common/logging/logging.config';
 import type { RequestAuditContext } from '../../users';
@@ -63,6 +64,7 @@ export class TeamsController {
 
   @Post()
   @Roles('admin')
+  @EnforceLimit('teams')
   @HttpCode(HttpStatus.CREATED)
   async createTeam(
     @CurrentUser() actor: AuthenticatedUser,

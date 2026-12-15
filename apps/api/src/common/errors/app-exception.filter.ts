@@ -40,15 +40,18 @@ export class AppExceptionFilter implements ExceptionFilter {
     response.setHeader(REQUEST_ID_HEADER, requestId);
 
     if (exception instanceof AppError) {
+      const hasDetails =
+        exception.details !== undefined &&
+        (Array.isArray(exception.details)
+          ? exception.details.length > 0
+          : Object.keys(exception.details).length > 0);
       const body: ErrorEnvelope = {
         success: false,
         data: null,
         error: {
           code: exception.code,
           message: exception.message,
-          ...(exception.details && exception.details.length > 0
-            ? { details: exception.details }
-            : {}),
+          ...(hasDetails ? { details: exception.details } : {}),
         },
         meta: { request_id: requestId },
       };

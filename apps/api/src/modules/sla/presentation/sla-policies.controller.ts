@@ -21,6 +21,7 @@ import {
 import type { Request } from 'express';
 import { CurrentUser, RequirePermissions, Roles } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import { EnforceLimit } from '../../../common/billing/billing.decorator';
 import { extractHttpAuditContext } from '../../../common/http/request-audit.util';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { SlaPoliciesService } from '../application/sla-policies.service';
@@ -39,6 +40,7 @@ export class SlaPoliciesController {
 
   @Post()
   @RequirePermissions('settings:write')
+  @EnforceLimit('sla_policies')
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentUser() actor: AuthenticatedUser,

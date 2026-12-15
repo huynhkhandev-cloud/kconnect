@@ -18,11 +18,18 @@ export const apiErrorDetailSchema = z
 
 export type ApiErrorDetail = z.infer<typeof apiErrorDetailSchema>;
 
+export const apiErrorDetailsSchema = z.union([
+  z.array(apiErrorDetailSchema),
+  z.record(z.string(), z.unknown()),
+]);
+
+export type ApiErrorDetails = z.infer<typeof apiErrorDetailsSchema>;
+
 export const apiErrorBodySchema = z
   .object({
     code: errorCodeSchema,
     message: z.string(),
-    details: z.array(apiErrorDetailSchema).optional(),
+    details: apiErrorDetailsSchema.optional(),
   })
   .strict();
 

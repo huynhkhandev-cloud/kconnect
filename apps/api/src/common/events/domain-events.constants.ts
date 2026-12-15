@@ -25,6 +25,22 @@ export const DOMAIN_EVENTS = {
   SLA_MET: 'sla.met',
   MESSAGE_CREATED: 'message.created',
   MESSAGE_UPDATED: 'message.updated',
+  SUBSCRIPTION_TRIAL_STARTED: 'subscription.trial_started',
+  SUBSCRIPTION_ACTIVATED: 'subscription.activated',
+  SUBSCRIPTION_RENEWED: 'subscription.renewed',
+  SUBSCRIPTION_UPGRADED: 'subscription.upgraded',
+  SUBSCRIPTION_DOWNGRADE_SCHEDULED: 'subscription.downgrade_scheduled',
+  SUBSCRIPTION_PAST_DUE: 'subscription.past_due',
+  SUBSCRIPTION_CANCEL_SCHEDULED: 'subscription.cancel_scheduled',
+  SUBSCRIPTION_CANCELLED: 'subscription.cancelled',
+  WORKSPACE_SUSPENDED: 'workspace.suspended',
+  WORKSPACE_REACTIVATED: 'workspace.reactivated',
+  QUOTA_WARNING: 'quota.warning',
+  QUOTA_EXHAUSTED: 'quota.exhausted',
+  INVOICE_CREATED: 'invoice.created',
+  INVOICE_PAID: 'invoice.paid',
+  INVOICE_OVERDUE: 'invoice.overdue',
+  ENTITLEMENTS_CHANGED: 'entitlements.changed',
 } as const;
 
 export const MAX_AUTOMATION_DEPTH = 5;
@@ -228,4 +244,38 @@ export interface MessageUpdatedEvent {
   deliveryStatus: 'delivered' | 'read';
   deliveredAt?: Date | null;
   readAt?: Date | null;
+}
+
+export interface EntitlementsChangedEvent {
+  workspaceId: string;
+  reason: string;
+}
+
+export interface QuotaThresholdEvent {
+  workspaceId: string;
+  featureKey: string;
+  bucketKey: string;
+  level: 'warning_80' | 'exhausted_100';
+  used: number;
+  granted: number;
+  percent: number;
+  periodKey: string;
+  resetsAt: Date | null;
+}
+
+export interface InvoiceEventPayload {
+  workspaceId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  amount: number;
+  status: string;
+}
+
+export interface SubscriptionLifecycleEvent {
+  workspaceId: string;
+  subscriptionId: string;
+  planId: string;
+  planCode: string;
+  status: string;
+  reason?: string;
 }

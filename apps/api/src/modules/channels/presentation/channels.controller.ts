@@ -27,6 +27,7 @@ import {
 import type { Request } from 'express';
 import { CurrentUser, Roles } from '../../../common/auth/auth.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
+import { EnforceLimit } from '../../../common/billing/billing.decorator';
 import { extractHttpAuditContext } from '../../../common/http/request-audit.util';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { ChannelsService } from '../application/channels.service';
@@ -46,6 +47,7 @@ export class ChannelsController {
   }
 
   @Post()
+  @EnforceLimit('web_chat_channels')
   @HttpCode(HttpStatus.CREATED)
   async createChannel(
     @CurrentUser() actor: AuthenticatedUser,
