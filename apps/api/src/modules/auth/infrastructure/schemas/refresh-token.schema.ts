@@ -12,6 +12,9 @@ export class RefreshTokenDocument {
   @Prop({ type: MongooseSchema.Types.ObjectId, required: true, ref: 'users' })
   user_id!: Types.ObjectId;
 
+  @Prop({ type: MongooseSchema.Types.ObjectId, default: null, ref: 'workspaces' })
+  workspace_id!: Types.ObjectId | null;
+
   @Prop({ type: String, required: true })
   family_id!: string;
 

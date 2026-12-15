@@ -25,8 +25,14 @@ export function presentUser(user: UserEntity): UserResponse {
   };
 }
 
-export function presentAuthUserSummary(user: UserEntity): AuthUserSummary {
-  return {
+export function presentAuthUserSummary(
+  user: UserEntity,
+  workspaceContext?: {
+    workspaceId?: string | null;
+    workspaceRole?: 'owner' | 'admin' | 'manager' | 'agent';
+  },
+): AuthUserSummary {
+  const summary: AuthUserSummary = {
     id: user.id,
     email: user.email,
     full_name: user.fullName,
@@ -38,4 +44,17 @@ export function presentAuthUserSummary(user: UserEntity): AuthUserSummary {
     time_zone: user.timeZone,
     two_factor_enabled: user.twoFactor.isEnabled,
   };
+  if (user.platformRole) {
+    summary.platform_role = user.platformRole;
+  }
+  if (workspaceContext?.workspaceId) {
+    summary.active_workspace_id = workspaceContext.workspaceId;
+  }
+  if (workspaceContext?.workspaceRole) {
+    summary.workspace_role = workspaceContext.workspaceRole;
+  }
+  if (user.emailVerifiedAt !== null) {
+    summary.email_verified = true;
+  }
+  return summary;
 }

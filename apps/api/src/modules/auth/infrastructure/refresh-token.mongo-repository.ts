@@ -10,6 +10,7 @@ function mapRefreshToken(doc: HydratedRefreshTokenDocument): RefreshTokenEntity 
   return {
     id: doc._id.toHexString(),
     userId: doc.user_id.toHexString(),
+    workspaceId: doc.workspace_id ? doc.workspace_id.toHexString() : null,
     familyId: doc.family_id,
     tokenHash: doc.token_hash,
     expiresAt: doc.expires_at,
@@ -33,6 +34,10 @@ export class RefreshTokenMongoRepository implements RefreshTokenRepository {
   async create(input: CreateRefreshTokenInput): Promise<RefreshTokenEntity> {
     const doc = await this.model.create({
       user_id: new Types.ObjectId(input.userId),
+      workspace_id:
+        input.workspaceId && isValidObjectId(input.workspaceId)
+          ? new Types.ObjectId(input.workspaceId)
+          : null,
       family_id: input.familyId,
       token_hash: input.tokenHash,
       expires_at: input.expiresAt,

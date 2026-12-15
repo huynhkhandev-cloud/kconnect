@@ -16,6 +16,8 @@ import { RequestIdMiddleware } from './common/logging/request-id.middleware';
 import { MetricsMiddleware } from './common/observability/metrics.middleware';
 import { ObservabilityModule } from './common/observability/observability.module';
 import { TenantContextMiddleware } from './common/tenancy/tenant-context.middleware';
+import { TenantGuard } from './common/tenancy/tenant.guard';
+import { WorkspaceStatusGuard } from './common/tenancy/workspace-status.guard';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { MailModule } from './infrastructure/mail/mail.module';
 import { OutboxModule } from './infrastructure/outbox/outbox.module';
@@ -43,6 +45,7 @@ import { TeamsModule } from './modules/teams';
 import { TicketsModule } from './modules/tickets';
 import { UsersModule } from './modules/users';
 import { WidgetModule } from './modules/widget';
+import { WorkspacesModule } from './modules/workspaces';
 
 @Module({
   imports: [
@@ -56,6 +59,7 @@ import { WidgetModule } from './modules/widget';
     OutboxModule,
     AuditModule,
     UsersModule,
+    WorkspacesModule,
     TeamsModule,
     ChannelsModule,
     ContactsModule,
@@ -107,6 +111,14 @@ import { WidgetModule } from './modules/widget';
     {
       provide: APP_GUARD,
       useClass: AuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: TenantGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: WorkspaceStatusGuard,
     },
     {
       provide: APP_GUARD,

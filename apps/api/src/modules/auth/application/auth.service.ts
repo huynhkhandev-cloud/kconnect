@@ -12,6 +12,7 @@ import type {
   TwoFactorEnableResponse,
   TwoFactorSetupResponse,
   TwoFactorVerifyRequest,
+  WorkspaceRole,
 } from '@kconnect/shared';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import {
@@ -31,6 +32,10 @@ import {
 } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
 import { decryptSecret, encryptSecret } from '../../../common/security/encryption.util';
+import {
+  TENANT_LOOKUP_PORT,
+  type TenantLookupPort,
+} from '../../../common/tenancy/tenant-lookup.port';
 import { AppSettingsService } from '../../settings';
 import { isUserLocked, UsersService, type RequestAuditContext, type UserEntity } from '../../users';
 import { PasswordHasherService } from '../domain/password-hasher.service';
@@ -61,6 +66,8 @@ export interface IssuedAuthTokens {
   refreshToken: string;
   expiresIn: number;
   user: UserEntity;
+  workspaceId?: string;
+  workspaceRole?: WorkspaceRole;
 }
 
 export interface MfaChallengeResult {
@@ -89,6 +96,9 @@ export class AuthService {
     private readonly eventEmitter: EventEmitter2,
     @Optional()
     private readonly appSettings?: AppSettingsService,
+    @Optional()
+    @Inject(TENANT_LOOKUP_PORT)
+    private readonly tenantLookup?: TenantLookupPort,
   ) {}
 
   async login(input: LoginRequest, ctx: RequestAuditContext = {}): Promise<LoginResult> {
@@ -477,7 +487,51 @@ export class AuthService {
       throw new AppError('unauthenticated', 'Account is not active');
     }
 
-    return this.issueTokenPair(user, record.familyId, now, ctx);
+    return this.issueTokenPair(user, record.familyId, now, ctx, record.workspaceId ?? undefined);
+  }
+
+  async switchWorkspace(
+    actor: AuthenticatedUser,
+    workspaceId: string,
+    ctx: RequestAuditContext = {},
+  ): Promise<IssuedAuthTokens> {
+    if (!this.tenantLookup) {
+      throw new AppError('service_unavailable', 'Workspace switching is not enabled');
+    }
+
+    const user = await this.usersService.findById(actor.id);
+    if (!user || user.status !== 'active') {
+      throw new AppError('unauthenticated', 'Account is not active');
+    }
+
+    const membership = await this.tenantLookup.findActiveMembership(workspaceId, user.id);
+    if (!membership || membership.workspaceStatus === 'deleted') {
+      throw new AppError('forbidden', 'You are not a member of the requested workspace');
+    }
+    if (membership.status !== 'active') {
+      throw new AppError('account_disabled', 'Your membership in this workspace is disabled');
+    }
+
+    const now = new Date();
+    await this.refreshTokens.revokeFamily(actor.sid, now);
+    const nextFamilyId = generateOpaqueToken(16);
+
+    const issued = await this.issueTokenPair(user, nextFamilyId, now, ctx, membership.workspaceId);
+
+    await this.emitAudit({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.workspace_switched',
+      entityType: 'workspace',
+      entityId: membership.workspaceId,
+      changes: {
+        before: { workspace_id: actor.workspaceId ?? null },
+        after: { workspace_id: membership.workspaceId, role: membership.role },
+      },
+      ...ctx,
+    });
+
+    return issued;
   }
 
   async logout(
@@ -730,15 +784,40 @@ export class AuthService {
     familyId: string,
     now: Date,
     ctx: RequestAuditContext,
+    explicitWorkspaceId?: string,
   ): Promise<IssuedAuthTokens> {
     const accessTtl = this.config.get('JWT_ACCESS_TTL_SECONDS');
     const refreshTtlDays = this.config.get('REFRESH_TOKEN_TTL_DAYS');
+
+    let workspaceId: string | undefined;
+    let workspaceRole: WorkspaceRole | undefined;
+    if (this.tenantLookup) {
+      const candidateWsId = explicitWorkspaceId ?? user.defaultWorkspaceId ?? undefined;
+      const membership = candidateWsId
+        ? await this.tenantLookup.findActiveMembership(candidateWsId, user.id)
+        : await this.tenantLookup.findDefaultMembershipForUser(user.id);
+      if (
+        membership &&
+        membership.status === 'active' &&
+        membership.workspaceStatus !== 'deleted'
+      ) {
+        workspaceId = membership.workspaceId;
+        workspaceRole = membership.role;
+      } else if (!explicitWorkspaceId) {
+        const fallback = await this.tenantLookup.findDefaultMembershipForUser(user.id);
+        if (fallback && fallback.status === 'active' && fallback.workspaceStatus !== 'deleted') {
+          workspaceId = fallback.workspaceId;
+          workspaceRole = fallback.role;
+        }
+      }
+    }
 
     const rawRefreshToken = generateOpaqueToken(32);
     const tokenHash = hashOpaqueToken(rawRefreshToken);
 
     await this.refreshTokens.create({
       userId: user.id,
+      workspaceId: workspaceId ?? null,
       familyId,
       tokenHash,
       expiresAt: new Date(now.getTime() + refreshTtlDays * 24 * 60 * 60 * 1000),
@@ -750,6 +829,9 @@ export class AuthService {
       userId: user.id,
       role: user.role,
       sid: familyId,
+      workspaceId,
+      workspaceRole,
+      platformRole: user.platformRole ?? undefined,
       secret: this.config.get('JWT_ACCESS_SECRET'),
       ttlSeconds: accessTtl,
     });
@@ -759,6 +841,8 @@ export class AuthService {
       refreshToken: rawRefreshToken,
       expiresIn: accessTtl,
       user,
+      workspaceId,
+      workspaceRole,
     };
   }
 

@@ -27,3 +27,4 @@ export * from './kb.schema';
 export * from './social-channels.schema';
 export * from './integrations.schema';
 export * from './live-board.schema';
+export * from './workspaces.schema';

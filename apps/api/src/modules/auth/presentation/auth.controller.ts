@@ -6,6 +6,7 @@ import {
   logoutRequestSchema,
   refreshRequestSchema,
   resetPasswordRequestSchema,
+  switchWorkspaceRequestSchema,
   twoFactorChallengeRequestSchema,
   twoFactorDisableRequestSchema,
   twoFactorVerifyRequestSchema,
@@ -18,6 +19,7 @@ import {
   type LogoutRequest,
   type RefreshRequest,
   type ResetPasswordRequest,
+  type SwitchWorkspaceRequest,
   type TwoFactorChallengeRequest,
   type TwoFactorDisableRequest,
   type TwoFactorEnableResponse,
@@ -30,6 +32,7 @@ import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { ThrottleProfile } from '../../../common/http/throttle-profile.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import type { RequestWithId } from '../../../common/logging/logging.config';
+import { SkipTenantGuard } from '../../../common/tenancy/workspace-capability.decorator';
 import { presentAuthUserSummary, type RequestAuditContext } from '../../users';
 import {
   AuthService,
@@ -51,7 +54,10 @@ function presentTokens(issued: IssuedAuthTokens): AuthTokensResponse {
     access_token: issued.accessToken,
     refresh_token: issued.refreshToken,
     expires_in: issued.expiresIn,
-    user: presentAuthUserSummary(issued.user),
+    user: presentAuthUserSummary(issued.user, {
+      workspaceId: issued.workspaceId,
+      workspaceRole: issued.workspaceRole,
+    }),
   };
 }
 
@@ -127,6 +133,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @SkipTenantGuard()
   @HttpCode(HttpStatus.OK)
   async logout(
     @CurrentUser() actor: AuthenticatedUser,
@@ -137,12 +144,29 @@ export class AuthController {
   }
 
   @Post('logout-all')
+  @SkipTenantGuard()
   @HttpCode(HttpStatus.OK)
   async logoutAll(
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ): Promise<{ revoked_count: number }> {
     return this.authService.logoutAll(actor, extractAuditContext(req));
+  }
+
+  @Post('switch-workspace')
+  @SkipTenantGuard()
+  @HttpCode(HttpStatus.OK)
+  async switchWorkspace(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(switchWorkspaceRequestSchema)) body: SwitchWorkspaceRequest,
+    @Req() req: Request,
+  ): Promise<AuthTokensResponse> {
+    const issued = await this.authService.switchWorkspace(
+      actor,
+      body.workspace_id,
+      extractAuditContext(req),
+    );
+    return presentTokens(issued);
   }
 
   @Post('forgot-password')
@@ -178,10 +202,14 @@ export class AuthController {
   }
 
   @Get('me')
+  @SkipTenantGuard()
   async me(@CurrentUser() actor: AuthenticatedUser): Promise<AuthMeResponse> {
     const { user, twoFactorSetupRequired } = await this.authService.getMe(actor);
     return {
-      user: presentAuthUserSummary(user),
+      user: presentAuthUserSummary(user, {
+        workspaceId: actor.workspaceId,
+        workspaceRole: actor.workspaceRole,
+      }),
       permissions: actor.permissions,
       team_memberships: actor.teamMemberships.map((m) => ({
         team_id: m.teamId,

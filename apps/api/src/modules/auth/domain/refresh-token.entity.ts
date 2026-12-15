@@ -1,6 +1,7 @@
 export interface RefreshTokenEntity {
   id: string;
   userId: string;
+  workspaceId: string | null;
   familyId: string;
   tokenHash: string;
   expiresAt: Date;
@@ -15,6 +16,7 @@ export interface RefreshTokenEntity {
 
 export interface CreateRefreshTokenInput {
   userId: string;
+  workspaceId?: string | null;
   familyId: string;
   tokenHash: string;
   expiresAt: Date;

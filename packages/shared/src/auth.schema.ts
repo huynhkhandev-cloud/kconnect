@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import {
   permissionSchema,
+  platformRoleSchema,
   supportedLocaleSchema,
   userAvailabilitySchema,
   userRoleSchema,
   userStatusSchema,
+  workspaceRoleSchema,
 } from './enums.constants';
 import { isoDateTimeSchema, objectIdSchema } from './common.schema';
 
@@ -78,6 +80,10 @@ export const authUserSummarySchema = z
     locale: supportedLocaleSchema,
     time_zone: z.string(),
     two_factor_enabled: z.boolean().optional(),
+    platform_role: platformRoleSchema.nullable().optional(),
+    active_workspace_id: objectIdSchema.nullable().optional(),
+    workspace_role: workspaceRoleSchema.optional(),
+    email_verified: z.boolean().optional(),
   })
   .strict();
 

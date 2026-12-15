@@ -1,4 +1,10 @@
-import type { SupportedLocale, UserAvailability, UserRole, UserStatus } from '@kconnect/shared';
+import type {
+  PlatformRole,
+  SupportedLocale,
+  UserAvailability,
+  UserRole,
+  UserStatus,
+} from '@kconnect/shared';
 
 export interface UserTwoFactorState {
   isEnabled: boolean;
@@ -34,6 +40,9 @@ export interface UserEntity {
   lockedUntil: Date | null;
   lastLoginAt: Date | null;
   lastSeenAt: Date | null;
+  platformRole: PlatformRole | null;
+  defaultWorkspaceId: string | null;
+  emailVerifiedAt: Date | null;
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -49,6 +58,9 @@ export interface CreateUserRecordInput {
   maxConcurrentTickets?: number;
   locale?: SupportedLocale;
   timeZone?: string;
+  platformRole?: PlatformRole | null;
+  defaultWorkspaceId?: string | null;
+  emailVerifiedAt?: Date | null;
 }
 
 export interface UpdateUserRecordInput {
@@ -65,6 +77,9 @@ export interface UpdateUserRecordInput {
   timeZone?: string;
   failedLoginCount?: number;
   lockedUntil?: Date | null;
+  platformRole?: PlatformRole | null;
+  defaultWorkspaceId?: string | null;
+  emailVerifiedAt?: Date | null;
 }
 
 export interface ListUsersFilter {

@@ -84,6 +84,15 @@ export class UserDocument {
   @Prop({ type: Date, default: null })
   last_seen_at!: Date | null;
 
+  @Prop({ type: String, enum: ['super_admin', 'finance', 'support'], default: null })
+  platform_role!: 'super_admin' | 'finance' | 'support' | null;
+
+  @Prop({ type: Types.ObjectId, default: null, ref: 'workspaces' })
+  default_workspace_id!: Types.ObjectId | null;
+
+  @Prop({ type: Date, default: null })
+  email_verified_at!: Date | null;
+
   @Prop({ type: Date, default: null })
   deleted_at!: Date | null;
 
@@ -107,3 +116,10 @@ UserSchema.index(
 UserSchema.index({ email: 1, deleted_at: 1 }, { name: 'idx_users_email_deleted_at' });
 UserSchema.index({ role: 1, status: 1 }, { name: 'idx_users_role_status' });
 UserSchema.index({ availability: 1, status: 1 }, { name: 'idx_users_availability_status' });
+UserSchema.index(
+  { platform_role: 1 },
+  {
+    name: 'idx_users_platform_role',
+    partialFilterExpression: { platform_role: { $type: 'string' } },
+  },
+);

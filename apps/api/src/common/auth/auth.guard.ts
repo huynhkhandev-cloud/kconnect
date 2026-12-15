@@ -105,6 +105,12 @@ export class AuthGuard implements CanActivate {
         sid: claims.sid,
         permissions: getPermissionsForRole(claims.role, false),
         teamMemberships: [],
+        workspaceId: claims.wid,
+        workspaceRole: claims.wrole,
+        platformRole: claims.pr,
+        impersonatedBy: claims.impersonated_by,
+        supportSessionId: claims.sm,
+        supportMode: claims.sm_mode,
       };
       return true;
     }
@@ -127,6 +133,12 @@ export class AuthGuard implements CanActivate {
       sid: claims.sid,
       permissions: getPermissionsForRole(snapshot.role, isTeamLead),
       teamMemberships: snapshot.teamMemberships,
+      workspaceId: claims.wid,
+      workspaceRole: claims.wrole,
+      platformRole: claims.pr,
+      impersonatedBy: claims.impersonated_by,
+      supportSessionId: claims.sm,
+      supportMode: claims.sm_mode,
     };
 
     return true;

@@ -50,6 +50,12 @@ export class UserMongoRepository implements UserRepository {
         max_concurrent_tickets: input.maxConcurrentTickets ?? 5,
         locale: input.locale ?? 'vi',
         time_zone: input.timeZone ?? 'Asia/Ho_Chi_Minh',
+        platform_role: input.platformRole ?? null,
+        default_workspace_id:
+          input.defaultWorkspaceId && isValidObjectId(input.defaultWorkspaceId)
+            ? new Types.ObjectId(input.defaultWorkspaceId)
+            : null,
+        email_verified_at: input.emailVerifiedAt ?? null,
       });
       return mapUserDocumentToEntity(doc);
     } catch (err) {
@@ -153,6 +159,14 @@ export class UserMongoRepository implements UserRepository {
     if (patch.timeZone !== undefined) updateDoc.time_zone = patch.timeZone;
     if (patch.failedLoginCount !== undefined) updateDoc.failed_login_count = patch.failedLoginCount;
     if (patch.lockedUntil !== undefined) updateDoc.locked_until = patch.lockedUntil;
+    if (patch.platformRole !== undefined) updateDoc.platform_role = patch.platformRole;
+    if (patch.defaultWorkspaceId !== undefined) {
+      updateDoc.default_workspace_id =
+        patch.defaultWorkspaceId && isValidObjectId(patch.defaultWorkspaceId)
+          ? new Types.ObjectId(patch.defaultWorkspaceId)
+          : null;
+    }
+    if (patch.emailVerifiedAt !== undefined) updateDoc.email_verified_at = patch.emailVerifiedAt;
 
     const doc = await this.model
       .findOneAndUpdate(
