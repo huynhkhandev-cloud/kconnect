@@ -24,3 +24,4 @@ export * from './reports.schema';
 export * from './privacy.schema';
 export * from './ai-classification.schema';
 export * from './kb.schema';
+export * from './social-channels.schema';

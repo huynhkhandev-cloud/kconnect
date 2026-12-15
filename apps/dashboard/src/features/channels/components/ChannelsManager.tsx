@@ -6,6 +6,7 @@ import {
   isValidExactOrigin,
   type ChannelEmbedSnippetResponse,
   type ChannelResponse,
+  type ChannelType,
   type CreateChannelRequest,
   type SupportedLocale,
   type UpdateChannelRequest,
@@ -39,6 +40,7 @@ import { listCategories } from '@/features/settings/api/settings.api';
 import { WidgetPreview } from './WidgetPreview';
 
 interface ChannelFormState {
+  type: ChannelType;
   name: string;
   originsText: string;
   primaryColor: string;
@@ -51,9 +53,18 @@ interface ChannelFormState {
   preChatEnabled: boolean;
   preChatTopicsText: string;
   preChatTopicMap: Record<string, string>;
+  zaloAppId: string;
+  zaloOaId: string;
+  zaloOaSecret: string;
+  zaloAccessToken: string;
+  fbPageId: string;
+  fbAppSecret: string;
+  fbPageAccessToken: string;
+  fbVerifyToken: string;
 }
 
 const DEFAULT_FORM_STATE: ChannelFormState = {
+  type: 'web_chat',
   name: '',
   originsText: 'https://shop.example.com',
   primaryColor: '#1d4ed8',
@@ -66,12 +77,21 @@ const DEFAULT_FORM_STATE: ChannelFormState = {
   preChatEnabled: false,
   preChatTopicsText: 'Billing, Technical Support',
   preChatTopicMap: {},
+  zaloAppId: '',
+  zaloOaId: '',
+  zaloOaSecret: '',
+  zaloAccessToken: '',
+  fbPageId: '',
+  fbAppSecret: '',
+  fbPageAccessToken: '',
+  fbVerifyToken: '',
 };
 
 function toFormState(channel: ChannelResponse): ChannelFormState {
   const preChat = channel.widget_settings.pre_chat_form;
   const topicField = preChat.fields.find((f) => f.key === 'topic');
   return {
+    type: channel.type,
     name: channel.name,
     originsText: channel.allowed_origins.join('\n'),
     primaryColor: channel.widget_settings.primary_color,
@@ -84,6 +104,14 @@ function toFormState(channel: ChannelResponse): ChannelFormState {
     preChatEnabled: Boolean(preChat.is_enabled),
     preChatTopicsText: topicField?.options?.join(', ') ?? 'Billing, Technical Support',
     preChatTopicMap: preChat.topic_category_map ? { ...preChat.topic_category_map } : {},
+    zaloAppId: '',
+    zaloOaId: '',
+    zaloOaSecret: '',
+    zaloAccessToken: '',
+    fbPageId: '',
+    fbAppSecret: '',
+    fbPageAccessToken: '',
+    fbVerifyToken: '',
   };
 }
 
@@ -209,10 +237,45 @@ export function ChannelsManager() {
     event.preventDefault();
     setFormError(null);
 
-    const origins = parseOriginsInput(formState.originsText);
-    if (origins.length === 0 || origins.some((origin) => !isValidExactOrigin(origin))) {
+    const isWebChat = formState.type === 'web_chat';
+    const origins = isWebChat ? parseOriginsInput(formState.originsText) : [];
+    if (
+      isWebChat &&
+      (origins.length === 0 || origins.some((origin) => !isValidExactOrigin(origin)))
+    ) {
       setFormError(t('invalidOriginError'));
       return;
+    }
+
+    let socialConfig: Record<string, unknown> | undefined;
+    if (formState.type === 'zalo') {
+      if (
+        formState.zaloAppId.trim() ||
+        formState.zaloOaId.trim() ||
+        formState.zaloOaSecret.trim() ||
+        formState.zaloAccessToken.trim()
+      ) {
+        socialConfig = {
+          app_id: formState.zaloAppId.trim(),
+          oa_id: formState.zaloOaId.trim(),
+          oa_secret_key: formState.zaloOaSecret.trim(),
+          access_token: formState.zaloAccessToken.trim(),
+        };
+      }
+    } else if (formState.type === 'facebook') {
+      if (
+        formState.fbPageId.trim() ||
+        formState.fbAppSecret.trim() ||
+        formState.fbPageAccessToken.trim() ||
+        formState.fbVerifyToken.trim()
+      ) {
+        socialConfig = {
+          page_id: formState.fbPageId.trim(),
+          app_secret: formState.fbAppSecret.trim(),
+          page_access_token: formState.fbPageAccessToken.trim(),
+          verify_token: formState.fbVerifyToken.trim(),
+        };
+      }
     }
 
     const topics = formState.preChatTopicsText
@@ -228,6 +291,7 @@ export function ChannelsManager() {
     const basePayload = {
       name: formState.name.trim(),
       allowed_origins: origins,
+      ...(socialConfig ? { config: socialConfig } : {}),
       is_identity_verification_required: formState.isIdentityVerificationRequired,
       requires_consent: formState.requiresConsent,
       widget_settings: {
@@ -275,7 +339,7 @@ export function ChannelsManager() {
     saveMutation.mutate({
       payload: {
         ...basePayload,
-        type: 'web_chat' as const,
+        type: formState.type,
         default_team_id: null,
         business_hours_id: null,
         is_active: true,
@@ -382,6 +446,7 @@ export function ChannelsManager() {
                     <h2 className="text-base font-semibold text-[var(--color-ink)]">
                       {channel.name}
                     </h2>
+                    <Badge tone="info">{channel.type}</Badge>
                     <Badge tone={channel.is_active ? 'success' : 'neutral'}>
                       {channel.is_active ? t('active') : t('inactive')}
                     </Badge>
@@ -389,6 +454,11 @@ export function ChannelsManager() {
                   <p className="font-mono text-xs text-[var(--color-ink-muted)]">
                     {channel.public_token}
                   </p>
+                  {(channel.type === 'zalo' || channel.type === 'facebook') && (
+                    <p className="font-mono text-[11px] text-[var(--color-ink-secondary)]">
+                      Webhook: /api/v1/channels/{channel.type}/webhook/{channel.public_token}
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {channel.allowed_origins.map((origin) => (
                       <span
@@ -453,6 +523,21 @@ export function ChannelsManager() {
         <form onSubmit={handleFormSubmit} className="grid gap-5 md:grid-cols-[1.35fr_1fr]">
           <div className="flex flex-col gap-3.5">
             {formError && <ErrorBanner message={formError} />}
+            {!editingChannel && (
+              <Select
+                label="Channel Type"
+                value={formState.type}
+                onValueChange={(value) =>
+                  setFormState((prev) => ({ ...prev, type: value as ChannelType }))
+                }
+                options={[
+                  { value: 'web_chat', label: 'Web Chat Widget' },
+                  { value: 'zalo', label: 'Zalo Official Account (OA)' },
+                  { value: 'facebook', label: 'Facebook Messenger' },
+                  { value: 'email', label: 'Email Support' },
+                ]}
+              />
+            )}
             <Input
               label={t('nameLabel')}
               placeholder={t('namePlaceholder')}
@@ -460,23 +545,105 @@ export function ChannelsManager() {
               value={formState.name}
               onChange={(e) => setFormState((prev) => ({ ...prev, name: e.target.value }))}
             />
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="channel-allowed-origins"
-                className="text-sm font-medium text-[var(--color-ink)]"
-              >
-                {t('originsLabel')}
-              </label>
-              <textarea
-                id="channel-allowed-origins"
-                rows={3}
-                required
-                value={formState.originsText}
-                onChange={(e) => setFormState((prev) => ({ ...prev, originsText: e.target.value }))}
-                className="w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 font-mono text-xs text-[var(--color-ink)] focus:border-[var(--color-border-focus)]"
-              />
-              <p className="text-xs text-[var(--color-ink-muted)]">{t('originsHint')}</p>
-            </div>
+            {formState.type === 'zalo' && (
+              <div className="space-y-2.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                <p className="text-xs font-semibold text-[var(--color-ink)]">
+                  Zalo OA Credentials (stored encrypted)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    label="App ID"
+                    value={formState.zaloAppId}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, zaloAppId: e.target.value }))
+                    }
+                  />
+                  <Input
+                    label="OA ID"
+                    value={formState.zaloOaId}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, zaloOaId: e.target.value }))
+                    }
+                  />
+                </div>
+                <Input
+                  label="OA Secret Key"
+                  type="password"
+                  value={formState.zaloOaSecret}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, zaloOaSecret: e.target.value }))
+                  }
+                />
+                <Input
+                  label="OA Access Token"
+                  type="password"
+                  value={formState.zaloAccessToken}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, zaloAccessToken: e.target.value }))
+                  }
+                />
+              </div>
+            )}
+            {formState.type === 'facebook' && (
+              <div className="space-y-2.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                <p className="text-xs font-semibold text-[var(--color-ink)]">
+                  Facebook Messenger Credentials (stored encrypted)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    label="Page ID"
+                    value={formState.fbPageId}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, fbPageId: e.target.value }))
+                    }
+                  />
+                  <Input
+                    label="Webhook Verify Token"
+                    value={formState.fbVerifyToken}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, fbVerifyToken: e.target.value }))
+                    }
+                  />
+                </div>
+                <Input
+                  label="App Secret"
+                  type="password"
+                  value={formState.fbAppSecret}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, fbAppSecret: e.target.value }))
+                  }
+                />
+                <Input
+                  label="Page Access Token"
+                  type="password"
+                  value={formState.fbPageAccessToken}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, fbPageAccessToken: e.target.value }))
+                  }
+                />
+              </div>
+            )}
+            {formState.type === 'web_chat' && (
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="channel-allowed-origins"
+                  className="text-sm font-medium text-[var(--color-ink)]"
+                >
+                  {t('originsLabel')}
+                </label>
+                <textarea
+                  id="channel-allowed-origins"
+                  rows={3}
+                  required
+                  value={formState.originsText}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, originsText: e.target.value }))
+                  }
+                  className="w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 font-mono text-xs text-[var(--color-ink)] focus:border-[var(--color-border-focus)]"
+                />
+                <p className="text-xs text-[var(--color-ink-muted)]">{t('originsHint')}</p>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <Input
                 label={t('primaryColorLabel')}

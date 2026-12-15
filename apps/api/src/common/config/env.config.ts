@@ -61,6 +61,7 @@ export const envSchema = z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
     FEATURE_EMAIL_CHANNEL: booleanFromEnvSchema.default(false),
+    FEATURE_SOCIAL_CHANNELS: booleanFromEnvSchema.default(false),
     FEATURE_AI_CLASSIFIER: booleanFromEnvSchema.default(false),
     LLM_BASE_URL: optionalNonEmptyString,
     LLM_API_KEY: optionalNonEmptyString,

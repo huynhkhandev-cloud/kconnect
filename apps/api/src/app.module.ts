@@ -33,6 +33,7 @@ import { ReportsModule } from './modules/reports';
 import { RoutingModule } from './modules/routing';
 import { SettingsModule } from './modules/settings';
 import { SlaModule } from './modules/sla';
+import { SocialChannelsModule } from './modules/social-channels';
 import { TeamsModule } from './modules/teams';
 import { TicketsModule } from './modules/tickets';
 import { UsersModule } from './modules/users';
@@ -61,6 +62,7 @@ import { WidgetModule } from './modules/widget';
     NotificationsModule,
     WidgetModule,
     EmailChannelModule,
+    SocialChannelsModule,
     CsatModule,
     ReportsModule,
     PrivacyModule,

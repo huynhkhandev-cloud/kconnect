@@ -20,9 +20,9 @@ import { Can } from '@/features/auth/components/Can';
 const SETTINGS_CARDS = [
   {
     href: '/settings/channels',
-    title: 'Web Chat Channels',
+    title: 'Channels (Web, Zalo, Messenger)',
     description:
-      'Configure allowed origins, customize widget appearance, rotate tokens, and copy embed snippets.',
+      'Configure web chat widgets, email, Zalo OA, and Facebook Messenger webhooks and credentials.',
     icon: MessageSquareCode,
     permission: 'settings:write' as const,
   },
