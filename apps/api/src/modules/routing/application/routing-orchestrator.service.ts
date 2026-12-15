@@ -17,7 +17,13 @@ import {
 import type { RuleEvaluationContext } from '../../../common/rules/condition-evaluator.util';
 import { CHANNEL_REPOSITORY, type ChannelRepository } from '../../channels';
 import { CONTACT_REPOSITORY, type ContactRepository } from '../../contacts';
-import { BUSINESS_HOURS_REPOSITORY, isOpenAt, type BusinessHoursRepository } from '../../settings';
+import {
+  BUSINESS_HOURS_REPOSITORY,
+  CATEGORY_REPOSITORY,
+  isOpenAt,
+  type BusinessHoursRepository,
+  type CategoryRepository,
+} from '../../settings';
 import { TEAM_REPOSITORY, type TeamRepository } from '../../teams';
 import { TICKET_REPOSITORY, type TicketRepository } from '../../tickets';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
@@ -51,6 +57,8 @@ export class RoutingOrchestratorService {
     private readonly userRepo: UserRepository,
     @Inject(BUSINESS_HOURS_REPOSITORY)
     private readonly businessHoursRepo: BusinessHoursRepository,
+    @Inject(CATEGORY_REPOSITORY)
+    private readonly categoryRepo: CategoryRepository,
     private readonly events: EventEmitter2,
   ) {}
 
@@ -239,6 +247,7 @@ export class RoutingOrchestratorService {
 
     await this.assignTicketToTeam(ticket.id, decision.selectedTeamId, {
       preferredAssigneeId: decision.preferredAssigneeId,
+      requiredSkills: decision.requiredSkills,
       ruleId: decision.winningRuleId,
       now,
     });
@@ -253,6 +262,8 @@ export class RoutingOrchestratorService {
     options: {
       preferredAssigneeId?: string | null;
       excludeUserIds?: string[];
+      requiredSkills?: string[];
+      visitedTeamIds?: string[];
       ruleId?: string | null;
       now?: Date;
     } = {},
@@ -277,13 +288,24 @@ export class RoutingOrchestratorService {
       };
     }
 
-    const contact = await this.contactRepo.findById(ticket.contactId);
+    const [contact, category] = await Promise.all([
+      this.contactRepo.findById(ticket.contactId),
+      ticket.categoryId ? this.categoryRepo.findById(ticket.categoryId) : Promise.resolve(null),
+    ]);
+
+    const requiredSkills = Array.from(
+      new Set([...(options.requiredSkills ?? []), ...(category ? [category.slug] : [])]),
+    );
+    const requiredLanguage = ticket.sourceMeta.language ?? contact?.locale ?? null;
+
     let resolution = await this.strategies.reserveAgentForTeam({
       ticketId: ticket.id,
       team,
       preferredAssigneeId: options.preferredAssigneeId,
       lastAgentId: contact?.lastAgentId ?? null,
       excludeUserIds: options.excludeUserIds,
+      requiredSkills,
+      requiredLanguage,
       now,
     });
 

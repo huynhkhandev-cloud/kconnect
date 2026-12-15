@@ -13,6 +13,7 @@ export function presentRoutingRule(entity: RoutingRuleEntity): RoutingRuleRespon
       assignee_id: entity.target.assigneeId,
       priority: entity.target.priority,
       category_id: entity.target.categoryId,
+      required_skills: entity.target.requiredSkills ?? [],
     },
     stop_on_match: entity.stopOnMatch,
     created_at: entity.createdAt.toISOString(),

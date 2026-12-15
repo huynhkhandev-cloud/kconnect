@@ -58,6 +58,7 @@ export const routingTargetSchema = z
     assignee_id: objectIdSchema.nullable().optional(),
     priority: ticketPrioritySchema.optional(),
     category_id: objectIdSchema.nullable().optional(),
+    required_skills: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   })
   .strict()
   .refine(
@@ -65,9 +66,11 @@ export const routingTargetSchema = z
       t.team_id !== undefined ||
       t.assignee_id !== undefined ||
       t.priority !== undefined ||
-      t.category_id !== undefined,
+      t.category_id !== undefined ||
+      (t.required_skills !== undefined && t.required_skills.length > 0),
     {
-      message: 'target must specify at least one of team_id, assignee_id, priority, or category_id',
+      message:
+        'target must specify at least one of team_id, assignee_id, priority, category_id, or required_skills',
     },
   );
 
@@ -126,6 +129,7 @@ export const routingRuleResponseSchema = z
         assignee_id: objectIdSchema.nullable(),
         priority: ticketPrioritySchema.nullable(),
         category_id: objectIdSchema.nullable(),
+        required_skills: z.array(z.string()).optional(),
       })
       .strict(),
     stop_on_match: z.boolean(),

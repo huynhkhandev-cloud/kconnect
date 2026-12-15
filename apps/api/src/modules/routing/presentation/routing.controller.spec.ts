@@ -583,4 +583,162 @@ describe('S2.2, S2.3 & S2.4 Routing rules, simulator, assignment strategies, que
     expect(moved.team_id).toBe(fallbackTeamId);
     expect(moved.assignee_id).toBe(agent3Id);
   });
+
+  it('S4.2 / FR-RTE-007: skill_based strategy matches agent skills & language, enforces concurrency cap, and falls back per team policy', async () => {
+    // 1. Create categories whose slugs derive required skills
+    const billCatRes = await request(app.getHttpServer())
+      .post('/api/v1/categories')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Billing Skill', slug: 'billing-skill' })
+      .expect(201);
+    const billCatId = (billCatRes.body as ApiSuccess<{ id: string }>).data.id;
+
+    const techCatRes = await request(app.getHttpServer())
+      .post('/api/v1/categories')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Tech Skill', slug: 'tech-skill' })
+      .expect(201);
+    const techCatId = (techCatRes.body as ApiSuccess<{ id: string }>).data.id;
+
+    // 2. Create fallback team (agent3) and skill_based primary team (agent1 + agent2)
+    const fbTeamRes = await request(app.getHttpServer())
+      .post('/api/v1/teams')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Skill Fallback Team', assignment_strategy: 'least_loaded' })
+      .expect(201);
+    const fbTeamId = (fbTeamRes.body as ApiSuccess<TeamResponse>).data.id;
+
+    const skillTeamRes = await request(app.getHttpServer())
+      .post('/api/v1/teams')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Skill Based Team',
+        assignment_strategy: 'skill_based',
+        is_sticky_assignment: false,
+        no_agent_behavior: 'fallback_team',
+        fallback_team_id: fbTeamId,
+        fallback_after_minutes: 5,
+      })
+      .expect(201);
+    const skillTeamId = (skillTeamRes.body as ApiSuccess<TeamResponse>).data.id;
+
+    await request(app.getHttpServer())
+      .put(`/api/v1/teams/${skillTeamId}/members`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        members: [
+          { user_id: agent1Id, role: 'member' },
+          { user_id: agent2Id, role: 'member' },
+        ],
+      })
+      .expect(200);
+    await request(app.getHttpServer())
+      .put(`/api/v1/teams/${fbTeamId}/members`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ members: [{ user_id: agent3Id, role: 'member' }] })
+      .expect(200);
+
+    // 3. Configure skills & languages via PATCH /users/:id
+    await request(app.getHttpServer())
+      .patch(`/api/v1/users/${agent1Id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ skills: ['billing-skill', 'vip'], languages: ['vi'], max_concurrent_tickets: 1 })
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/users/${agent2Id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ skills: ['tech-skill'], languages: ['en'], max_concurrent_tickets: 5 })
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/users/${agent3Id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ skills: [], languages: ['vi', 'en'], max_concurrent_tickets: 5 })
+      .expect(200);
+
+    await userRepo.setOpenTicketCount(agent1Id, 0);
+    await userRepo.setOpenTicketCount(agent2Id, 0);
+    await userRepo.setOpenTicketCount(agent3Id, 0);
+    await userRepo.updateAvailability(agent1Id, 'online', new Date());
+    await userRepo.updateAvailability(agent2Id, 'online', new Date());
+    await userRepo.updateAvailability(agent3Id, 'online', new Date());
+
+    // Create Vietnamese contact & English contact
+    const viContactRes = await request(app.getHttpServer())
+      .post('/api/v1/contacts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Khach VI', email: 'khach-vi@example.com', locale: 'vi' })
+      .expect(201);
+    const viContactId = (viContactRes.body as ApiSuccess<{ id: string }>).data.id;
+
+    const enContactRes = await request(app.getHttpServer())
+      .post('/api/v1/contacts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Customer EN', email: 'cust-en@example.com', locale: 'en' })
+      .expect(201);
+    const enContactId = (enContactRes.body as ApiSuccess<{ id: string }>).data.id;
+
+    // 4. EN technical ticket -> routes strictly to agent2
+    const techTicketRes = await request(app.getHttpServer())
+      .post('/api/v1/tickets')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        contact_id: enContactId,
+        channel_id: channelId,
+        team_id: skillTeamId,
+        category_id: techCatId,
+        subject: 'API integration question',
+        message: 'Need technical help',
+      })
+      .expect(201);
+    expect((techTicketRes.body as ApiSuccess<TicketResponse>).data.assignee_id).toBe(agent2Id);
+
+    // 5. Concurrent VI billing tickets when agent1 max_concurrent_tickets=1 -> 1 assigned to agent1, 1 queued!
+    const [b1Res, b2Res] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/tickets')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          contact_id: viContactId,
+          channel_id: channelId,
+          team_id: skillTeamId,
+          category_id: billCatId,
+          subject: 'Hoan tien 1',
+          message: 'Can ho tro hoa don 1',
+        })
+        .expect(201),
+      request(app.getHttpServer())
+        .post('/api/v1/tickets')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          contact_id: viContactId,
+          channel_id: channelId,
+          team_id: skillTeamId,
+          category_id: billCatId,
+          subject: 'Hoan tien 2',
+          message: 'Can ho tro hoa don 2',
+        })
+        .expect(201),
+    ]);
+
+    const bTickets = [
+      (b1Res.body as ApiSuccess<TicketResponse>).data,
+      (b2Res.body as ApiSuccess<TicketResponse>).data,
+    ];
+    const bAssigned = bTickets.filter((t) => t.assignee_id === agent1Id);
+    const bQueued = bTickets.filter((t) => t.assignee_id === null);
+    expect(bAssigned).toHaveLength(1);
+    expect(bQueued).toHaveLength(1);
+    expect(bQueued[0]!.queued_at).not.toBeNull();
+    expect((await userRepo.findById(agent1Id))?.openTicketCount).toBe(1);
+
+    // 6. After fallback_after_minutes, QueueDrainerJob moves queued ticket to fallback team -> agent3!
+    await drainerJob.runOnce(new Date(Date.now() + 10 * 60_000));
+    const fbCheckRes = await request(app.getHttpServer())
+      .get(`/api/v1/tickets/${bQueued[0]!.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const fbTicket = (fbCheckRes.body as ApiSuccess<TicketResponse>).data;
+    expect(fbTicket.team_id).toBe(fbTeamId);
+    expect(fbTicket.assignee_id).toBe(agent3Id);
+  });
 });

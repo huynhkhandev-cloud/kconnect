@@ -30,6 +30,7 @@ function toEntity(doc: RoutingRuleLean): RoutingRuleEntity {
       assigneeId: doc.target.assignee_id ? doc.target.assignee_id.toHexString() : null,
       priority: doc.target.priority ?? null,
       categoryId: doc.target.category_id ? doc.target.category_id.toHexString() : null,
+      requiredSkills: Array.isArray(doc.target.required_skills) ? doc.target.required_skills : [],
     },
     stopOnMatch: doc.stop_on_match,
     createdAt: doc.created_at,
@@ -73,6 +74,7 @@ export class RoutingRuleMongoRepository implements RoutingRuleRepository {
         assignee_id: data.target.assigneeId ? new Types.ObjectId(data.target.assigneeId) : null,
         priority: data.target.priority ?? null,
         category_id: data.target.categoryId ? new Types.ObjectId(data.target.categoryId) : null,
+        required_skills: data.target.requiredSkills ?? [],
       },
       stop_on_match: data.stopOnMatch,
     });
@@ -107,6 +109,9 @@ export class RoutingRuleMongoRepository implements RoutingRuleRepository {
         $set['target.category_id'] = patch.target.categoryId
           ? new Types.ObjectId(patch.target.categoryId)
           : null;
+      }
+      if (patch.target.requiredSkills !== undefined) {
+        $set['target.required_skills'] = patch.target.requiredSkills;
       }
     }
 

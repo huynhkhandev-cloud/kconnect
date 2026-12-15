@@ -7,6 +7,7 @@ import {
   type AssignmentContext,
   type AssignmentStrategy,
 } from '../domain/assignment-strategy.port';
+import { filterAgentsBySkillAndLanguage } from '../domain/skill-matching.util';
 
 export interface TeamAssignmentResolution {
   assigneeId: string | null;
@@ -97,9 +98,49 @@ export class AssignmentStrategiesService {
       },
     };
 
+    const skillBasedStrategy: AssignmentStrategy = {
+      key: 'skill_based',
+      reserve: async (ctx: AssignmentContext): Promise<string | null> => {
+        if (ctx.eligibleUserIds.length === 0) return null;
+        const candidates = await this.userRepo.findEligibleAgents(ctx.eligibleUserIds);
+        const matched = filterAgentsBySkillAndLanguage(
+          candidates,
+          ctx.requiredSkills ?? [],
+          ctx.requiredLanguage ?? null,
+        );
+        if (matched.length === 0) return null;
+        const reserved = await this.userRepo.reserveLeastLoadedAgent(
+          matched.map((a) => a.id),
+          ctx.now,
+        );
+        return reserved ? reserved.id : null;
+      },
+      preview: async (ctx: AssignmentContext): Promise<string | null> => {
+        if (ctx.eligibleUserIds.length === 0) return null;
+        const candidates = await this.userRepo.findEligibleAgents(ctx.eligibleUserIds);
+        const matched = filterAgentsBySkillAndLanguage(
+          candidates,
+          ctx.requiredSkills ?? [],
+          ctx.requiredLanguage ?? null,
+        );
+        if (matched.length === 0) return null;
+        matched.sort((a, b) => {
+          if (a.openTicketCount !== b.openTicketCount) {
+            return a.openTicketCount - b.openTicketCount;
+          }
+          const aTime = a.lastAssignedAt ? a.lastAssignedAt.getTime() : 0;
+          const bTime = b.lastAssignedAt ? b.lastAssignedAt.getTime() : 0;
+          if (aTime !== bTime) return aTime - bTime;
+          return a.id.localeCompare(b.id);
+        });
+        return matched[0]?.id ?? null;
+      },
+    };
+
     this.registry.register(manualStrategy);
     this.registry.register(leastLoadedStrategy);
     this.registry.register(roundRobinStrategy);
+    this.registry.register(skillBasedStrategy);
   }
 
   orderRoundRobinCandidates(eligibleIds: string[], lastUserId: string | null): string[] {
@@ -156,6 +197,8 @@ export class AssignmentStrategiesService {
     preferredAssigneeId?: string | null;
     lastAgentId?: string | null;
     excludeUserIds?: string[];
+    requiredSkills?: string[];
+    requiredLanguage?: string | null;
     now?: Date;
   }): Promise<TeamAssignmentResolution> {
     const now = input.now ?? new Date();
@@ -228,6 +271,8 @@ export class AssignmentStrategiesService {
       eligibleUserIds: candidateAgentIds,
       excludeUserIds,
       lastAgentId: input.lastAgentId ?? null,
+      requiredSkills: input.requiredSkills,
+      requiredLanguage: input.requiredLanguage,
       now,
     });
 
@@ -262,6 +307,8 @@ export class AssignmentStrategiesService {
     team: TeamEntity;
     preferredAssigneeId?: string | null;
     lastAgentId?: string | null;
+    requiredSkills?: string[];
+    requiredLanguage?: string | null;
     now?: Date;
   }): Promise<TeamAssignmentResolution> {
     const now = input.now ?? new Date();
@@ -320,6 +367,8 @@ export class AssignmentStrategiesService {
       eligibleUserIds: candidateAgentIds,
       excludeUserIds: [],
       lastAgentId: input.lastAgentId ?? null,
+      requiredSkills: input.requiredSkills,
+      requiredLanguage: input.requiredLanguage,
       now,
     });
 

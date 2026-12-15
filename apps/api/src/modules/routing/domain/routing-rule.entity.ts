@@ -5,6 +5,7 @@ export interface RoutingRuleTarget {
   assigneeId: string | null;
   priority: TicketPriority | null;
   categoryId: string | null;
+  requiredSkills?: string[];
 }
 
 export interface RoutingRuleEntity {

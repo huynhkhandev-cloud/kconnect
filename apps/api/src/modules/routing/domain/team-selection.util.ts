@@ -30,6 +30,7 @@ export interface TeamSelectionDecision {
   priorityOverride: TicketPriority | null;
   categoryIdOverride: string | null;
   preferredAssigneeId: string | null;
+  requiredSkills: string[];
 }
 
 /**
@@ -52,6 +53,7 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
       priorityOverride: null,
       categoryIdOverride: null,
       preferredAssigneeId: null,
+      requiredSkills: [],
     };
   }
 
@@ -65,6 +67,7 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
   let priorityOverride: TicketPriority | null = null;
   let categoryIdOverride: string | null = null;
   let preferredAssigneeId: string | null = null;
+  const requiredSkillsSet = new Set<string>();
 
   for (const rule of orderedActiveRules) {
     // Allow subsequent rules to see overrides contributed by earlier non-stopping rules
@@ -96,6 +99,11 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
     if (rule.target.assigneeId && !preferredAssigneeId) {
       preferredAssigneeId = rule.target.assigneeId;
     }
+    if (rule.target.requiredSkills && rule.target.requiredSkills.length > 0) {
+      for (const skill of rule.target.requiredSkills) {
+        requiredSkillsSet.add(skill);
+      }
+    }
 
     if (rule.stopOnMatch) {
       if (rule.target.teamId) {
@@ -111,6 +119,8 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
     }
   }
 
+  const requiredSkills = Array.from(requiredSkillsSet);
+
   if (ruleTeamId) {
     return {
       matchedRules,
@@ -120,6 +130,7 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
       priorityOverride,
       categoryIdOverride,
       preferredAssigneeId,
+      requiredSkills,
     };
   }
 
@@ -135,6 +146,7 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
         priorityOverride,
         categoryIdOverride,
         preferredAssigneeId,
+        requiredSkills,
       };
     }
   }
@@ -148,6 +160,7 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
       priorityOverride,
       categoryIdOverride,
       preferredAssigneeId,
+      requiredSkills,
     };
   }
 
@@ -160,6 +173,7 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
       priorityOverride,
       categoryIdOverride,
       preferredAssigneeId,
+      requiredSkills,
     };
   }
 
@@ -171,5 +185,6 @@ export function evaluateTeamSelection(input: TeamSelectionInput): TeamSelectionD
     priorityOverride,
     categoryIdOverride,
     preferredAssigneeId,
+    requiredSkills,
   };
 }

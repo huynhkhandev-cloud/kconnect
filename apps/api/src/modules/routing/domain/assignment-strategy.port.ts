@@ -6,6 +6,8 @@ export interface AssignmentContext {
   eligibleUserIds: string[];
   excludeUserIds: string[];
   lastAgentId: string | null;
+  requiredSkills?: string[];
+  requiredLanguage?: string | null;
   now: Date;
 }
 

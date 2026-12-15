@@ -38,6 +38,9 @@ export class RoutingTargetSubdoc {
 
   @Prop({ type: Types.ObjectId, default: null })
   category_id!: Types.ObjectId | null;
+
+  @Prop({ type: [String], default: () => [] })
+  required_skills!: string[];
 }
 
 @Schema({

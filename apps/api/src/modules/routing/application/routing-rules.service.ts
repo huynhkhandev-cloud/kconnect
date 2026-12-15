@@ -100,6 +100,7 @@ export class RoutingRulesService {
         assigneeId: input.target.assignee_id ?? null,
         priority: input.target.priority ?? null,
         categoryId: input.target.category_id ?? null,
+        requiredSkills: input.target.required_skills ?? [],
       },
       stopOnMatch: input.stop_on_match,
     });
@@ -149,6 +150,9 @@ export class RoutingRulesService {
             ...(patch.target.priority !== undefined ? { priority: patch.target.priority } : {}),
             ...(patch.target.category_id !== undefined
               ? { categoryId: patch.target.category_id }
+              : {}),
+            ...(patch.target.required_skills !== undefined
+              ? { requiredSkills: patch.target.required_skills }
               : {}),
           }
         : undefined,
@@ -322,10 +326,20 @@ export class RoutingRulesService {
       };
     }
 
+    const effectiveCategoryId = decision.categoryIdOverride ?? input.ticket?.category_id ?? null;
+    const category = effectiveCategoryId
+      ? await this.categoryRepo.findById(effectiveCategoryId)
+      : null;
+    const requiredSkills = Array.from(
+      new Set([...decision.requiredSkills, ...(category ? [category.slug] : [])]),
+    );
+
     const preview = await this.strategies.previewAgentForTeam({
       team,
       preferredAssigneeId: decision.preferredAssigneeId,
       lastAgentId: input.contact?.last_agent_id ?? contact?.lastAgentId ?? null,
+      requiredSkills,
+      requiredLanguage: input.ticket?.language ?? contact?.locale ?? null,
       now,
     });
 
