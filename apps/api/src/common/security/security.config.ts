@@ -39,6 +39,11 @@ export function configureAppSecurity(app: INestApplication, config: AppConfigSer
     }),
   );
 
+  app.use((_req: express.Request, res: express.Response, next: express.NextFunction) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
   const allowedOrigins = buildAllowedCorsOrigins(config.get('DASHBOARD_URL'));
 
   app.enableCors({
