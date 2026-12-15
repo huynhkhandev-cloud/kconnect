@@ -25,6 +25,7 @@ import { ContactsModule } from './modules/contacts';
 import { CsatModule } from './modules/csat';
 import { EmailChannelModule } from './modules/email-channel';
 import { FilesModule } from './modules/files';
+import { KbModule } from './modules/kb';
 import { NotificationsModule } from './modules/notifications';
 import { PrivacyModule } from './modules/privacy';
 import { RealtimeModule } from './modules/realtime';
@@ -64,6 +65,7 @@ import { WidgetModule } from './modules/widget';
     ReportsModule,
     PrivacyModule,
     AiClassificationModule,
+    KbModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],

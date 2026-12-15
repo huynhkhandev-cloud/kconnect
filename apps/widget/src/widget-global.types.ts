@@ -98,6 +98,14 @@ export interface WidgetSessionData {
   unread_count: number;
 }
 
+export interface WidgetKbSuggestionItem {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  url: string;
+}
+
 export interface WidgetPublicState {
   is_open: boolean;
   is_visible: boolean;
@@ -124,6 +132,7 @@ export interface WidgetPublicState {
   pending_custom_fields: Record<string, unknown>;
   csat_submitted: boolean;
   proactive_banner: { trigger_id: string; message: string } | null;
+  kb_suggestions: WidgetKbSuggestionItem[];
 }
 
 export type WidgetEventName =

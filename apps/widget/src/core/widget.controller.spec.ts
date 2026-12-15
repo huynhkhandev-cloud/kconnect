@@ -192,6 +192,25 @@ describe('FR-INT-003 / T1.6.3 & T1.6.6 Widget controller, outbox, socket reconne
           ),
         );
       }
+      if (url.includes('/api/v1/kb/public/suggest')) {
+        return Promise.resolve(
+          mockJsonResponse(
+            {
+              success: true,
+              data: [
+                {
+                  id: '6571a0ee0000000000000099',
+                  slug: 'vat-invoice',
+                  title: 'Download VAT invoice',
+                  excerpt: 'Open billing settings to download.',
+                  url: 'https://help.kconnect.test/help/vat-invoice',
+                },
+              ],
+            },
+            200,
+          ),
+        );
+      }
       return Promise.resolve(mockJsonResponse({ success: true, data: {} }, 200));
     });
 
@@ -265,6 +284,12 @@ describe('FR-INT-003 / T1.6.3 & T1.6.6 Widget controller, outbox, socket reconne
     });
     expect(ok).toBe(true);
     expect(controller.getState().offline_submitted).toBe(true);
+
+    // KB suggestions populate after debounce when typing question
+    controller.suggestKb('download vat invoice');
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    expect(controller.getState().kb_suggestions).toHaveLength(1);
+    expect(controller.getState().kb_suggestions[0]?.slug).toBe('vat-invoice');
 
     // Direct SocketClient protocol handshake + ping/pong + reconnect test
     let reconnected = false;

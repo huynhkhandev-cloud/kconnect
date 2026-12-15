@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_HINT_COOKIE_NAME } from '@/lib/http/bff.util';
 
-const PROTECTED_PREFIXES = ['/inbox', '/contacts', '/reports', '/settings'];
+const PROTECTED_PREFIXES = ['/inbox', '/contacts', '/reports', '/kb', '/settings'];
 const AUTH_ONLY_PATHS = ['/login', '/forgot-password', '/reset-password', '/accept-invite'];
 
 export function proxy(request: NextRequest) {
@@ -27,5 +27,12 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/inbox/:path*', '/contacts/:path*', '/reports/:path*', '/settings/:path*', '/login'],
+  matcher: [
+    '/inbox/:path*',
+    '/contacts/:path*',
+    '/reports/:path*',
+    '/kb/:path*',
+    '/settings/:path*',
+    '/login',
+  ],
 };

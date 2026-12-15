@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import {
   AlarmClock,
+  BookOpen,
   Clock,
   FolderTree,
   GitBranch,
@@ -62,6 +63,14 @@ const SETTINGS_CARDS = [
       'Create event-driven workflows, enable templates, test dry runs, and review execution logs.',
     icon: Zap,
     permission: 'settings:write' as const,
+  },
+  {
+    href: '/kb',
+    title: 'Knowledge Base',
+    description:
+      'Author and publish help center articles, organize categories, and power widget suggestions.',
+    icon: BookOpen,
+    permission: 'settings:read' as const,
   },
   {
     href: '/settings/canned-responses',

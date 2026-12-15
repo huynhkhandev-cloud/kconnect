@@ -63,6 +63,7 @@ export interface WidgetController {
   }): Promise<boolean>;
   submitCsat(rating: number, comment?: string): Promise<boolean>;
   dismissProactive(): void;
+  suggestKb(query: string): void;
   uploadAttachment(file: File): Promise<{ id: string; original_name: string }>;
   notifyTyping(isTyping: boolean): void;
   markLatestRead(): Promise<void>;
@@ -128,11 +129,14 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     pending_custom_fields: {},
     csat_submitted: false,
     proactive_banner: null,
+    kb_suggestions: [],
   };
 
   let activeSettings: KConnectWidgetSettings | null = null;
   let lastTypingSentAt = 0;
   let typingClearTimer: ReturnType<typeof setTimeout> | null = null;
+  let kbSuggestTimer: ReturnType<typeof setTimeout> | null = null;
+  let kbSuggestSeq = 0;
   const stateListeners = new Set<WidgetStateListener>();
   const proactiveTimers: Array<ReturnType<typeof setTimeout>> = [];
   const initTimestampMs = Date.now();
@@ -549,6 +553,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     setState({
       messages: mergeMessages(state.messages, [optimistic]),
       prefill: '',
+      kb_suggestions: [],
       error_message: null,
     });
 
@@ -741,6 +746,33 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     setState({ proactive_banner: null });
   };
 
+  const suggestKb = (query: string): void => {
+    if (kbSuggestTimer) {
+      clearTimeout(kbSuggestTimer);
+      kbSuggestTimer = null;
+    }
+    const trimmed = query.trim();
+    if (trimmed.length < 3 || !state.ready) {
+      if (state.kb_suggestions.length > 0) {
+        setState({ kb_suggestions: [] });
+      }
+      return;
+    }
+    const seq = ++kbSuggestSeq;
+    kbSuggestTimer = setTimeout(() => {
+      void apiClient
+        .suggestKbArticles(trimmed, state.locale, 3)
+        .then((items) => {
+          if (seq === kbSuggestSeq) {
+            setState({ kb_suggestions: items });
+          }
+        })
+        .catch(() => {
+          // Non-fatal suggestion lookup failure
+        });
+    }, 250);
+  };
+
   const open = (): void => {
     if (!state.is_open) {
       clearProactiveTimers();
@@ -781,6 +813,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       pending_custom_fields: {},
       csat_submitted: false,
       proactive_banner: null,
+      kb_suggestions: [],
       typing_actor_name: null,
       offline_submitted: false,
       error_message: null,
@@ -790,6 +823,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
   const destroy = (): void => {
     clearProactiveTimers();
     if (typingClearTimer) clearTimeout(typingClearTimer);
+    if (kbSuggestTimer) clearTimeout(kbSuggestTimer);
     socketClient.disconnect();
     emitter.clear();
     stateListeners.clear();
@@ -899,6 +933,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     submitPreChat,
     submitCsat,
     dismissProactive,
+    suggestKb,
     uploadAttachment,
     notifyTyping,
     markLatestRead,

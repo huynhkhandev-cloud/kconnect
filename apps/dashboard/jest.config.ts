@@ -7,6 +7,7 @@ const createJestConfig = nextJest({
 
 const customConfig: Config = {
   testEnvironment: 'jsdom',
+  maxWorkers: '50%',
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',

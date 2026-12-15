@@ -25,6 +25,7 @@ export class WidgetViewComponent {
   private readonly fileInputEl: HTMLInputElement;
   private readonly attachBtn: HTMLButtonElement;
   private readonly attachMetaEl: HTMLSpanElement;
+  private readonly kbSuggestionsEl: HTMLDivElement;
   private readonly unsubscribe: () => void;
 
   private pendingAttachmentIds: string[] = [];
@@ -119,6 +120,7 @@ export class WidgetViewComponent {
     });
     this.textareaEl.addEventListener('input', () => {
       this.controller.notifyTyping(this.textareaEl.value.trim().length > 0);
+      this.controller.suggestKb(this.textareaEl.value);
     });
     this.textareaEl.addEventListener('paste', (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
@@ -143,8 +145,12 @@ export class WidgetViewComponent {
     this.attachMetaEl.className = 'kc-meta';
     this.attachMetaEl.style.display = 'none';
 
+    this.kbSuggestionsEl = doc.createElement('div');
+    this.kbSuggestionsEl.className = 'kc-kb-suggestions';
+    this.kbSuggestionsEl.setAttribute('aria-label', 'Suggested help articles');
+
     composerRow.append(this.fileInputEl, this.attachBtn, this.textareaEl, this.sendBtn);
-    this.composerEl.append(this.attachMetaEl, composerRow);
+    this.composerEl.append(this.kbSuggestionsEl, this.attachMetaEl, composerRow);
     this.panelEl.append(header, this.errorEl, this.bodyEl, this.composerEl);
 
     // Keyboard: ESC closes dialog + simple focus trap inside panel
@@ -336,6 +342,24 @@ export class WidgetViewComponent {
       !state.prechat_completed;
 
     this.composerEl.style.display = showOfflineForm || showPreChatForm ? 'none' : 'flex';
+
+    // KB article suggestions above composer (S4.5 / T4.5.3)
+    if (state.kb_suggestions.length > 0 && !showOfflineForm && !showPreChatForm) {
+      const doc = this.kbSuggestionsEl.ownerDocument;
+      this.kbSuggestionsEl.style.display = 'flex';
+      this.kbSuggestionsEl.textContent = '';
+      for (const item of state.kb_suggestions) {
+        const link = doc.createElement('a');
+        link.href = item.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `📖 ${item.title}`;
+        this.kbSuggestionsEl.appendChild(link);
+      }
+    } else {
+      this.kbSuggestionsEl.style.display = 'none';
+      this.kbSuggestionsEl.textContent = '';
+    }
 
     if (showOfflineForm) {
       if (

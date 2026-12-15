@@ -359,6 +359,30 @@ export const WIDGET_SHADOW_STYLES = `
   padding: 0 2px;
 }
 
+.kc-kb-suggestions {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--kc-surface);
+  border: 1px solid var(--kc-border);
+  font-size: 12px;
+}
+
+.kc-kb-suggestions a {
+  color: var(--kc-primary);
+  text-decoration: none;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kc-kb-suggestions a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 480px) {
   .kc-root {
     bottom: 12px;

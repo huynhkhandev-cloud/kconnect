@@ -1,5 +1,6 @@
 import type {
   WidgetIdentityConfig,
+  WidgetKbSuggestionItem,
   WidgetMessageItem,
   WidgetSessionData,
 } from '../widget-global.types';
@@ -129,6 +130,22 @@ export class WidgetApiClient {
     comment?: string;
   }): Promise<{ id: string; rating: number }> {
     return this.request('POST', '/api/v1/widget/csat', payload, true);
+  }
+
+  async suggestKbArticles(
+    query: string,
+    locale?: string,
+    limit = 3,
+  ): Promise<WidgetKbSuggestionItem[]> {
+    const qs = new URLSearchParams({ q: query.trim(), limit: String(limit) });
+    if (locale) qs.set('locale', locale);
+    return this.request<WidgetKbSuggestionItem[]>(
+      'GET',
+      `/api/v1/kb/public/suggest?${qs.toString()}`,
+      undefined,
+      false,
+      0,
+    );
   }
 
   async uploadFile(file: File): Promise<{

@@ -14,6 +14,7 @@ import {
 } from '@kconnect/shared';
 import {
   ArrowRightLeft,
+  BookOpen,
   CheckCircle2,
   Clock,
   Lock,
@@ -39,6 +40,7 @@ import {
   useToastContext,
 } from '@/components/ui';
 import { useAuthStore } from '@/features/auth/store/auth.store';
+import { listKbArticles } from '@/features/kb/api/kb.api';
 import { ApiClientError } from '@/lib/http/api.client';
 import { getAgentSocket } from '@/lib/socket/socket.client';
 import { cn } from '@/lib/utils/cn.util';
@@ -164,6 +166,8 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
   );
   const [cannedOpen, setCannedOpen] = useState(false);
   const [cannedQuery, setCannedQuery] = useState('');
+  const [kbPickerOpen, setKbPickerOpen] = useState(false);
+  const [kbQuery, setKbQuery] = useState('');
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferTeamId, setTransferTeamId] = useState('__keep__');
   const [transferAssigneeId, setTransferAssigneeId] = useState('__none__');
@@ -222,6 +226,12 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
   const { data: savedViews = [] } = useQuery({
     queryKey: ['inbox-saved-views'],
     queryFn: listSavedViews,
+  });
+
+  const { data: kbSuggestions = [] } = useQuery({
+    queryKey: ['inbox-kb-articles', kbQuery],
+    queryFn: () => listKbArticles({ status: 'published', q: kbQuery || undefined, limit: 8 }),
+    enabled: kbPickerOpen,
   });
 
   const saveViewMutation = useMutation({
@@ -1247,6 +1257,57 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                 </div>
               )}
 
+              {kbPickerOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Insert knowledge base article"
+                  className="absolute bottom-full left-3 right-3 mb-1 max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-2 shadow-[var(--shadow-lg)] space-y-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <Input
+                      aria-label="Search knowledge base articles"
+                      value={kbQuery}
+                      onChange={(e) => setKbQuery(e.target.value)}
+                      placeholder="Search published help articles…"
+                      className="h-8 text-xs"
+                    />
+                    <Button variant="ghost" size="sm" onClick={() => setKbPickerOpen(false)}>
+                      Close
+                    </Button>
+                  </div>
+                  {kbSuggestions.length === 0 ? (
+                    <p className="px-2 py-2 text-xs text-[var(--color-ink-muted)]">
+                      No matching published articles.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[var(--color-border)]">
+                      {kbSuggestions.map((art) => (
+                        <button
+                          key={art.id}
+                          type="button"
+                          onClick={() => {
+                            const snippet = `[${art.title}](${art.public_url})`;
+                            setComposerText((prev) =>
+                              prev.trim().length > 0 ? `${prev.trimEnd()} ${snippet}` : snippet,
+                            );
+                            setKbPickerOpen(false);
+                            composerRef.current?.focus();
+                          }}
+                          className="flex w-full flex-col gap-0.5 px-2 py-1.5 text-left hover:bg-[var(--color-surface-subtle)] cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-[var(--color-ink)]">
+                            {art.title}
+                          </span>
+                          <span className="truncate text-[11px] text-[var(--color-ink-muted)]">
+                            {art.excerpt}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1" role="tablist" aria-label="Composer mode">
                   <button
@@ -1308,6 +1369,14 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Paperclip className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Insert knowledge base article"
+                  onClick={() => setKbPickerOpen((v) => !v)}
+                >
+                  <BookOpen className="h-4 w-4" />
                 </Button>
                 <textarea
                   ref={composerRef}
