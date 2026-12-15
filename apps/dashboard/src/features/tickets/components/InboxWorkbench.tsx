@@ -62,6 +62,7 @@ import {
   listSavedViews,
   listTags,
   listTeamsForTransfer,
+  listTicketActivities,
   listTicketCustomFields,
   listTicketMessages,
   listTickets,
@@ -286,6 +287,12 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
   const { data: ticketSuggestion } = useQuery({
     queryKey: ['ticket-suggestion', selectedTicketId],
     queryFn: () => getTicketSuggestion(selectedTicketId!),
+    enabled: Boolean(selectedTicketId),
+  });
+
+  const { data: ticketActivities = [] } = useQuery({
+    queryKey: ['ticket-activities', selectedTicketId],
+    queryFn: () => listTicketActivities(selectedTicketId!),
     enabled: Boolean(selectedTicketId),
   });
 
@@ -1569,6 +1576,59 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
               Save notes
             </Button>
           </div>
+
+          {ticketActivities.length > 0 && (
+            <div
+              aria-label="Ticket timeline and escalation history"
+              className="space-y-2 border-t border-[var(--color-border)] pt-3"
+            >
+              <h3 className="text-xs font-semibold text-[var(--color-ink)]">
+                Activity &amp; Escalations
+              </h3>
+              <ul className="space-y-1.5">
+                {ticketActivities
+                  .slice(-8)
+                  .reverse()
+                  .map((act) => {
+                    const isEscalation =
+                      act.type === 'escalated' ||
+                      act.type === 'sla_breached' ||
+                      act.type === 'sla_at_risk';
+                    const reason =
+                      typeof act.payload?.reason === 'string' ? act.payload.reason : null;
+                    const level =
+                      typeof act.payload?.level === 'number' ? `L${act.payload.level}` : null;
+                    return (
+                      <li
+                        key={act.id}
+                        className="rounded border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 py-1.5 text-[11px]"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <Badge
+                            tone={
+                              act.type === 'escalated' || act.type === 'sla_breached'
+                                ? 'danger'
+                                : isEscalation
+                                  ? 'warning'
+                                  : 'neutral'
+                            }
+                          >
+                            {act.type.replace('_', ' ')}
+                            {level ? ` (${level})` : ''}
+                          </Badge>
+                          <span className="text-[10px] text-[var(--color-ink-muted)]">
+                            {new Date(act.created_at).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        {reason && (
+                          <p className="mt-1 text-[var(--color-ink-secondary)]">{reason}</p>
+                        )}
+                      </li>
+                    );
+                  })}
+              </ul>
+            </div>
+          )}
 
           {contactDetail && contactDetail.recent_tickets.length > 0 && (
             <div className="space-y-2 border-t border-[var(--color-border)] pt-3">

@@ -15,6 +15,7 @@ import type {
   SendMessageRequest,
   TagResponse,
   TeamResponse,
+  TicketActivityResponse,
   TicketCountsResponse,
   TicketMessageResponse,
   TicketPriority,
@@ -310,4 +311,8 @@ export function dismissTicketSuggestion(ticketId: string): Promise<TicketSuggest
   return apiClient.request<TicketSuggestionResponse>(`/tickets/${ticketId}/suggestion/dismiss`, {
     method: 'POST',
   });
+}
+
+export function listTicketActivities(ticketId: string): Promise<TicketActivityResponse[]> {
+  return apiClient.request<TicketActivityResponse[]>(`/tickets/${ticketId}/activities`);
 }

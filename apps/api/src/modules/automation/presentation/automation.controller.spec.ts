@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import type {
   AutomationRuleResponse,
@@ -10,6 +11,7 @@ import type {
   ChannelResponse,
   TagResponse,
   TeamResponse,
+  TicketActivityResponse,
   TicketMessageResponse,
   TicketResponse,
 } from '@kconnect/shared';
@@ -17,6 +19,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
+import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
 import {
   startTestMongoReplSet,
@@ -440,6 +443,74 @@ describe('FR-AUT-001..004,006 & T-AUT-01/02 Automation rule engine (integration)
 
     await request(server())
       .delete(`/api/v1/automation-rules/${idleRule.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+  });
+
+  it('S4.3 / FR-RTE-010: SLA escalation templates bump priority, notify managers & watchers, and record escalation history in ticket timeline', async () => {
+    const templatesRes = await request(server())
+      .get('/api/v1/automation-rules/templates')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const templates = (templatesRes.body as ApiSuccess<AutomationTemplateResponse[]>).data;
+    const l1Template = templates.find((t) => t.key === 'sla_at_risk_escalation');
+    expect(l1Template).toBeDefined();
+
+    // Enable the L1 SLA at-risk escalation template
+    const ruleRes = await request(server())
+      .post('/api/v1/automation-rules')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: l1Template!.name,
+        description: l1Template!.description,
+        trigger: l1Template!.trigger,
+        conditions: l1Template!.conditions,
+        actions: l1Template!.actions,
+      })
+      .expect(201);
+    const escRule = (ruleRes.body as ApiSuccess<AutomationRuleResponse>).data;
+
+    const created = await ticketsService.createTicketForVisitor({
+      contactId,
+      channelId,
+      message: 'Waiting for SLA escalation test',
+    });
+
+    // Emit sla.at_risk domain event
+    const emitter = app.get(EventEmitter2);
+    await emitter.emitAsync(DOMAIN_EVENTS.SLA_AT_RISK, {
+      ticketId: created.ticket.id,
+      ticketCode: created.ticket.code,
+      policyId: null,
+      target: 'first_response',
+      dueAt: new Date(Date.now() + 60_000),
+      teamId: created.ticket.teamId,
+      assigneeId: created.ticket.assigneeId,
+    });
+
+    // Priority bumped from normal -> high
+    const afterRes = await request(server())
+      .get(`/api/v1/tickets/${created.ticket.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect((afterRes.body as ApiSuccess<TicketResponse>).data.priority).toBe('high');
+
+    // Ticket timeline contains 'escalated' activity with level 1 and reason
+    const actRes = await request(server())
+      .get(`/api/v1/tickets/${created.ticket.id}/activities`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const activities = (actRes.body as ApiSuccess<TicketActivityResponse[]>).data;
+    const escActivity = activities.find((a) => a.type === 'escalated');
+    expect(escActivity).toBeDefined();
+    expect(escActivity?.payload).toMatchObject({
+      level: 1,
+      previous_priority: 'normal',
+      new_priority: 'high',
+    });
+
+    await request(server())
+      .delete(`/api/v1/automation-rules/${escRule.id}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
   });

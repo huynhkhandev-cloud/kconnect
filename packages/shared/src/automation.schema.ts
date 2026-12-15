@@ -28,6 +28,7 @@ export const AUTOMATION_ACTION_TYPES = [
   'add_note',
   'send_canned',
   'notify',
+  'escalate',
   'close_ticket',
 ] as const;
 
@@ -107,6 +108,20 @@ export const notifyActionParamsSchema = z
 export const closeTicketActionParamsSchema = z
   .object({
     reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export const escalateActionParamsSchema = z
+  .object({
+    level: z.number().int().min(1).max(5).default(1),
+    bump_priority: z.boolean().default(true),
+    reassign_strategy: z.boolean().default(false),
+    target_team_id: objectIdSchema.optional(),
+    notify_targets: z
+      .array(z.enum(['assignee', 'team_leads', 'managers', 'followers']))
+      .min(1)
+      .default(['team_leads', 'managers', 'followers']),
+    reason: z.string().trim().min(1).max(500).default('SLA escalation policy triggered'),
   })
   .strict();
 

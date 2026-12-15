@@ -101,6 +101,50 @@ export const AUTOMATION_RULE_TEMPLATES: readonly AutomationTemplateResponse[] = 
     ],
   },
   {
+    key: 'sla_at_risk_escalation',
+    name: 'SLA at-risk escalation (Level 1)',
+    description:
+      'Bumps ticket priority by one level, notifies team leads and ticket watchers, and records an escalation event in the timeline.',
+    trigger: 'sla.at_risk',
+    idle_minutes: null,
+    conditions: { match: 'all', items: [] },
+    actions: [
+      {
+        type: 'escalate',
+        params: {
+          level: 1,
+          bump_priority: true,
+          reassign_strategy: false,
+          notify_targets: ['assignee', 'team_leads', 'followers'],
+          reason: 'SLA at-risk threshold reached (Level 1 escalation)',
+        },
+        on_error: 'continue',
+      },
+    ],
+  },
+  {
+    key: 'sla_breach_escalation_l2',
+    name: 'SLA breach escalation (Level 2)',
+    description:
+      'Escalates breached tickets, bumps priority, reassigns via team strategy if available, notifies leads, managers and watchers, and logs escalation history.',
+    trigger: 'sla.breached',
+    idle_minutes: null,
+    conditions: { match: 'all', items: [] },
+    actions: [
+      {
+        type: 'escalate',
+        params: {
+          level: 2,
+          bump_priority: true,
+          reassign_strategy: true,
+          notify_targets: ['team_leads', 'managers', 'followers'],
+          reason: 'SLA breached (Level 2 escalation)',
+        },
+        on_error: 'continue',
+      },
+    ],
+  },
+  {
     key: 'breach_escalation',
     name: 'SLA breach escalation',
     description: 'Escalates breached tickets to urgent priority and notifies managers.',

@@ -197,6 +197,17 @@ describe('FR-TKT-007 & FR-TKT-008 / S1.9 InboxWorkbench component tests', () => 
     mockedApi.listTags.mockResolvedValue([]);
     mockedApi.listTicketCustomFields.mockResolvedValue([]);
     mockedApi.listSavedViews.mockResolvedValue([]);
+    mockedApi.listTicketActivities.mockResolvedValue([
+      {
+        id: '6571a1f2c3d4e5f607182977',
+        ticket_id: MOCK_TICKET.id,
+        type: 'escalated',
+        actor_type: 'automation',
+        actor_id: null,
+        payload: { level: 1, reason: 'SLA at-risk threshold reached (Level 1 escalation)' },
+        created_at: '2026-12-15T01:06:00.000Z',
+      },
+    ]);
     mockedApi.getTicketSuggestion.mockResolvedValue({
       id: '6571a1f2c3d4e5f607182988',
       ticket_id: MOCK_TICKET.id,

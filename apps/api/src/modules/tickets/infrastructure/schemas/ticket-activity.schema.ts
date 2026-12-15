@@ -25,6 +25,7 @@ export class TicketActivityDocument {
       'tag_removed',
       'sla_at_risk',
       'sla_breached',
+      'escalated',
       'merged',
       'rule_applied',
       'reopened',
@@ -42,6 +43,7 @@ export class TicketActivityDocument {
     | 'tag_removed'
     | 'sla_at_risk'
     | 'sla_breached'
+    | 'escalated'
     | 'merged'
     | 'rule_applied'
     | 'reopened';

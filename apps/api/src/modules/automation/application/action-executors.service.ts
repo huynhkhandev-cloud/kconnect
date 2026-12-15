@@ -4,6 +4,7 @@ import {
   assignActionParamsSchema,
   changeStatusActionParamsSchema,
   closeTicketActionParamsSchema,
+  escalateActionParamsSchema,
   notifyActionParamsSchema,
   objectIdSchema,
   sendCannedActionParamsSchema,
@@ -330,6 +331,105 @@ export class ActionExecutorsService {
           });
         }
         return { notified_user_ids: recipientIds };
+      },
+    });
+
+    this.registry.register({
+      type: 'escalate',
+      paramsSchema: escalateActionParamsSchema,
+      describe: (p) => `Escalate (L${p.level}): ${p.reason}`,
+      execute: async (ctx, params) => {
+        const ticket = await this.requireTicket(ctx.ticketId);
+        const actor = createAutomationActor(ctx.ruleId);
+        const autoCtx = { ruleId: ctx.ruleId, depth: ctx.depth, chainId: ctx.chainId };
+
+        const priorityLadder = ['low', 'normal', 'high', 'urgent'] as const;
+        const prevPriority = ticket.priority;
+        let nextPriority = ticket.priority;
+
+        if (params.bump_priority) {
+          const idx = priorityLadder.indexOf(ticket.priority);
+          const bumped = priorityLadder[Math.min(priorityLadder.length - 1, idx + 1)]!;
+          if (bumped !== ticket.priority) {
+            await this.ticketsService.updateTicket(actor, ticket.id, { priority: bumped }, autoCtx);
+            nextPriority = bumped;
+          }
+        }
+
+        let targetTeamId = ticket.teamId;
+        if (params.target_team_id && params.target_team_id !== ticket.teamId) {
+          await this.ticketRepo.applyRoutingDecision(ticket.id, { teamId: params.target_team_id });
+          targetTeamId = params.target_team_id;
+        }
+
+        let reassignedTo: string | null = null;
+        if (params.reassign_strategy && targetTeamId) {
+          const result = await this.routingOrchestrator.assignTicketToTeam(
+            ticket.id,
+            targetTeamId,
+            {
+              excludeUserIds: ticket.assigneeId ? [ticket.assigneeId] : [],
+              ruleId: ctx.ruleId,
+            },
+          );
+          reassignedTo = result.assigneeId;
+        }
+
+        const recipientSet = new Set<string>();
+        for (const target of params.notify_targets) {
+          if (target === 'followers') {
+            for (const fid of ticket.followerIds) {
+              recipientSet.add(fid);
+            }
+          } else {
+            const ids = await this.resolveNotificationRecipients(targetTeamId, ticket.assigneeId, {
+              target,
+            });
+            for (const id of ids) recipientSet.add(id);
+          }
+        }
+
+        const notifiedUserIds = Array.from(recipientSet);
+        for (const userId of notifiedUserIds) {
+          await this.notificationsService.createForUser({
+            userId,
+            type: 'automation_alert',
+            ticketId: ticket.id,
+            payload: {
+              rule_id: ctx.ruleId,
+              rule_name: ctx.ruleName,
+              ticket_code: ticket.code,
+              template: `escalation_l${params.level}`,
+              level: params.level,
+              message: params.reason,
+            },
+          });
+        }
+
+        await this.ticketRepo.recordActivity({
+          ticketId: ticket.id,
+          type: 'escalated',
+          actorType: 'automation',
+          actorId: ctx.ruleId,
+          payload: {
+            rule_id: ctx.ruleId,
+            rule_name: ctx.ruleName,
+            level: params.level,
+            reason: params.reason,
+            previous_priority: prevPriority,
+            new_priority: nextPriority,
+            reassigned_to: reassignedTo,
+            notified_count: notifiedUserIds.length,
+          },
+        });
+
+        return {
+          level: params.level,
+          previous_priority: prevPriority,
+          new_priority: nextPriority,
+          reassigned_to: reassignedTo,
+          notified_user_ids: notifiedUserIds,
+        };
       },
     });
   }
