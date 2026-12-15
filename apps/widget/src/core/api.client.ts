@@ -116,6 +116,13 @@ export class WidgetApiClient {
     return this.request('POST', '/api/v1/widget/offline-messages', payload, true);
   }
 
+  async validateProactiveTrigger(payload: {
+    trigger_id: string;
+    page_url: string;
+  }): Promise<{ allowed: boolean; trigger_id: string; message: string | null; reason: string }> {
+    return this.request('POST', '/api/v1/widget/proactive/validate', payload, true);
+  }
+
   async submitCsat(payload: {
     ticket_id: string;
     rating: number;

@@ -38,6 +38,19 @@ export function mapChannelDocToEntity(doc: HydratedChannelDocument): ChannelEnti
           ? { topic_category_map: { ...settings.pre_chat_form.topic_category_map } }
           : {}),
       },
+      proactive_triggers: Array.isArray(settings?.proactive_triggers)
+        ? settings.proactive_triggers.map((rule) => ({
+            id: rule.id,
+            name: rule.name,
+            is_active: Boolean(rule.is_active),
+            message: rule.message,
+            ...(rule.url_contains ? { url_contains: rule.url_contains } : {}),
+            delay_seconds: rule.delay_seconds ?? 5,
+            returning_visitor_only: Boolean(rule.returning_visitor_only),
+            max_impressions_per_visitor: rule.max_impressions_per_visitor ?? 1,
+            cooldown_minutes: rule.cooldown_minutes ?? 1440,
+          }))
+        : [],
     },
     config: doc.config && typeof doc.config === 'object' ? doc.config : {},
     isActive: Boolean(doc.is_active),

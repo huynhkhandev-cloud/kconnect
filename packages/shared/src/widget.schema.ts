@@ -126,3 +126,23 @@ export const widgetMessageResponseSchema = z
   .strict();
 
 export type WidgetMessageResponse = z.infer<typeof widgetMessageResponseSchema>;
+
+export const widgetProactiveValidateRequestSchema = z
+  .object({
+    trigger_id: z.string().trim().min(1).max(64),
+    page_url: z.string().trim().max(2048).default(''),
+  })
+  .strict();
+
+export type WidgetProactiveValidateRequest = z.infer<typeof widgetProactiveValidateRequestSchema>;
+
+export const widgetProactiveValidateResponseSchema = z
+  .object({
+    allowed: z.boolean(),
+    trigger_id: z.string(),
+    message: z.string().nullable(),
+    reason: z.string(),
+  })
+  .strict();
+
+export type WidgetProactiveValidateResponse = z.infer<typeof widgetProactiveValidateResponseSchema>;

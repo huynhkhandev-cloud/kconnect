@@ -21,6 +21,7 @@ import {
   patchWidgetContactRequestSchema,
   widgetListMessagesQuerySchema,
   widgetOfflineMessageRequestSchema,
+  widgetProactiveValidateRequestSchema,
   widgetSendMessageRequestSchema,
   type AttachmentResponse,
   type CreateWidgetSessionRequest,
@@ -29,6 +30,8 @@ import {
   type WidgetListMessagesQuery,
   type WidgetMessageResponse,
   type WidgetOfflineMessageRequest,
+  type WidgetProactiveValidateRequest,
+  type WidgetProactiveValidateResponse,
   type WidgetSendMessageRequest,
   type WidgetSessionResponse,
 } from '@kconnect/shared';
@@ -198,6 +201,17 @@ export class WidgetController {
     }
     const created = await this.widgetService.uploadFile(this.requireSession(req), file);
     return presentAttachment(created);
+  }
+
+  @UseGuards(WidgetSessionGuard)
+  @Post('proactive/validate')
+  @HttpCode(HttpStatus.OK)
+  async validateProactiveTrigger(
+    @Req() req: WidgetAuthenticatedRequest,
+    @Body(new ZodValidationPipe(widgetProactiveValidateRequestSchema))
+    body: WidgetProactiveValidateRequest,
+  ): Promise<WidgetProactiveValidateResponse> {
+    return this.widgetService.validateProactiveTrigger(this.requireSession(req), body);
   }
 
   private requireSession(req: WidgetAuthenticatedRequest) {

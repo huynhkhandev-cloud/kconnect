@@ -323,6 +323,42 @@ export const WIDGET_SHADOW_STYLES = `
   pointer-events: none;
 }
 
+.kc-proactive {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 280px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--kc-bg);
+  color: var(--kc-text);
+  border: 1px solid var(--kc-border);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.kc-proactive-msg {
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  padding: 0;
+}
+
+.kc-proactive-close {
+  border: none;
+  background: transparent;
+  color: var(--kc-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
 @media (max-width: 480px) {
   .kc-root {
     bottom: 12px;

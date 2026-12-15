@@ -11,6 +11,11 @@ import { WidgetApiClient } from './api.client';
 import { WidgetEventEmitter } from './events.emitter';
 import { getWidgetDictionary, resolveWidgetLocale } from './i18n.service';
 import { MessageQueueService } from './message-queue.service';
+import {
+  loadProactiveHistory,
+  saveProactiveHistory,
+  selectEligibleProactiveTrigger,
+} from './proactive-triggers.util';
 import { SessionService, generateUuidV4 } from './session.service';
 import { WidgetSocketClient } from './socket.client';
 
@@ -57,6 +62,7 @@ export interface WidgetController {
     website?: string;
   }): Promise<boolean>;
   submitCsat(rating: number, comment?: string): Promise<boolean>;
+  dismissProactive(): void;
   uploadAttachment(file: File): Promise<{ id: string; original_name: string }>;
   notifyTyping(isTyping: boolean): void;
   markLatestRead(): Promise<void>;
@@ -121,12 +127,88 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     selected_topic: null,
     pending_custom_fields: {},
     csat_submitted: false,
+    proactive_banner: null,
   };
 
   let activeSettings: KConnectWidgetSettings | null = null;
   let lastTypingSentAt = 0;
   let typingClearTimer: ReturnType<typeof setTimeout> | null = null;
   const stateListeners = new Set<WidgetStateListener>();
+  const proactiveTimers: Array<ReturnType<typeof setTimeout>> = [];
+  const initTimestampMs = Date.now();
+
+  const clearProactiveTimers = (): void => {
+    while (proactiveTimers.length > 0) {
+      const t = proactiveTimers.pop();
+      if (t) clearTimeout(t);
+    }
+  };
+
+  const proactiveStorageKey = (): string =>
+    `kconnect_proactive_${activeSettings?.channel_token ?? 'default'}`;
+
+  const evaluateAndDisplayProactive = async (): Promise<void> => {
+    const rules = state.theme.proactive_triggers ?? [];
+    if (rules.length === 0 || !state.ready || state.proactive_banner) return;
+
+    const pageUrl = typeof window !== 'undefined' ? window.location.href : '';
+    const elapsedSeconds = Math.floor((Date.now() - initTimestampMs) / 1000);
+    const history = loadProactiveHistory(proactiveStorageKey());
+
+    const candidate = selectEligibleProactiveTrigger({
+      rules,
+      pageUrl,
+      elapsedSeconds,
+      isReturningVisitor: Boolean(state.contact_verified || state.ticket_id),
+      consentGranted: state.consent_granted,
+      isOpen: state.is_open,
+      hasActiveTicket: Boolean(state.ticket_id),
+      isOnline: state.is_online,
+      history,
+    });
+    if (!candidate) return;
+
+    try {
+      const validation = await apiClient.validateProactiveTrigger({
+        trigger_id: candidate.id,
+        page_url: pageUrl,
+      });
+      if (!validation.allowed || !validation.message) return;
+
+      const prev = history[candidate.id];
+      history[candidate.id] = {
+        count: (prev?.count ?? 0) + 1,
+        last_shown_at_ms: Date.now(),
+        dismissed: false,
+      };
+      saveProactiveHistory(proactiveStorageKey(), history);
+      setState({
+        proactive_banner: { trigger_id: candidate.id, message: validation.message },
+      });
+    } catch {
+      // Non-fatal proactive check failure
+    }
+  };
+
+  const scheduleProactiveEvaluation = (): void => {
+    clearProactiveTimers();
+    const rules = state.theme.proactive_triggers ?? [];
+    if (rules.length === 0 || !state.consent_granted || state.is_open || state.ticket_id) {
+      return;
+    }
+    const delays = Array.from(
+      new Set(rules.filter((r) => r.is_active).map((r) => r.delay_seconds)),
+    );
+    for (const delaySec of delays) {
+      const timer = setTimeout(
+        () => {
+          void evaluateAndDisplayProactive();
+        },
+        Math.max(0, delaySec) * 1000,
+      );
+      proactiveTimers.push(timer);
+    }
+  };
 
   const setState = (patch: Partial<WidgetPublicState>): void => {
     const prevUnread = state.unread_count;
@@ -431,6 +513,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       if (pendingOutbox.length > 0) {
         void flushOutbox();
       }
+      scheduleProactiveEvaluation();
     } catch (err) {
       const message = err instanceof Error ? err.message : dict.errorGeneric;
       setState({ error_message: message });
@@ -644,9 +727,24 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     }
   };
 
+  const dismissProactive = (): void => {
+    const active = state.proactive_banner;
+    if (!active) return;
+    const history = loadProactiveHistory(proactiveStorageKey());
+    const prev = history[active.trigger_id];
+    history[active.trigger_id] = {
+      count: prev?.count ?? 1,
+      last_shown_at_ms: prev?.last_shown_at_ms ?? Date.now(),
+      dismissed: true,
+    };
+    saveProactiveHistory(proactiveStorageKey(), history);
+    setState({ proactive_banner: null });
+  };
+
   const open = (): void => {
     if (!state.is_open) {
-      setState({ is_open: true });
+      clearProactiveTimers();
+      setState({ is_open: true, proactive_banner: null });
       emitter.emit('open');
       void markLatestRead();
     }
@@ -682,6 +780,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       selected_topic: null,
       pending_custom_fields: {},
       csat_submitted: false,
+      proactive_banner: null,
       typing_actor_name: null,
       offline_submitted: false,
       error_message: null,
@@ -689,6 +788,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
   };
 
   const destroy = (): void => {
+    clearProactiveTimers();
     if (typingClearTimer) clearTimeout(typingClearTimer);
     socketClient.disconnect();
     emitter.clear();
@@ -798,6 +898,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     submitOfflineMessage,
     submitPreChat,
     submitCsat,
+    dismissProactive,
     uploadAttachment,
     notifyTyping,
     markLatestRead,

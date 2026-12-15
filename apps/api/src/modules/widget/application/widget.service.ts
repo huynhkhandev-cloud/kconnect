@@ -6,6 +6,8 @@ import {
   type WidgetListMessagesQuery,
   type WidgetMessageResponse,
   type WidgetOfflineMessageRequest,
+  type WidgetProactiveValidateRequest,
+  type WidgetProactiveValidateResponse,
   type WidgetSendMessageRequest,
   type WidgetSessionResponse,
 } from '@kconnect/shared';
@@ -61,6 +63,11 @@ function presentWidgetMessage(msg: TicketMessageEntity): WidgetMessageResponse {
 
 @Injectable()
 export class WidgetService {
+  private readonly proactiveImpressions = new Map<
+    string,
+    { count: number; lastShownAtMs: number }
+  >();
+
   constructor(
     private readonly channelsService: ChannelsService,
     private readonly contactsService: ContactsService,
@@ -415,5 +422,96 @@ export class WidgetService {
 
   async uploadFile(session: WidgetSessionContext, file: UploadedFilePayload) {
     return this.filesService.uploadForContact(session.contactId, file);
+  }
+
+  async validateProactiveTrigger(
+    session: WidgetSessionContext,
+    input: WidgetProactiveValidateRequest,
+  ): Promise<WidgetProactiveValidateResponse> {
+    const triggers = session.channel.widgetSettings.proactive_triggers ?? [];
+    const rule = triggers.find((t) => t.id === input.trigger_id);
+    if (!rule || !rule.is_active) {
+      return {
+        allowed: false,
+        trigger_id: input.trigger_id,
+        message: null,
+        reason: 'trigger_not_found_or_inactive',
+      };
+    }
+
+    const availability = await this.availabilityService.evaluate(session.channel.defaultTeamId);
+    if (!availability.isOnline) {
+      return {
+        allowed: false,
+        trigger_id: rule.id,
+        message: null,
+        reason: 'channel_offline',
+      };
+    }
+
+    if (
+      rule.url_contains &&
+      !input.page_url.toLowerCase().includes(rule.url_contains.toLowerCase())
+    ) {
+      return {
+        allowed: false,
+        trigger_id: rule.id,
+        message: null,
+        reason: 'url_mismatch',
+      };
+    }
+
+    const contact = await this.contactRepo.findById(session.contactId);
+    if (!contact || contact.isBlocked) {
+      return {
+        allowed: false,
+        trigger_id: rule.id,
+        message: null,
+        reason: 'contact_ineligible',
+      };
+    }
+
+    if (rule.returning_visitor_only && contact.ticketCount === 0) {
+      return {
+        allowed: false,
+        trigger_id: rule.id,
+        message: null,
+        reason: 'not_returning_visitor',
+      };
+    }
+
+    const key = `${session.contactId}:${rule.id}`;
+    const nowMs = Date.now();
+    const record = this.proactiveImpressions.get(key);
+    if (record) {
+      if (record.count >= rule.max_impressions_per_visitor) {
+        return {
+          allowed: false,
+          trigger_id: rule.id,
+          message: null,
+          reason: 'impression_cap_reached',
+        };
+      }
+      if (nowMs - record.lastShownAtMs < rule.cooldown_minutes * 60_000) {
+        return {
+          allowed: false,
+          trigger_id: rule.id,
+          message: null,
+          reason: 'cooldown_active',
+        };
+      }
+    }
+
+    this.proactiveImpressions.set(key, {
+      count: (record?.count ?? 0) + 1,
+      lastShownAtMs: nowMs,
+    });
+
+    return {
+      allowed: true,
+      trigger_id: rule.id,
+      message: rule.message,
+      reason: 'ok',
+    };
   }
 }

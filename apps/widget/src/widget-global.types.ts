@@ -40,6 +40,18 @@ export interface WidgetPreChatFormSettings {
   topic_category_map?: Record<string, string>;
 }
 
+export interface WidgetProactiveTriggerRule {
+  id: string;
+  name: string;
+  is_active: boolean;
+  message: string;
+  url_contains?: string;
+  delay_seconds: number;
+  returning_visitor_only: boolean;
+  max_impressions_per_visitor: number;
+  cooldown_minutes: number;
+}
+
 export interface WidgetThemeSettings {
   primary_color: string;
   position: 'left' | 'right';
@@ -48,6 +60,7 @@ export interface WidgetThemeSettings {
   launcher_label: string;
   show_agent_avatars: boolean;
   pre_chat_form?: WidgetPreChatFormSettings;
+  proactive_triggers?: WidgetProactiveTriggerRule[];
 }
 
 export interface WidgetMessageItem {
@@ -110,6 +123,7 @@ export interface WidgetPublicState {
   selected_topic: string | null;
   pending_custom_fields: Record<string, unknown>;
   csat_submitted: boolean;
+  proactive_banner: { trigger_id: string; message: string } | null;
 }
 
 export type WidgetEventName =

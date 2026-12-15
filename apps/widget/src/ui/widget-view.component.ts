@@ -9,6 +9,9 @@ export class WidgetViewComponent {
   private readonly shadow: ShadowRoot;
   private readonly rootEl: HTMLDivElement;
   private readonly launcherBtn: HTMLButtonElement;
+  private readonly proactiveEl: HTMLDivElement;
+  private readonly proactiveMsgBtn: HTMLButtonElement;
+  private readonly proactiveCloseBtn: HTMLButtonElement;
   private readonly badgeEl: HTMLSpanElement;
   private readonly panelEl: HTMLDivElement;
   private readonly titleEl: HTMLHeadingElement;
@@ -172,6 +175,31 @@ export class WidgetViewComponent {
       }
     });
 
+    // Proactive greeting bubble (S4.4 / FR-AUT-005)
+    this.proactiveEl = doc.createElement('div');
+    this.proactiveEl.className = 'kc-proactive';
+    this.proactiveEl.setAttribute('role', 'status');
+    this.proactiveEl.setAttribute('aria-live', 'polite');
+    this.proactiveEl.style.display = 'none';
+
+    this.proactiveMsgBtn = doc.createElement('button');
+    this.proactiveMsgBtn.type = 'button';
+    this.proactiveMsgBtn.className = 'kc-proactive-msg';
+    this.proactiveMsgBtn.addEventListener('click', () => {
+      this.controller.dispatch('open');
+      this.textareaEl.focus();
+    });
+
+    this.proactiveCloseBtn = doc.createElement('button');
+    this.proactiveCloseBtn.type = 'button';
+    this.proactiveCloseBtn.className = 'kc-proactive-close';
+    this.proactiveCloseBtn.setAttribute('aria-label', 'Dismiss greeting');
+    this.proactiveCloseBtn.textContent = '×';
+    this.proactiveCloseBtn.addEventListener('click', () => {
+      this.controller.dismissProactive();
+    });
+    this.proactiveEl.append(this.proactiveMsgBtn, this.proactiveCloseBtn);
+
     // Launcher button
     this.launcherBtn = doc.createElement('button');
     this.launcherBtn.type = 'button';
@@ -187,7 +215,7 @@ export class WidgetViewComponent {
     this.badgeEl.className = 'kc-badge';
     this.badgeEl.style.display = 'none';
 
-    this.rootEl.append(this.panelEl, this.launcherBtn);
+    this.rootEl.append(this.panelEl, this.proactiveEl, this.launcherBtn);
     this.shadow.appendChild(this.rootEl);
     mountTarget.appendChild(this.hostEl);
 
@@ -245,6 +273,15 @@ export class WidgetViewComponent {
 
     this.rootEl.classList.toggle('kc-pos-left', state.theme.position === 'left');
     this.rootEl.classList.toggle('kc-hidden', !state.is_visible);
+
+    // Proactive greeting bubble visibility
+    if (state.proactive_banner && !state.is_open && state.is_visible) {
+      this.proactiveEl.style.display = 'flex';
+      this.proactiveMsgBtn.textContent = state.proactive_banner.message;
+    } else {
+      this.proactiveEl.style.display = 'none';
+      this.proactiveMsgBtn.textContent = '';
+    }
 
     // Launcher text & unread badge
     this.launcherBtn.textContent = state.theme.launcher_label || 'Chat';

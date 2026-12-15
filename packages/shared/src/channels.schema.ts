@@ -93,6 +93,22 @@ export const preChatFormSettingsSchema = z
   })
   .strict();
 
+export const proactiveTriggerRuleSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(120),
+    is_active: z.boolean().default(true),
+    message: z.string().trim().min(1).max(500),
+    url_contains: z.string().trim().min(1).max(200).optional(),
+    delay_seconds: z.number().int().min(0).max(600).default(5),
+    returning_visitor_only: z.boolean().default(false),
+    max_impressions_per_visitor: z.number().int().min(1).max(10).default(1),
+    cooldown_minutes: z.number().int().min(1).max(43_200).default(1440),
+  })
+  .strict();
+
+export type ProactiveTriggerRule = z.infer<typeof proactiveTriggerRuleSchema>;
+
 export const widgetSettingsSchema = z
   .object({
     primary_color: z
@@ -110,6 +126,7 @@ export const widgetSettingsSchema = z
     locale_default: supportedLocaleSchema.default('vi'),
     show_agent_avatars: z.boolean().default(true),
     pre_chat_form: preChatFormSettingsSchema.default({ is_enabled: false, fields: [] }),
+    proactive_triggers: z.array(proactiveTriggerRuleSchema).max(20).optional(),
   })
   .strict();
 
@@ -127,6 +144,7 @@ export const widgetSettingsPatchSchema = z
     locale_default: supportedLocaleSchema.optional(),
     show_agent_avatars: z.boolean().optional(),
     pre_chat_form: preChatFormSettingsSchema.optional(),
+    proactive_triggers: z.array(proactiveTriggerRuleSchema).max(20).optional(),
   })
   .strict();
 

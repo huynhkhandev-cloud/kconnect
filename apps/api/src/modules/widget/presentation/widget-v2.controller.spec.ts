@@ -371,4 +371,101 @@ describe('S2.8 Pre-chat topic routing & S2.9 Widget HMAC identity verification (
     expect(freshSess.contact.id).toBe(aliceSess.contact.id);
     expect(freshSess.ticket).not.toBeNull();
   });
+
+  it('S4.4 / FR-AUT-005: validates proactive triggers server-side with URL matching, frequency cap, and inactive rejection', async () => {
+    const chRes = await request(server())
+      .post('/api/v1/channels')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Proactive Store',
+        allowed_origins: ['https://proactive.example.com'],
+        widget_settings: {
+          proactive_triggers: [
+            {
+              id: 'checkout-help',
+              name: 'Checkout greeting',
+              is_active: true,
+              message: 'Need help finishing your order?',
+              url_contains: '/checkout',
+              delay_seconds: 5,
+              returning_visitor_only: false,
+              max_impressions_per_visitor: 1,
+              cooldown_minutes: 60,
+            },
+          ],
+        },
+      })
+      .expect(201);
+    const channel = (chRes.body as ApiSuccess<ChannelResponse>).data;
+
+    const sessRes = await request(server())
+      .post('/api/v1/widget/sessions')
+      .set('Origin', 'https://proactive.example.com')
+      .send({ channel_token: channel.public_token, visitor_id: 'vis-proactive-1' })
+      .expect(200);
+    const session = (sessRes.body as ApiSuccess<WidgetSessionResponse>).data;
+
+    // 0. While no agent is online -> rejected with channel_offline
+    const offlineRes = await request(server())
+      .post('/api/v1/widget/proactive/validate')
+      .set('Origin', 'https://proactive.example.com')
+      .set('X-Widget-Session', session.session_token)
+      .send({ trigger_id: 'checkout-help', page_url: 'https://proactive.example.com/checkout' })
+      .expect(200);
+    expect(
+      (offlineRes.body as ApiSuccess<{ allowed: boolean; reason: string }>).data,
+    ).toMatchObject({ allowed: false, reason: 'channel_offline' });
+
+    // Bring an agent online so the channel is live
+    await request(server())
+      .put('/api/v1/users/me/availability')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ availability: 'online' })
+      .expect(200);
+
+    // 1. Unknown trigger rejected
+    const unknownRes = await request(server())
+      .post('/api/v1/widget/proactive/validate')
+      .set('Origin', 'https://proactive.example.com')
+      .set('X-Widget-Session', session.session_token)
+      .send({ trigger_id: 'does-not-exist', page_url: 'https://proactive.example.com/checkout' })
+      .expect(200);
+    expect((unknownRes.body as ApiSuccess<{ allowed: boolean }>).data.allowed).toBe(false);
+
+    // 2. URL mismatch rejected
+    const mismatchRes = await request(server())
+      .post('/api/v1/widget/proactive/validate')
+      .set('Origin', 'https://proactive.example.com')
+      .set('X-Widget-Session', session.session_token)
+      .send({ trigger_id: 'checkout-help', page_url: 'https://proactive.example.com/about' })
+      .expect(200);
+    expect(
+      (mismatchRes.body as ApiSuccess<{ allowed: boolean; reason: string }>).data,
+    ).toMatchObject({ allowed: false, reason: 'url_mismatch' });
+
+    // 3. Matching URL allowed once
+    const allowedRes = await request(server())
+      .post('/api/v1/widget/proactive/validate')
+      .set('Origin', 'https://proactive.example.com')
+      .set('X-Widget-Session', session.session_token)
+      .send({ trigger_id: 'checkout-help', page_url: 'https://proactive.example.com/checkout' })
+      .expect(200);
+    expect(
+      (allowedRes.body as ApiSuccess<{ allowed: boolean; message: string }>).data,
+    ).toMatchObject({
+      allowed: true,
+      message: 'Need help finishing your order?',
+    });
+
+    // 4. Second request blocked by max_impressions_per_visitor=1
+    const cappedRes = await request(server())
+      .post('/api/v1/widget/proactive/validate')
+      .set('Origin', 'https://proactive.example.com')
+      .set('X-Widget-Session', session.session_token)
+      .send({ trigger_id: 'checkout-help', page_url: 'https://proactive.example.com/checkout' })
+      .expect(200);
+    expect((cappedRes.body as ApiSuccess<{ allowed: boolean; reason: string }>).data).toMatchObject(
+      { allowed: false, reason: 'impression_cap_reached' },
+    );
+  });
 });

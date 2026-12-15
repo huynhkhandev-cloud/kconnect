@@ -25,6 +25,7 @@ export function presentChannel(channel: ChannelEntity): ChannelResponse {
           ? { topic_category_map: { ...channel.widgetSettings.pre_chat_form.topic_category_map } }
           : {}),
       },
+      proactive_triggers: [...(channel.widgetSettings.proactive_triggers ?? [])],
     },
     is_active: channel.isActive,
     created_at: channel.createdAt.toISOString(),

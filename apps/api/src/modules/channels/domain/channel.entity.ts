@@ -11,6 +11,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
     is_enabled: false,
     fields: [],
   },
+  proactive_triggers: [],
 };
 
 export interface ChannelEntity {
@@ -107,6 +108,7 @@ export function mergeWidgetSettings(
           ? { topic_category_map: { ...base.pre_chat_form.topic_category_map } }
           : {}),
       },
+      proactive_triggers: [...(base.proactive_triggers ?? [])],
     };
   }
   return {
@@ -131,6 +133,10 @@ export function mergeWidgetSettings(
             ? { topic_category_map: { ...base.pre_chat_form.topic_category_map } }
             : {}),
         },
+    proactive_triggers:
+      patch.proactive_triggers !== undefined
+        ? patch.proactive_triggers.map((t) => ({ ...t }))
+        : [...(base.proactive_triggers ?? [])],
   };
 }
 

@@ -32,6 +32,36 @@ export class PreChatFormSettingsDocument {
 }
 
 @Schema({ _id: false })
+export class ProactiveTriggerRuleDocument {
+  @Prop({ type: String, required: true, trim: true })
+  id!: string;
+
+  @Prop({ type: String, required: true, trim: true })
+  name!: string;
+
+  @Prop({ type: Boolean, default: true })
+  is_active!: boolean;
+
+  @Prop({ type: String, required: true, trim: true })
+  message!: string;
+
+  @Prop({ type: String, default: undefined })
+  url_contains?: string;
+
+  @Prop({ type: Number, default: 5, min: 0 })
+  delay_seconds!: number;
+
+  @Prop({ type: Boolean, default: false })
+  returning_visitor_only!: boolean;
+
+  @Prop({ type: Number, default: 1, min: 1 })
+  max_impressions_per_visitor!: number;
+
+  @Prop({ type: Number, default: 1440, min: 1 })
+  cooldown_minutes!: number;
+}
+
+@Schema({ _id: false })
 export class WidgetSettingsDocument {
   @Prop({ type: String, default: '#1d4ed8' })
   primary_color!: string;
@@ -59,6 +89,9 @@ export class WidgetSettingsDocument {
     default: () => ({ is_enabled: false, fields: [] }),
   })
   pre_chat_form!: PreChatFormSettingsDocument;
+
+  @Prop({ type: [ProactiveTriggerRuleDocument], default: () => [] })
+  proactive_triggers!: ProactiveTriggerRuleDocument[];
 }
 
 @Schema({
