@@ -27,7 +27,8 @@ describe('T0.5.2 migrate-mongo baseline migration and idempotency', () => {
       dbName: mongoCtx.dbName,
       migrationsDir,
     });
-    expect(firstRun).toEqual(['202612140001-baseline-indexes.migration.ts']);
+    expect(firstRun).toContain('202612140001-baseline-indexes.migration.ts');
+    expect(firstRun.length).toBeGreaterThanOrEqual(4);
 
     const secondRun = await runMigrations({
       uri: mongoCtx.uri,

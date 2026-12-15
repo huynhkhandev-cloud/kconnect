@@ -15,7 +15,7 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    if (context.getType() !== 'http') {
+    if (typeof context.getType === 'function' && context.getType() !== 'http') {
       return true;
     }
 

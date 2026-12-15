@@ -19,7 +19,7 @@ export class ResponseEnvelopeInterceptor implements NestInterceptor {
   constructor(private readonly reflector: Reflector) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    if (context.getType() !== 'http') {
+    if (typeof context.getType === 'function' && context.getType() !== 'http') {
       return next.handle();
     }
 

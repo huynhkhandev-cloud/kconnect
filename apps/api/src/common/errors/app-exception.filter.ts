@@ -16,7 +16,7 @@ export class AppExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(AppExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost): void {
-    if (host.getType() !== 'http') {
+    if (typeof host.getType === 'function' && host.getType() !== 'http') {
       this.logger.error({ err: exception }, 'Unhandled non-HTTP exception');
       return;
     }
