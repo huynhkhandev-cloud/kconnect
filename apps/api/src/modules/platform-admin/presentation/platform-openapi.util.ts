@@ -25,6 +25,8 @@ import type { OpenApiRouteDefinition } from '../../../common/http/openapi.util';
 import {
   searchQuery,
   subscriptionsQuery,
+  dunningBody,
+  extendExpiryBody,
   invoicesQuery,
   usersQuery,
   auditQuery,
@@ -175,7 +177,18 @@ export const platformRoutes = [
     'put',
   ),
   route('subscriptions', 'List subscriptions by status and plan_id'),
-  route('invoices', 'List invoices by workspace_id and status'),
+  route(
+    'subscriptions/{id}/dunning',
+    'Pause or resume reminders or request the last reminder again',
+    dunningBody,
+  ),
+  route('invoices', 'List invoices by workspace, status, number, ID or payment code'),
+  route('invoices/{id}', 'Read an invoice with payments and masked bank transactions'),
+  route(
+    'invoices/{id}/extend-expiry',
+    'Extend an unpaid invoice and keep its payment code',
+    extendExpiryBody,
+  ),
   route('invoices/{id}/void', 'Void an unpaid invoice', reasonBody),
   route(
     'invoices/{id}/regenerate-code',
@@ -221,7 +234,10 @@ export const platformRoutes = [
   route('announcements/{id}', 'Remove an announcement', announcementDelete, 'delete'),
   route('step-up', 'Confirm password and TOTP for five minutes', stepUpBody),
   route('users/{id}/platform-role', 'Set or revoke a platform role with step-up', roleBody),
-  route('payment-transactions', 'List masked transfers filtered by status, code and workspace_id'),
+  route(
+    'payment-transactions',
+    'List masked transfers by status, code, workspace, amount and banking date (UTC+7)',
+  ),
   route(
     'payment-transactions/{id}/assign',
     'Assign an unmatched transfer to an invoice',

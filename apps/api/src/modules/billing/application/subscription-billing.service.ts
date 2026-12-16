@@ -1399,7 +1399,7 @@ export class SubscriptionBillingService {
     }
   }
 
-  private async sendDunningEmail(
+  async sendDunningEmail(
     workspaceId: string,
     planName: string,
     periodEnd: Date,

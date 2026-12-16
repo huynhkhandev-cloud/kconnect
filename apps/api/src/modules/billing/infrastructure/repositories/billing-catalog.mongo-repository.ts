@@ -408,6 +408,7 @@ export class BillingCatalogMongoRepository implements BillingCatalogRepository {
     workspaceIds?: string[];
     status?: SubscriptionStatus;
     planId?: string;
+    skip?: number;
     limit?: number;
   }): Promise<SubscriptionEntity[]> {
     const query: Record<string, unknown> = {};
@@ -419,7 +420,10 @@ export class BillingCatalogMongoRepository implements BillingCatalogRepository {
       query.workspace_id = trusted({
         $in: filter.workspaceIds.map((id) => new Types.ObjectId(id)),
       });
-    const q = this.subscriptionModel.find(query).sort({ created_at: -1 });
+    const q = this.subscriptionModel
+      .find(query)
+      .sort({ created_at: -1, _id: -1 })
+      .skip(filter?.skip ?? 0);
     if (filter?.limit) {
       q.limit(filter.limit);
     }

@@ -17,12 +17,8 @@ import type { z } from 'zod';
 import { ThrottleProfile } from '../../../common/http/throttle-profile.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { SkipTenantGuard } from '../../../common/tenancy/workspace-capability.decorator';
-import {
-  INVOICING_REPOSITORY,
-  maskPayerAccountNumbers,
-  SepayPaymentService,
-  type InvoicingRepository,
-} from '../../billing';
+import { INVOICING_REPOSITORY, SepayPaymentService, type InvoicingRepository } from '../../billing';
+import { presentAdminTransaction } from '../application/admin-invoices.service';
 import { PlatformService } from '../application/platform.service';
 import { PLATFORM_REPOSITORY, type PlatformRepository } from '../domain/platform.repository';
 import { PlatformAccess, PlatformGuard, type AdminRequest } from './platform.guard';
@@ -78,24 +74,12 @@ export class PlatformController {
       status: query.status,
       workspaceId: query.workspace_id,
       code: query.code,
+      transferAmount: query.amount,
+      date: query.date,
+      skip: (query.page - 1) * query.limit,
       limit: query.limit,
     });
-    return list.map((tx) => ({
-      id: tx.id,
-      sepay_id: tx.sepayId,
-      status: tx.status,
-      source: tx.source,
-      transfer_amount: tx.transferAmount,
-      transfer_type: tx.transferType,
-      transaction_date: tx.transactionDate,
-      content: maskPayerAccountNumbers(tx.content),
-      code: tx.code ? maskPayerAccountNumbers(tx.code) : null,
-      invoice_id: tx.invoiceId,
-      workspace_id: tx.workspaceId,
-      matched_by: tx.matchedBy,
-      matched_at: tx.matchedAt,
-      received_at: tx.receivedAt,
-    }));
+    return list.map(presentAdminTransaction);
   }
 
   @Post('payment-transactions/:id/assign')

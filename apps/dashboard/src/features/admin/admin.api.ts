@@ -32,3 +32,9 @@ export async function findLocations(value: string) {
   const data = await apiClient.request('/admin/search?q=' + encodeURIComponent(value));
   return platformLocationsSchema.parse(data);
 }
+
+export function csvCell(value: string | number | null) {
+  const raw = String(value ?? '');
+  const text = /^\s*[=+@-]|^[\t\r\n]/.test(raw) ? "'" + raw : raw;
+  return '"' + text.replaceAll('"', '""') + '"';
+}

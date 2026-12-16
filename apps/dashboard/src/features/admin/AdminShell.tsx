@@ -4,7 +4,15 @@ import { createContext, useContext, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Boxes, Building2, Inbox, LayoutDashboard, LogOut, Search } from 'lucide-react';
+import {
+  Boxes,
+  ReceiptText,
+  Building2,
+  Inbox,
+  LayoutDashboard,
+  LogOut,
+  Search,
+} from 'lucide-react';
 import type { PlatformSummary } from '@kconnect/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Skeleton } from '@/components/ui';
@@ -142,6 +150,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <Boxes />
                 {t('catalog')}
               </Link>
+              {data.platform_role !== 'support' && (
+                <Link
+                  href="/admin/billing"
+                  aria-current={path === '/admin/billing' ? 'page' : undefined}
+                >
+                  <ReceiptText />
+                  {t('billing')}
+                </Link>
+              )}
               <Link
                 href="/admin/search"
                 aria-current={path === '/admin/search' ? 'page' : undefined}

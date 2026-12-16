@@ -1,7 +1,9 @@
+import { FINANCE_MESSAGES } from './finance.messages';
 import { CATALOG_MESSAGES } from './catalog.messages';
 import { WORKSPACE_MESSAGES } from './workspace.messages';
 export const ADMIN_MESSAGES = {
   vi: {
+    ...FINANCE_MESSAGES.vi,
     ...CATALOG_MESSAGES.vi,
     ...WORKSPACE_MESSAGES.vi,
     dashboard: 'Tổng quan',
@@ -62,6 +64,7 @@ export const ADMIN_MESSAGES = {
     support: 'Hỗ trợ',
   },
   en: {
+    ...FINANCE_MESSAGES.en,
     ...CATALOG_MESSAGES.en,
     ...WORKSPACE_MESSAGES.en,
     dashboard: 'Overview',

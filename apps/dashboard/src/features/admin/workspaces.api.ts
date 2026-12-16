@@ -6,7 +6,7 @@ import {
   type WorkspaceStatus,
 } from '@kconnect/shared';
 import { apiClient } from '@/lib/http/api.client';
-import { saveFile } from './admin.api';
+import { csvCell, saveFile } from './admin.api';
 
 export type Filters = { q: string; plan_code: string; status: string };
 export const defaults: Filters = { q: '', plan_code: '', status: '' };
@@ -81,11 +81,6 @@ export function loadWorkspaces(
   return apiClient.request<WorkspacePage>('/admin/workspaces?' + query.toString(), { signal });
 }
 
-function csvCell(value: string | number | null) {
-  const raw = String(value ?? '');
-  const text = /^\s*[=+@-]|^[\t\r\n]/.test(raw) ? "'" + raw : raw;
-  return '"' + text.replaceAll('"', '""') + '"';
-}
 export async function exportWorkspaces(filters: Filters) {
   const lines = [
     'workspace_id,name,slug,owner_email,plan,status,created_at,last_login_at,peak_meter_percent',

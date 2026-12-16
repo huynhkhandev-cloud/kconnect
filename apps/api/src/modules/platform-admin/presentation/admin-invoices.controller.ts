@@ -17,6 +17,8 @@ import { PlatformGuard, PlatformAccess, type AdminRequest } from './platform.gua
 import {
   id,
   subscriptionsQuery,
+  dunningBody,
+  extendExpiryBody,
   invoicesQuery,
   reasonBody,
   manualBody,
@@ -41,6 +43,31 @@ export class AdminInvoicesController {
   @Get('invoices')
   invoices(@Query(new ZodValidationPipe(invoicesQuery)) query: z.infer<typeof invoicesQuery>) {
     return this.billing.invoices(query);
+  }
+
+  @Post('subscriptions/:id/dunning')
+  @HttpCode(200)
+  dunning(
+    @Req() req: AdminRequest,
+    @Param('id', new ZodValidationPipe(id)) target: string,
+    @Body(new ZodValidationPipe(dunningBody)) body: z.infer<typeof dunningBody>,
+  ) {
+    return this.billing.dunning(req.actor, target, body);
+  }
+
+  @Get('invoices/:id')
+  details(@Param('id', new ZodValidationPipe(id)) invoiceId: string) {
+    return this.billing.detail(invoiceId);
+  }
+
+  @Post('invoices/:id/extend-expiry')
+  @HttpCode(200)
+  extend(
+    @Req() req: AdminRequest,
+    @Param('id', new ZodValidationPipe(id)) target: string,
+    @Body(new ZodValidationPipe(extendExpiryBody)) body: z.infer<typeof extendExpiryBody>,
+  ) {
+    return this.billing.extend(req.actor, target, body);
   }
 
   @Post('invoices/:id/void')

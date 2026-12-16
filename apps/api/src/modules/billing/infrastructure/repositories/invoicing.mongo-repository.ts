@@ -271,6 +271,8 @@ export class InvoicingMongoRepository implements InvoicingRepository {
   async listAllInvoices(filter?: {
     workspaceId?: string;
     status?: InvoiceStatus;
+    code?: string;
+    skip?: number;
     limit?: number;
   }): Promise<InvoiceEntity[]> {
     const query: Record<string, unknown> = {};
@@ -280,9 +282,18 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     if (filter?.status) {
       query.status = filter.status;
     }
+    if (filter?.code) {
+      const code = filter.code.trim().toUpperCase();
+      query.$or = trusted([
+        { payment_code: code },
+        { number: code },
+        ...(Types.ObjectId.isValid(code) ? [{ _id: new Types.ObjectId(code) }] : []),
+      ]);
+    }
     const docs = await this.invoiceModel
       .find(query)
-      .sort({ created_at: -1 })
+      .sort({ created_at: -1, _id: -1 })
+      .skip(filter?.skip ?? 0)
       .limit(filter?.limit ?? 100)
       .exec();
     return docs.map(toInvoiceEntity);
@@ -592,6 +603,10 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     status?: PaymentTxStatus;
     workspaceId?: string;
     code?: string;
+    transferAmount?: number;
+    invoiceId?: string;
+    date?: string;
+    skip?: number;
     limit?: number;
   }): Promise<PaymentTransactionEntity[]> {
     const query: Record<string, unknown> = {};
@@ -602,9 +617,16 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     if (filter?.code) {
       query.code = filter.code.trim().toUpperCase();
     }
+    if (filter?.invoiceId) query.invoice_id = new Types.ObjectId(filter.invoiceId);
+    if (filter?.transferAmount !== undefined) query.transfer_amount = filter.transferAmount;
+    if (filter?.date) {
+      const start = new Date(filter.date + 'T00:00:00+07:00');
+      query.transaction_date = trusted({ $gte: start, $lt: new Date(start.getTime() + DAY_MS) });
+    }
     const docs = await this.txModel
       .find(query)
-      .sort({ received_at: -1 })
+      .sort({ received_at: -1, _id: -1 })
+      .skip(filter?.skip ?? 0)
       .limit(filter?.limit ?? 100)
       .exec();
     return docs.map(toPaymentTxEntity);

@@ -6,6 +6,9 @@ import {
   BILLING_CATALOG_REPOSITORY,
   INVOICING_REPOSITORY,
   SepayPaymentService,
+  SubscriptionBillingService,
+  maskPayerAccountNumbers,
+  type PaymentTransactionEntity,
   generatePaymentCode,
   presentInvoice,
   type BillingCatalogRepository,
@@ -20,6 +23,25 @@ import {
 } from '../domain/platform.repository';
 
 type Reason = { reason: string };
+
+export function presentAdminTransaction(tx: PaymentTransactionEntity) {
+  return {
+    id: tx.id,
+    sepay_id: tx.sepayId,
+    status: tx.status,
+    source: tx.source,
+    transfer_amount: tx.transferAmount,
+    transfer_type: tx.transferType,
+    transaction_date: tx.transactionDate,
+    content: maskPayerAccountNumbers(tx.content),
+    code: tx.code ? maskPayerAccountNumbers(tx.code) : null,
+    invoice_id: tx.invoiceId,
+    workspace_id: tx.workspaceId,
+    matched_by: tx.matchedBy,
+    matched_at: tx.matchedAt,
+    received_at: tx.receivedAt,
+  };
+}
 
 function summary(invoice: InvoiceEntity) {
   return {
@@ -42,11 +64,20 @@ export class AdminInvoicesService {
     @Inject(BILLING_CATALOG_REPOSITORY) private readonly catalog: BillingCatalogRepository,
     @Inject(WORKSPACE_REPOSITORY) private readonly workspaces: WorkspaceRepository,
     private readonly sepay: SepayPaymentService,
+    private readonly billing: SubscriptionBillingService,
     private readonly config: AppConfigService,
   ) {}
 
-  async subscriptions(query: { plan_id?: string; status?: SubscriptionStatus; limit: number }) {
+  async subscriptions(query: {
+    page: number;
+    workspace_id?: string;
+    plan_id?: string;
+    status?: SubscriptionStatus;
+    limit: number;
+  }) {
     const items = await this.catalog.listSubscriptions({
+      workspaceIds: query.workspace_id ? [query.workspace_id] : undefined,
+      skip: (query.page - 1) * query.limit,
       planId: query.plan_id,
       status: query.status,
       limit: query.limit,
@@ -69,13 +100,116 @@ export class AdminInvoicesService {
     }));
   }
 
-  async invoices(query: { workspace_id?: string; status?: InvoiceStatus; limit: number }) {
+  async invoices(query: {
+    page: number;
+    code?: string;
+    workspace_id?: string;
+    status?: InvoiceStatus;
+    limit: number;
+  }) {
     const invoices = await this.repo.listAllInvoices({
       workspaceId: query.workspace_id,
+      code: query.code,
+      skip: (query.page - 1) * query.limit,
       status: query.status,
       limit: query.limit,
     });
     return invoices.map(presentInvoice);
+  }
+
+  async detail(id: string) {
+    const invoice = await this.repo.findInvoiceById(id);
+    if (!invoice) throw new AppError('not_found', 'Invoice not found');
+    const [payments, transactions] = await Promise.all([
+      this.repo.listPaymentsByInvoice(id),
+      this.repo.listTransactions({ invoiceId: id, limit: 0 }),
+    ]);
+    return {
+      ...presentInvoice(invoice),
+      payments: payments.map((payment) => ({
+        id: payment.id,
+        amount: payment.amount,
+        transaction_id: payment.transactionId,
+        method: payment.method,
+        direction: payment.direction,
+        paid_at: payment.paidAt,
+        reference:
+          payment.method === 'manual' && payment.note
+            ? maskPayerAccountNumbers(payment.note)
+            : null,
+      })),
+      transactions: transactions.map(presentAdminTransaction),
+    };
+  }
+
+  dunning(
+    actor: AdminActor,
+    targetId: string,
+    input: Reason & { workspace_id: string; action: 'pause' | 'resume' | 'resend' },
+  ) {
+    return this.audit.execute(
+      {
+        actor,
+        action: 'subscriptions.' + input.action + '_dunning',
+        targetId,
+        reason: input.reason,
+        input,
+      },
+      async () => {
+        const sub = await this.catalog.findSubscriptionByWorkspaceId(input.workspace_id);
+        if (!sub || sub.id !== targetId) throw new AppError('not_found', 'Subscription not found');
+        const plan = await this.catalog.findPlanById(sub.planId);
+        const end = sub.currentPeriodEnd;
+        if (
+          !plan ||
+          plan.isDefaultPlan ||
+          !end ||
+          !['active', 'past_due'].includes(sub.status) ||
+          sub.cancelAtPeriodEnd
+        )
+          throw new AppError('version_conflict', 'Subscription does not renew');
+        const before = { dunning_paused: sub.dunningPaused, dunning_step: sub.dunningStep };
+        if (input.action === 'resend') {
+          if (sub.dunningPaused || sub.dunningStep === 0)
+            throw new AppError('version_conflict', 'No active reminder to resend');
+          return {
+            workspaceId: sub.workspaceId,
+            before,
+            after: { ...before, reminder_requested: true },
+            onCommit: () =>
+              this.billing.sendDunningEmail(sub.workspaceId, plan.name, end, sub.dunningStep),
+          };
+        }
+        const updated = await this.catalog.updateSubscription(sub.id, {
+          dunningPaused: input.action === 'pause',
+        });
+        if (!updated) throw new AppError('version_conflict', 'Subscription changed');
+        return {
+          workspaceId: sub.workspaceId,
+          before,
+          after: { ...before, dunning_paused: updated.dunningPaused },
+        };
+      },
+    );
+  }
+
+  extend(actor: AdminActor, targetId: string, input: Reason & { days: number }) {
+    return this.audit.execute(
+      { actor, action: 'invoices.extend_expiry', targetId, reason: input.reason, input },
+      async () => {
+        const invoice = await this.requireInvoice(targetId);
+        const date = new Date(
+          Math.max(Date.now(), invoice.expiresAt.getTime()) + input.days * 86400000,
+        );
+        const updated = await this.repo.extendInvoiceExpiry(targetId, date);
+        if (!updated) throw new AppError('version_conflict', 'Invoice cannot be extended');
+        return {
+          workspaceId: invoice.workspaceId,
+          before: { ...summary(invoice), expires_at: invoice.expiresAt },
+          after: { ...summary(updated), expires_at: updated.expiresAt },
+        };
+      },
+    );
   }
 
   private async requireInvoice(id: string) {

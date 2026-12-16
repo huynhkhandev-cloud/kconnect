@@ -493,7 +493,10 @@ describe('Platform roles, audited SePay queue and step-up', () => {
         'workspaces/{id}/unsuspend',
         'workspaces/{id}/extend-trial',
         'subscriptions',
+        'subscriptions/{id}/dunning',
         'invoices',
+        'invoices/{id}',
+        'invoices/{id}/extend-expiry',
         'invoices/{id}/void',
         'invoices/{id}/mark-paid',
         'invoices/{id}/regenerate-code',
@@ -552,7 +555,7 @@ describe('Platform roles, audited SePay queue and step-up', () => {
             .query(name === 'search' ? { q: 'KC-123456' } : {})
             .set('Authorization', actor.header)
             .expect(
-              permitted && name.includes('{exportId}')
+              permitted && (name.includes('{exportId}') || name === 'invoices/{id}')
                 ? 404
                 : permitted || ['features', 'plans', 'add-on-packs'].includes(name)
                   ? 200
@@ -953,6 +956,11 @@ describe('Platform roles, audited SePay queue and step-up', () => {
         .set('Authorization', staffUser.header)
         .set('Idempotency-Key', key)
         .send({ reason, ...params });
+    const extended = await action(invoice.id, 'extend-expiry', { days: 3 }).expect(200);
+    expect((await invoices.findInvoiceById(invoice.id))?.paymentCode).toBe(invoice.payment_code);
+    expect(extended.body).toMatchObject({
+      data: { expires_at: new Date(Date.parse(invoice.expires_at) + 3 * 86400000).toISOString() },
+    });
     const regenerated = await action(invoice.id, 'regenerate-code').expect(200);
     expect(regenerated.text).not.toContain(invoice.payment_code);
     expect(await invoices.findInvoiceByPaymentCode(invoice.payment_code)).toBeNull();
@@ -975,6 +983,23 @@ describe('Platform roles, audited SePay queue and step-up', () => {
       paymentMethod: 'manual',
       appliedToSubscriptionAt: expect.any(Date) as Date,
     });
+    const dunning = (action: string) =>
+      request(server())
+        .post('/api/v1/admin/subscriptions/' + next.subscription_id + '/dunning')
+        .set('Authorization', staffUser.header)
+        .set('Idempotency-Key', randomUUID())
+        .send({ workspace_id: workspace.id, action, reason });
+    await dunning('pause').expect(200);
+    const paused = await request(server())
+      .get('/api/v1/admin/subscriptions')
+      .query({ workspace_id: workspace.id })
+      .set('Authorization', staffUser.header)
+      .expect(200);
+    expect(paused.body).toMatchObject({
+      data: [{ id: next.subscription_id, dunning_paused: true }],
+    });
+    await dunning('resend').expect(409);
+    await dunning('resume').expect(200);
     const note = () => action(next.id, 'credit-note', { amount: 200000 });
     const credits = await Promise.all([note(), note()]);
     expect(credits.map((x) => x.status).sort()).toEqual([200, 409]);
@@ -1355,6 +1380,22 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     expect(queue.text).toContain(incoming.transaction_id);
     expect(queue.text).not.toContain('019283746501');
     expect(queue.text).not.toContain('"raw"');
+    const filtered = async (date: string, amount: number, page = 1) =>
+      request(server())
+        .get(url)
+        .query({ date, amount, page, limit: 1 })
+        .set('Authorization', actor.header)
+        .expect(200);
+    expect((await filtered('2026-12-16', invoice.total)).body).toMatchObject({
+      data: [{ id: incoming.transaction_id }],
+    });
+    expect((await filtered('2026-12-15', invoice.total)).text).not.toContain(
+      incoming.transaction_id,
+    );
+    expect((await filtered('2026-12-16', 1)).text).not.toContain(incoming.transaction_id);
+    expect((await filtered('2026-12-16', invoice.total, 2)).text).not.toContain(
+      incoming.transaction_id,
+    );
     const assign = (key: string, note = reason) =>
       request(server())
         .post(url + '/' + incoming.transaction_id + '/assign')
@@ -1369,6 +1410,19 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     await assign(successfulKey, 'Another bank statement').expect(409);
     expect((await invoices.findInvoiceById(invoice.id))?.appliedToSubscriptionAt).toBeTruthy();
     expect(await invoices.listPaymentsByInvoice(invoice.id)).toHaveLength(1);
+    const details = await request(server())
+      .get('/api/v1/admin/invoices/' + invoice.id)
+      .set('Authorization', actor.header)
+      .expect(200);
+    expect(details.body).toMatchObject({
+      data: {
+        id: invoice.id,
+        payments: [{ amount: invoice.total, transaction_id: incoming.transaction_id }],
+        transactions: [{ sepay_id: 909101 }],
+      },
+    });
+    expect(details.text).not.toContain('019283746501');
+    expect(details.text).not.toContain('"raw"');
     const logs = await db.connection
       .collection('platform_audit_logs')
       .find({ target_id: incoming.transaction_id, action: 'payment_transactions.assign' })

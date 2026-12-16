@@ -103,6 +103,8 @@ export interface InvoicingRepository {
   listAllInvoices(filter?: {
     workspaceId?: string;
     status?: InvoiceStatus;
+    code?: string;
+    skip?: number;
     limit?: number;
   }): Promise<InvoiceEntity[]>;
   expireOverdueOpenInvoices(now: Date): Promise<number>;
@@ -161,6 +163,10 @@ export interface InvoicingRepository {
     status?: PaymentTxStatus;
     workspaceId?: string;
     code?: string;
+    transferAmount?: number;
+    invoiceId?: string;
+    date?: string;
+    skip?: number;
     limit?: number;
   }): Promise<PaymentTransactionEntity[]>;
   getDailyReconciliationReport(date: Date): Promise<DailyReconciliationReport>;

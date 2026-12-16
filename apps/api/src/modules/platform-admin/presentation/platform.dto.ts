@@ -20,12 +20,22 @@ export const stepUpBody = z.strictObject({
   code: z.string().regex(/^\d{6}$/),
 });
 const limit = z.coerce.number().int().positive().max(100).default(100);
+const page = z.coerce.number().int().min(1).max(100000).default(1);
+export const extendExpiryBody = reasonBody.extend({ days: z.number().int().min(1).max(365) });
+export const dunningBody = reasonBody.extend({
+  workspace_id: id,
+  action: z.enum(['pause', 'resume', 'resend']),
+});
 export const subscriptionsQuery = z.strictObject({
+  page,
+  workspace_id: id.optional(),
   status: subscriptionStatusSchema.optional(),
   plan_id: id.optional(),
   limit,
 });
 export const invoicesQuery = z.strictObject({
+  code: z.string().trim().min(1).max(64).optional(),
+  page,
   status: invoiceStatusSchema.optional(),
   workspace_id: id.optional(),
   limit,
@@ -41,6 +51,9 @@ export const usersQuery = z.strictObject({
   limit,
 });
 export const txQuery = z.strictObject({
+  page,
+  date: z.iso.date().optional(),
+  amount: z.coerce.number().int().nonnegative().optional(),
   status: paymentTxStatusSchema.optional(),
   workspace_id: id.optional(),
   code: z.string().trim().max(64).optional(),

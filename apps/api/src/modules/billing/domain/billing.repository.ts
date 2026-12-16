@@ -148,6 +148,7 @@ export interface BillingCatalogRepository {
     workspaceIds?: string[];
     status?: SubscriptionStatus;
     planId?: string;
+    skip?: number;
     limit?: number;
   }): Promise<SubscriptionEntity[]>;
   createSubscription(input: CreateSubscriptionInput): Promise<SubscriptionEntity>;
