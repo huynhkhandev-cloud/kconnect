@@ -1,5 +1,7 @@
 'use client';
 
+import { PolicyLinks } from '@/features/legal/PolicyLinks';
+
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -268,6 +270,7 @@ export function BillingDashboard() {
           </div>
           <BillingIntervalPicker value={interval} onChange={setInterval} />
         </div>
+        <PolicyLinks />
         {blockers.length > 0 && (
           <div
             role="alert"

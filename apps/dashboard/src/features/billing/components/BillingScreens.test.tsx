@@ -368,6 +368,10 @@ describe('S6.9 BillingDashboard, InvoicePaymentPage & PublicPricingPage', () => 
     const { container } = renderWithProviders(<BillingDashboard />);
 
     expect(await screen.findByText('Billing & Subscription')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Billing and refunds/i })).toHaveAttribute(
+      'href',
+      '/legal/en/billing',
+    );
     expect(await screen.findByText('INV-202612-000001')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Tickets' })).toHaveAttribute(
       'aria-valuenow',
@@ -455,6 +459,12 @@ describe('S6.9 BillingDashboard, InvoicePaymentPage & PublicPricingPage', () => 
     ).toBeInTheDocument();
     expect(screen.getByAltText(/KC7F3K9QXA/)).toBeInTheDocument();
     expect(screen.getByRole('timer')).toHaveTextContent('Expires in');
+    for (const slug of ['terms', 'privacy', 'billing']) {
+      expect(container.querySelector(`a[href="/legal/en/${slug}"]`)).toHaveAttribute(
+        'target',
+        '_blank',
+      );
+    }
     const payA11y = await axe.run(container);
     expect(payA11y.violations).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Copy Transfer content' })).toBeEnabled();

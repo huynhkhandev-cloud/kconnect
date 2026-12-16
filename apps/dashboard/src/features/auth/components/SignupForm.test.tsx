@@ -90,6 +90,12 @@ describe('S6.4 / T6.4.4 Self-serve SignupForm UI and accessibility', () => {
       </AppProviders>,
     );
 
+    for (const slug of ['terms', 'privacy', 'billing']) {
+      const link = container.querySelector(`a[href="/legal/en/${slug}"]`);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+
     const axeResults = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },
     });

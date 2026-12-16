@@ -1,5 +1,7 @@
 'use client';
 
+import { PolicyLinks } from '@/features/legal/PolicyLinks';
+
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -183,6 +185,8 @@ export function SignupForm() {
           onChange={(e) => setHoneypot(e.target.value)}
         />
       </div>
+
+      <PolicyLinks />
 
       <Button type="submit" className="w-full" disabled={submitting}>
         {submitting ? 'Creating Free workspace…' : 'Create Free workspace'}

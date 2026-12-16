@@ -1,5 +1,7 @@
 'use client';
 
+import { PolicyLinks } from '@/features/legal/PolicyLinks';
+
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -194,6 +196,7 @@ export function InvoicePaymentPage({ invoiceId }: { invoiceId: string }) {
           </div>
         </section>
       )}
+      <PolicyLinks />
     </div>
   );
 }
