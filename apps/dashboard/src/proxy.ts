@@ -3,6 +3,7 @@ import { SESSION_HINT_COOKIE_NAME } from '@/lib/http/bff.util';
 import { buildDashboardSecurityHeaders } from '@/lib/security/security-headers.util';
 
 const PROTECTED_PREFIXES = [
+  '/admin',
   '/inbox',
   '/contacts',
   '/live',
@@ -27,10 +28,16 @@ function generateCspNonce(): string {
   return btoa(binary);
 }
 
-function applySecurityHeaders(response: NextResponse): NextResponse {
+function applySecurityHeaders(request: NextRequest, redirect?: URL): NextResponse {
   const nonce = generateCspNonce();
   const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
   const headers = buildDashboardSecurityHeaders(nonce, apiBaseUrl);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', headers['Content-Security-Policy']!);
+  const response = redirect
+    ? NextResponse.redirect(redirect)
+    : NextResponse.next({ request: { headers: requestHeaders } });
   for (const [key, value] of Object.entries(headers)) {
     response.headers.set(key, value);
   }
@@ -48,19 +55,20 @@ export function proxy(request: NextRequest) {
   if (isProtected && !hasSessionHint) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('next', pathname);
-    return applySecurityHeaders(NextResponse.redirect(loginUrl));
+    return applySecurityHeaders(request, loginUrl);
   }
 
   const isAuthPage = AUTH_ONLY_PATHS.some((path) => pathname === path);
   if (isAuthPage && hasSessionHint && pathname === '/login') {
-    return applySecurityHeaders(NextResponse.redirect(new URL('/inbox', request.url)));
+    return applySecurityHeaders(request, new URL('/inbox', request.url));
   }
 
-  return applySecurityHeaders(NextResponse.next());
+  return applySecurityHeaders(request);
 }
 
 export const config = {
   matcher: [
+    '/admin/:path*',
     '/inbox/:path*',
     '/contacts/:path*',
     '/live/:path*',

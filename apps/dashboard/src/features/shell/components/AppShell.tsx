@@ -5,14 +5,29 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { Permission, UserAvailability } from '@kconnect/shared';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Activity, BarChart3, Inbox, LogOut, Menu, Settings, Users, X } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Inbox,
+  LogOut,
+  Menu,
+  Settings,
+  ShieldCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Badge, Button, Skeleton, useToastContext } from '@/components/ui';
 import { LanguageToggle } from '@/components/ui/LanguageToggle';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { authApi } from '@/features/auth/api/auth.api';
 import { useAuthStore } from '@/features/auth/store/auth.store';
+import { PlatformNotices } from './PlatformNotices';
+import { BillingStatusBanner } from '@/features/billing/components/BillingStatusBanner';
 import { NotificationBell } from '@/features/tickets/components/NotificationBell';
+import { WorkspaceSwitcher } from '@/features/workspaces/components/WorkspaceSwitcher';
+import { useQueryClient } from '@tanstack/react-query';
+import { disconnectAgentSocket } from '@/lib/socket/socket.client';
 import { getAccessToken } from '@/lib/http/auth-token.store';
 import { cn } from '@/lib/utils/cn.util';
 
@@ -57,6 +72,7 @@ const PRESENCE_DOT_COLORS: Record<UserAvailability, string> = {
 };
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const tNav = useTranslations('nav');
   const tPresence = useTranslations('presence');
   const tRoles = useTranslations('roles');
@@ -121,6 +137,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const handleSignOut = async () => {
     await authApi.logout();
+    disconnectAgentSocket();
+    queryClient.clear();
     clearSession();
     router.replace('/login');
   };
@@ -150,6 +168,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         );
       })}
+      {user?.platform_role && user.two_factor_enabled && (
+        <Link
+          href="/admin"
+          onClick={onNavigate}
+          className="flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-[var(--color-ink-secondary)] hover:bg-[var(--color-surface-subtle)]"
+        >
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          {tNav('platform')}
+        </Link>
+      )}
     </nav>
   );
 
@@ -163,6 +191,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <span className="font-semibold tracking-tight text-[var(--color-ink)]">KConnect</span>
         </div>
+
+        <WorkspaceSwitcher />
 
         <div className="flex-1 py-4 overflow-y-auto">
           {!isHydrated ? (
@@ -218,7 +248,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Menu className="h-4 w-4" aria-hidden="true" />
               )}
             </Button>
-            <span className="md:hidden font-semibold tracking-tight text-sm truncate">
+            <span className="hidden sm:inline md:hidden font-semibold tracking-tight text-sm truncate">
               KConnect
             </span>
           </div>
@@ -230,13 +260,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <button
                     type="button"
                     aria-label={tPresence('label')}
+                    title={tPresence(user.availability)}
                     className="inline-flex h-8 items-center gap-2 rounded-[var(--radius-full)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-border-strong)] cursor-pointer"
                   >
                     <span
                       className={cn('h-2 w-2 rounded-full', PRESENCE_DOT_COLORS[user.availability])}
                       aria-hidden="true"
                     />
-                    <span>{tPresence(user.availability)}</span>
+                    <span className="hidden sm:inline">{tPresence(user.availability)}</span>
                   </button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
@@ -275,6 +306,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile navigation drawer */}
         {mobileMenuOpen && (
           <div className="md:hidden border-b border-[var(--color-border)] bg-[var(--color-rail)] py-3 space-y-3">
+            <WorkspaceSwitcher />
             {renderNavLinks(() => setMobileMenuOpen(false))}
             {user && (
               <div className="border-t border-[var(--color-border)] pt-3 px-4 flex items-center justify-between gap-2">
@@ -290,7 +322,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main className="flex-1 p-4 sm:p-6 min-w-0">{children}</main>
+        <PlatformNotices />
+        <BillingStatusBanner />
+
+        <main className="flex-1 p-4 sm:p-6 min-w-0">
+          {user && isHydrated ? children : <Skeleton className="h-24" />}
+        </main>
       </div>
     </div>
   );

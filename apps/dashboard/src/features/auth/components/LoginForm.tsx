@@ -90,7 +90,7 @@ export function LoginForm() {
 
   if (challengeToken) {
     return (
-      <form key="mfa-form" onSubmit={onSubmitMfa} noValidate className="space-y-4">
+      <form key="mfa-form" method="post" onSubmit={onSubmitMfa} noValidate className="space-y-4">
         {formError && <ErrorBanner message={formError} />}
         <div className="space-y-1">
           <h2 className="text-sm font-semibold text-[var(--color-ink)]">Two-factor verification</h2>
@@ -126,7 +126,13 @@ export function LoginForm() {
   }
 
   return (
-    <form key="login-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+    <form
+      key="login-form"
+      method="post"
+      onSubmit={handleSubmit(onSubmit)}
+      noValidate
+      className="space-y-4"
+    >
       {reason && !formError && <ErrorBanner message={t('sessionExpired')} />}
       {formError && <ErrorBanner message={formError} />}
 

@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import {
   AlarmClock,
   BookOpen,
   Clock,
+  CreditCard,
   FolderTree,
   GitBranch,
   MessageSquareCode,
@@ -17,8 +19,16 @@ import {
   Zap,
 } from 'lucide-react';
 import { Can } from '@/features/auth/components/Can';
+import { useCanManageBilling } from '@/features/billing/components/BillingAccess';
 
 const SETTINGS_CARDS = [
+  {
+    href: '/settings/billing',
+    title: null,
+    description: null,
+    icon: CreditCard,
+    permission: 'settings:write' as const,
+  },
   {
     href: '/settings/channels',
     title: 'Channels (Web, Zalo, Messenger)',
@@ -120,6 +130,8 @@ const SETTINGS_CARDS = [
 ];
 
 export default function SettingsPage() {
+  const t = useTranslations('billing');
+  const canManageBilling = useCanManageBilling();
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div>
@@ -130,6 +142,7 @@ export default function SettingsPage() {
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {SETTINGS_CARDS.map((card) => {
+          if (card.href === '/settings/billing' && !canManageBilling) return null;
           const Icon = card.icon;
           const node = (
             <Link
@@ -140,8 +153,12 @@ export default function SettingsPage() {
               <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]">
                 <Icon className="h-5 w-5" aria-hidden="true" />
               </div>
-              <h2 className="text-sm font-semibold text-[var(--color-ink)]">{card.title}</h2>
-              <p className="text-xs text-[var(--color-ink-muted)]">{card.description}</p>
+              <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                {card.title ?? t('title')}
+              </h2>
+              <p className="text-xs text-[var(--color-ink-muted)]">
+                {card.description ?? t('summary')}
+              </p>
             </Link>
           );
 

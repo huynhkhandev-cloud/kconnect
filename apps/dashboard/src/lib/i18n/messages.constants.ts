@@ -1,9 +1,14 @@
 import type { SupportedLocale } from '@kconnect/shared';
 
+import { ADMIN_MESSAGES } from '@/features/admin/admin.messages';
+import { BILLING_MESSAGES } from '@/features/billing/billing.messages';
+
 export const LOCALE_COOKIE_NAME = 'kc_locale';
 
 export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, string>>> = {
   vi: {
+    admin: ADMIN_MESSAGES.vi,
+    billing: BILLING_MESSAGES.vi,
     brand: {
       name: 'KConnect',
       tagline: 'Không gian chăm sóc khách hàng tập trung',
@@ -11,6 +16,7 @@ export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, str
         'Điều phối hội thoại đa kênh, theo dõi SLA thời gian thực và hỗ trợ đội ngũ phản hồi nhanh chóng.',
     },
     nav: {
+      platform: 'Quản trị nền tảng',
       inbox: 'Hộp thư',
       contacts: 'Khách hàng',
       live: 'Giám sát',
@@ -127,6 +133,17 @@ export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, str
       genericError: 'Đã có lỗi xảy ra. Vui lòng thử lại.',
     },
     workspace: {
+      announcements: 'Thông báo hệ thống',
+      maintenance: 'Đang bảo trì.',
+      maintenanceReadOnly: 'Đang bảo trì. Bạn chỉ có thể xem dữ liệu.',
+      switch: 'Chuyển không gian làm việc',
+      list: 'Không gian làm việc ({count})',
+      switchFailed: 'Không thể chuyển không gian làm việc',
+      onboarding: 'Thiết lập ban đầu',
+      owner: 'Chủ sở hữu',
+      admin: 'Quản trị viên',
+      manager: 'Quản lý',
+      agent: 'Nhân viên',
       inboxTitle: 'Hộp thư hội thoại',
       inboxEmptyTitle: 'Chưa có phiếu hỗ trợ nào',
       inboxEmptyBody:
@@ -198,6 +215,8 @@ export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, str
     },
   },
   en: {
+    admin: ADMIN_MESSAGES.en,
+    billing: BILLING_MESSAGES.en,
     brand: {
       name: 'KConnect',
       tagline: 'Focused customer support workbench',
@@ -205,6 +224,7 @@ export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, str
         'Coordinate omnichannel conversations, monitor live SLAs, and resolve customer issues without friction.',
     },
     nav: {
+      platform: 'Platform admin',
       inbox: 'Inbox',
       contacts: 'Contacts',
       live: 'Live board',
@@ -321,6 +341,17 @@ export const MESSAGES: Record<SupportedLocale, Record<string, Record<string, str
       genericError: 'Something went wrong. Please try again.',
     },
     workspace: {
+      announcements: 'System announcements',
+      maintenance: 'Maintenance in progress.',
+      maintenanceReadOnly: 'Read-only during maintenance.',
+      switch: 'Switch workspace',
+      list: 'Workspaces ({count})',
+      switchFailed: 'Could not switch workspace',
+      onboarding: 'Onboarding checklist',
+      owner: 'Owner',
+      admin: 'Administrator',
+      manager: 'Manager',
+      agent: 'Agent',
       inboxTitle: 'Conversation Inbox',
       inboxEmptyTitle: 'No active tickets yet',
       inboxEmptyBody:

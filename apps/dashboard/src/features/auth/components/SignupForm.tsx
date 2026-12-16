@@ -96,7 +96,7 @@ export function SignupForm() {
   };
 
   return (
-    <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)} noValidate>
+    <form method="post" className="space-y-4" onSubmit={(e) => void handleSubmit(e)} noValidate>
       {formError ? <ErrorBanner message={formError} /> : null}
 
       <Input

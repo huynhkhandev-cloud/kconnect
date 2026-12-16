@@ -9,6 +9,25 @@ function makeJsonResponse(status: number, body: unknown): Response {
 }
 
 describe('NFR-UX-001 / T0.8.3 api-client envelope, silent refresh queueing, and reuse logout', () => {
+  it('notifies the upgrade prompt without swallowing a 402 response', async () => {
+    const onPaymentRequired = jest.fn();
+    const client = createApiClient({
+      apiBaseUrl: 'https://api.test',
+      fetchImpl: async () =>
+        makeJsonResponse(402, {
+          success: false,
+          data: null,
+          error: { code: 'feature_not_in_plan', message: 'Upgrade required' },
+          meta: {},
+        }),
+    });
+    client.setOnPaymentRequired(onPaymentRequired);
+    await expect(client.request('/reports')).rejects.toMatchObject({ status: 402 });
+    expect(onPaymentRequired).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'feature_not_in_plan' }),
+    );
+  });
+
   it('parses success envelope and maps error envelopes to ApiClientError', async () => {
     const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>();
     fetchMock
@@ -50,6 +69,41 @@ describe('NFR-UX-001 / T0.8.3 api-client envelope, silent refresh queueing, and 
       requestId: 'req-2',
       details: [{ field: 'email', issue: 'invalid email' }],
     });
+  });
+
+  it('does not replay a pending write when another tab switches the session workspace', async () => {
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>();
+    fetchMock
+      .mockResolvedValueOnce(
+        makeJsonResponse(401, {
+          success: false,
+          data: null,
+          error: { code: 'token_expired', message: 'Expired' },
+          meta: {},
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse(200, {
+          success: true,
+          data: { access_token: 'next', user: { id: 'same-user', active_workspace_id: 'beta' } },
+          error: null,
+          meta: {},
+        }),
+      );
+    const onSessionInvalidated = jest.fn();
+    const client = createApiClient({
+      apiBaseUrl: 'https://api.test',
+      getToken: () => 'old',
+      setToken: jest.fn(),
+      getSessionUser: () => ({ id: 'same-user', active_workspace_id: 'alpha' }),
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onSessionInvalidated,
+    });
+    await expect(client.request('/tickets', { method: 'POST', body: {} })).rejects.toMatchObject({
+      code: 'session_changed',
+    });
+    expect(onSessionInvalidated).toHaveBeenCalledWith('session_changed');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('queues concurrent requests during a single silent refresh on token_expired and replays them', async () => {

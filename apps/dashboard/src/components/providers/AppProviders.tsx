@@ -10,6 +10,7 @@ import { useAuthStore } from '@/features/auth/store/auth.store';
 import { apiClient } from '@/lib/http/api.client';
 import { LOCALE_COOKIE_NAME, MESSAGES } from '@/lib/i18n/messages.constants';
 import { makeQueryClient } from '@/lib/query/query.client';
+import { disconnectAgentSocket } from '@/lib/socket/socket.client';
 import { applyTheme, resolveInitialTheme, type ThemeMode } from '@/lib/utils/theme.util';
 
 interface PreferencesContextValue {
@@ -65,6 +66,12 @@ export function AppProviders({
 
   useEffect(() => {
     apiClient.setOnSessionInvalidated((reason) => {
+      disconnectAgentSocket();
+      queryClient.clear();
+      if (reason === 'session_changed') {
+        window.location.replace('/inbox');
+        return;
+      }
       clearSession();
       const query =
         reason === 'refresh_token_reused' ? '?reason=session_revoked' : '?reason=expired';
@@ -73,7 +80,7 @@ export function AppProviders({
     return () => {
       apiClient.setOnSessionInvalidated(null);
     };
-  }, [clearSession, router]);
+  }, [clearSession, queryClient, router]);
 
   const setLocale = useCallback((next: SupportedLocale) => {
     setLocaleState(next);

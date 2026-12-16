@@ -5,8 +5,8 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
-  cacheComponents: true,
-  partialPrefetching: true,
+  // The authenticated and sign-in layouts require a fresh CSP nonce per request.
+  cacheComponents: false,
   turbopack: {
     rules: {
       '*.css': {
