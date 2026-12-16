@@ -26,6 +26,9 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<stri
     mongodb: {
       url: options.uri,
       databaseName: options.dbName,
+      // migrate-mongo starts a TTL index create without awaiting it. Queue the
+      // final lock deletion behind it so closing this test client cannot race it.
+      options: { maxPoolSize: 1 },
     },
     migrationsDir,
     changelogCollectionName: 'migrations_changelog',

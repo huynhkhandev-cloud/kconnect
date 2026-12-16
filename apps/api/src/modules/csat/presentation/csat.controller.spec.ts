@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import type {
   ChannelResponse,
@@ -8,6 +9,7 @@ import type {
   TicketResponse,
   WidgetSessionResponse,
 } from '@kconnect/shared';
+import type { Model } from 'mongoose';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../../app.module';
@@ -19,6 +21,7 @@ import {
 } from '../../../../test/helpers/mongo-replset.util';
 import { PasswordHasherService } from '../../auth';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
+import { CsatResponseDocument } from '../infrastructure/schemas/csat-response.schema';
 
 interface ApiSuccess<T> {
   success: true;
@@ -63,6 +66,7 @@ describe('FR-RPT-004 & E2E-06 CSAT collection (widget + email token + resend)', 
     app = modRef.createNestApplication();
     configureApplication(app);
     await app.init();
+    await modRef.get<Model<CsatResponseDocument>>(getModelToken(CsatResponseDocument.name)).init();
 
     const hasher = app.get(PasswordHasherService);
     const userRepo = app.get<UserRepository>(USER_REPOSITORY);
