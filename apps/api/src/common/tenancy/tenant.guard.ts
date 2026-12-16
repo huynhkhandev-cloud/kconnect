@@ -1,3 +1,4 @@
+import { ALLOW_SUPPORT, SUPPORT_ACCESS, type SupportAccessPort } from './support-access.port';
 import { CanActivate, ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { UserRole, WorkspaceRole } from '@kconnect/shared';
@@ -38,6 +39,7 @@ export class TenantGuard implements CanActivate {
     @Optional()
     @Inject(TENANT_LOOKUP_PORT)
     private readonly tenantLookup?: TenantLookupPort,
+    @Optional() @Inject(SUPPORT_ACCESS) private readonly support?: SupportAccessPort,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -53,17 +55,47 @@ export class TenantGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (isPublic || skipTenant) {
-      return true;
-    }
-
     const request = context.switchToHttp().getRequest<TenantRequest>();
     const user = request.user;
-    if (!user) {
+    const activeCtx = TenantContext.get();
+    if (
+      activeCtx?.supportSessionId ||
+      activeCtx?.impersonatedBy ||
+      user?.supportSessionId ||
+      user?.impersonatedBy
+    ) {
+      if (
+        !this.support ||
+        !user?.supportSessionId ||
+        !activeCtx ||
+        activeCtx.supportSessionId !== user.supportSessionId ||
+        activeCtx.actorUserId !== user.id ||
+        activeCtx.workspaceId !== user.workspaceId ||
+        activeCtx.supportMode !== user.supportMode ||
+        activeCtx.impersonatedBy !== user.id ||
+        isPublic ||
+        skipTenant ||
+        !this.reflector.get<boolean>(ALLOW_SUPPORT, context.getHandler())
+      ) {
+        throw new AppError('forbidden', 'This action is unavailable in support mode');
+      }
+      const workspace = await this.support.validate(user, request.ip);
+      const readOnly = user.supportMode === 'read_only';
+      if (readOnly && !['GET', 'HEAD'].includes(request.method)) {
+        throw new AppError('forbidden', 'Read-only support session');
+      }
+      user.role = 'admin';
+      user.teamMemberships = [];
+      user.permissions = getPermissionsForRole('admin').filter(
+        (permission) => !readOnly || permission.includes(':read'),
+      );
+      request.workspaceStatus = workspace.status;
+      activeCtx.workspaceStatus = workspace.status;
+      activeCtx.workspaceSlug = workspace.slug;
       return true;
     }
+    if (isPublic || skipTenant || !user) return true;
 
-    const activeCtx = TenantContext.get();
     const workspaceId = activeCtx?.workspaceId ?? user.workspaceId;
     const isMultiTenant = this.config.get('FEATURE_MULTI_TENANT');
 
@@ -75,20 +107,6 @@ export class TenantGuard implements CanActivate {
           'Active workspace selection is required for this endpoint',
         );
       }
-      return true;
-    }
-
-    // Platform support-mode tokens carry impersonatedBy; validate workspace existence/status only
-    if (activeCtx?.impersonatedBy && this.tenantLookup) {
-      const wsStatus = await this.tenantLookup.findWorkspaceStatus(workspaceId);
-      if (!wsStatus || wsStatus === 'deleted') {
-        throw new AppError('workspace_not_found', 'Workspace not found');
-      }
-      request.workspaceStatus = wsStatus;
-      user.workspaceId = workspaceId;
-      user.impersonatedBy = activeCtx.impersonatedBy;
-      user.supportSessionId = activeCtx.supportSessionId;
-      user.supportMode = activeCtx.supportMode;
       return true;
     }
 

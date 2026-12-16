@@ -1,3 +1,4 @@
+import { startSupportBody, extendSupportBody } from './support-sessions.dto';
 import {
   createSuccessEnvelopeSchema,
   platformSummarySchema,
@@ -138,6 +139,17 @@ export const platformRoutes = [
     'Resolve exact codes, email or public tokens to workspace and resource identifiers. Finance can search billing records only.',
   ),
   route('workspaces', 'Search workspaces by name, slug, id, owner email, status or plan'),
+  route(
+    'workspaces/{id}/support-sessions',
+    'Start a time-limited support session without a refresh token',
+    startSupportBody,
+  ),
+  route(
+    'support-sessions/{id}/extend',
+    'Reconfirm and replace the current support access token',
+    extendSupportBody,
+  ),
+  route('support-sessions/{id}', 'End support access immediately', reasonBody, 'delete'),
   route('workspaces/{id}', 'Inspect workspace, membership and usage'),
   route(
     'workspaces/{id}/export',

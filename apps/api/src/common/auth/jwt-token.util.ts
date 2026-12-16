@@ -59,11 +59,12 @@ export function signAccessToken(params: {
   secret: string;
   ttlSeconds: number;
   workspaceId?: string;
-  workspaceRole?: WorkspaceRole;
+  workspaceRole?: WorkspaceRole | 'viewer';
   platformRole?: PlatformRole;
   sessionVersion?: string;
   impersonatedBy?: string;
   supportSessionId?: string;
+  supportVersion?: number;
   supportMode?: 'read_only' | 'elevated';
 }): string {
   const payload: Record<string, unknown> = {
@@ -76,6 +77,7 @@ export function signAccessToken(params: {
   if (params.platformRole) payload.pr = params.platformRole;
   if (params.impersonatedBy) payload.impersonated_by = params.impersonatedBy;
   if (params.supportSessionId) payload.sm = params.supportSessionId;
+  if (params.supportVersion) payload.smv = params.supportVersion;
   if (params.supportMode) payload.sm_mode = params.supportMode;
 
   return jwt.sign(payload, params.secret, {
@@ -105,7 +107,27 @@ export function verifyAccessToken(token: string, secret: string): AccessTokenCla
       throw new AppError('unauthenticated', 'Invalid access token');
     }
 
-    return decoded as unknown as AccessTokenClaims;
+    const claims = decoded as unknown as AccessTokenClaims;
+    if (
+      claims.sm !== undefined ||
+      claims.impersonated_by !== undefined ||
+      claims.sm_mode !== undefined ||
+      claims.smv !== undefined ||
+      claims.wrole === 'viewer'
+    ) {
+      if (
+        !claims.sm ||
+        !claims.wid ||
+        claims.pr ||
+        claims.impersonated_by !== claims.sub ||
+        !Number.isSafeInteger(claims.smv) ||
+        (claims.sm_mode !== 'read_only' && claims.sm_mode !== 'elevated') ||
+        claims.wrole !== (claims.sm_mode === 'read_only' ? 'viewer' : 'admin')
+      ) {
+        throw new AppError('unauthenticated', 'Invalid support token');
+      }
+    }
+    return claims;
   } catch (err) {
     if (err instanceof AppError) {
       throw err;

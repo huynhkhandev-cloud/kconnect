@@ -35,7 +35,7 @@ export class TenantContextMiddleware implements NestMiddleware {
           {
             workspaceId: claims.wid,
             actorUserId: claims.sub,
-            workspaceRole: claims.wrole,
+            workspaceRole: claims.wrole === 'viewer' ? undefined : claims.wrole,
             impersonatedBy: claims.impersonated_by,
             supportSessionId: claims.sm,
             supportMode: claims.sm_mode,

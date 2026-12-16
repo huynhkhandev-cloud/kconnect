@@ -25,6 +25,7 @@ export interface AuthenticatedUser {
   platformRole?: PlatformRole;
   impersonatedBy?: string;
   supportSessionId?: string;
+  supportVersion?: number;
   supportMode?: 'read_only' | 'elevated';
 }
 
@@ -33,11 +34,12 @@ export interface AccessTokenClaims {
   role: UserRole;
   sid: string;
   wid?: string;
-  wrole?: WorkspaceRole;
+  wrole?: WorkspaceRole | 'viewer';
   pr?: PlatformRole;
   sv?: string;
   impersonated_by?: string;
   sm?: string;
+  smv?: number;
   sm_mode?: 'read_only' | 'elevated';
   iss: string;
   aud: string;

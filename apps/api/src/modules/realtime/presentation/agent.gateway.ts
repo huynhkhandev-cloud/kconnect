@@ -404,6 +404,7 @@ export class AgentGateway
     }
 
     const claims = verifyAccessToken(token, this.config.get('JWT_ACCESS_SECRET'));
+    if (claims.sm) throw new AppError('forbidden', 'Support sessions cannot join agent presence');
     const user = await this.userRepo.findById(claims.sub);
     if (user && user.sessionVersion !== claims.sv)
       throw new AppError('unauthenticated', 'Session revoked');

@@ -1,3 +1,9 @@
+import { SUPPORT_ACCESS } from '../../common/tenancy/support-access.port';
+import { SupportSessionsController } from './presentation/support-sessions.controller';
+import { SupportSessionService } from './application/support-session.service';
+import { SUPPORT_SESSIONS } from './domain/support-session.repository';
+import { SupportSessionMongoRepository } from './infrastructure/support-session.mongo-repository';
+import { SupportSessionSchema } from './infrastructure/support-session.schema';
 import { WorkspaceRetentionService } from './application/workspace-retention.service';
 import { WORKSPACE_DATA } from '../../common/tenancy/workspace-data.port';
 import { WorkspaceDataAdapter } from '../../infrastructure/database/workspace-data.adapter';
@@ -52,6 +58,7 @@ import { PlatformGuard } from './presentation/platform.guard';
     BillingModule,
     MongooseModule.forFeature([
       ...insightModels,
+      { name: 'SupportSession', schema: SupportSessionSchema },
       { name: 'WorkspaceExport', schema: WorkspaceExportSchema },
       { name: 'PlatformPolicy', schema: PolicySchema },
       { name: 'PlatformAnnouncement', schema: AnnouncementSchema },
@@ -60,6 +67,7 @@ import { PlatformGuard } from './presentation/platform.guard';
     ]),
   ],
   controllers: [
+    SupportSessionsController,
     WorkspaceExportsController,
     PlatformInsightsController,
     AdminWorkspacesController,
@@ -71,6 +79,9 @@ import { PlatformGuard } from './presentation/platform.guard';
     PlatformNoticesController,
   ],
   providers: [
+    SupportSessionService,
+    { provide: SUPPORT_SESSIONS, useClass: SupportSessionMongoRepository },
+    { provide: SUPPORT_ACCESS, useExisting: SupportSessionService },
     { provide: WORKSPACE_DATA, useClass: WorkspaceDataAdapter },
     WorkspaceLifecycleService,
     WorkspaceRetentionService,
@@ -89,6 +100,6 @@ import { PlatformGuard } from './presentation/platform.guard';
     PlatformService,
     { provide: PLATFORM_REPOSITORY, useClass: PlatformMongoRepository },
   ],
-  exports: [PlatformService, PLATFORM_POLICY],
+  exports: [SUPPORT_ACCESS, PlatformService, PLATFORM_POLICY],
 })
 export class PlatformModule {}

@@ -447,6 +447,131 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     }
   });
 
+  it('binds support access to its live staff family, workspace, version and expiry', async () => {
+    const actor = await staff('support');
+    const other = await staff('super_admin');
+    const customer = await staff(null);
+    const { workspace } = await app.get(WorkspacesService).createWorkspaceWithOwner({
+      name: 'Support target',
+      slug: 'support-target',
+      ownerUserId: customer.user.id,
+    });
+    const base = '/api/v1/admin/workspaces/' + workspace.id + '/support-sessions';
+    const start = (body: Record<string, unknown>, key = randomUUID(), header = actor.header) =>
+      request(server())
+        .post(base)
+        .set('Authorization', header)
+        .set('Idempotency-Key', key)
+        .send(body);
+    const key = randomUUID();
+    const input = { reason, ticket_ref: 'KC-000021' };
+    await start({ reason: 'short' }).expect(400);
+    await start({ ...input, mode: 'elevated' }).expect(403);
+    const first = await start(input, key).expect(200);
+    const read = (res: request.Response) =>
+      (res.body as { data: { id: string; access_token: string; expires_at: string; mode: string } })
+        .data;
+    const session = read(first);
+    expect(first.headers['cache-control']).toContain('no-store');
+    expect(first.text).not.toMatch(/refresh_token|session_hash/);
+    const token = verifyAccessToken(session.access_token, jwt);
+    expect(token).toMatchObject({
+      sub: actor.user.id,
+      impersonated_by: actor.user.id,
+      sm: session.id,
+      sm_mode: 'read_only',
+      wid: workspace.id,
+      wrole: 'viewer',
+    });
+    expect(token.pr).toBeUndefined();
+    expect(token.exp - token.iat).toBeLessThanOrEqual(3600);
+    expect(read(await start(input, key).expect(200)).id).toBe(session.id);
+    await start({ ...input, reason: 'An unrelated incident' }, key).expect(409);
+    const current = (access: string) =>
+      request(server())
+        .get('/api/v1/workspaces/current')
+        .set('Authorization', 'Bearer ' + access);
+    expect((await current(session.access_token).expect(200)).body).toMatchObject({
+      data: { id: workspace.id },
+    });
+    const access = 'Bearer ' + session.access_token;
+    await request(server())
+      .patch('/api/v1/workspaces/current')
+      .set('Authorization', access)
+      .send({ name: 'Not permitted' })
+      .expect(403);
+    await request(server())
+      .get('/api/v1/admin/dashboard/summary')
+      .set('Authorization', access)
+      .expect(403);
+    await request(server())
+      .post('/api/v1/auth/switch-workspace')
+      .set('Authorization', access)
+      .send({ workspace_id: workspace.id })
+      .expect(403);
+    await expect(auth.refresh({ refresh_token: session.access_token })).rejects.toThrow();
+    const path = '/api/v1/admin/support-sessions/' + session.id;
+    const extend = (header: string) =>
+      request(server())
+        .post(path + '/extend')
+        .set('Authorization', header)
+        .send({ reason });
+    await extend(other.header).expect(403);
+    const extended = read(await extend(actor.header).expect(200));
+    expect(extended.access_token).not.toBe(session.access_token);
+    await current(session.access_token).expect(401);
+    await current(extended.access_token).expect(200);
+    await request(server())
+      .delete(path)
+      .set('Authorization', other.header)
+      .send({ reason })
+      .expect(403);
+    await request(server())
+      .delete(path)
+      .set('Authorization', actor.header)
+      .send({ reason })
+      .expect(200);
+    await current(extended.access_token).expect(401);
+    await extend(actor.header).expect(409);
+    await start(input, key).expect(409);
+    const elevated = read(
+      await start({ ...input, mode: 'elevated', confirm_elevation: true }).expect(200),
+    );
+    const write = verifyAccessToken(elevated.access_token, jwt);
+    expect(write).toMatchObject({ sm_mode: 'elevated', wrole: 'admin' });
+    expect(write.exp - write.iat).toBeLessThanOrEqual(1800);
+    await current(elevated.access_token).expect(200);
+    await request(server())
+      .post('/api/v1/admin/support-sessions/' + elevated.id + '/extend')
+      .set('Authorization', actor.header)
+      .send({ reason })
+      .expect(403);
+    await start(input, key).expect(409);
+    await db.connection
+      .collection<{ _id: string; expires_at: Date }>('support_sessions')
+      .updateOne({ _id: elevated.id }, { $set: { expires_at: new Date(0) } });
+    await current(elevated.access_token).expect(401);
+    const last = read(
+      await start({ ...input, mode: 'elevated' }, randomUUID(), other.header).expect(200),
+    );
+    await current(last.access_token).expect(200);
+    await auth.revokePlatformSessions(other.user.id);
+    await current(last.access_token).expect(401);
+    const events = await db.connection
+      .collection('platform_audit_logs')
+      .find({ actor_user_id: actor.user.id, workspace_id: workspace.id })
+      .toArray();
+    expect(events.map((event) => String(event.action))).toEqual(
+      expect.arrayContaining([
+        'support_sessions.start',
+        'support_sessions.extend',
+        'support_sessions.end',
+      ]),
+    );
+    expect(JSON.stringify(events)).not.toContain(session.access_token);
+    expect(JSON.stringify(events)).not.toContain(token.sid);
+  });
+
   it('checks platform roles across the documented routes and rejects missing permissions before parsing the body', async () => {
     const prefix = '/api/v1/admin/';
     const docs = await request(server()).get('/api/docs-json').expect(200);
@@ -480,6 +605,9 @@ describe('Platform roles, audited SePay queue and step-up', () => {
         'invoices/{id}/refund',
         'workspaces',
         'workspaces/{id}',
+        'workspaces/{id}/support-sessions',
+        'support-sessions/{id}/extend',
+        'support-sessions/{id}',
         'workspaces/{id}/export',
         'workspaces/{id}/exports/{exportId}',
         'workspaces/{id}/exports/{exportId}/download',
@@ -544,6 +672,7 @@ describe('Platform roles, audited SePay queue and step-up', () => {
           (role === 'finance' &&
             /workspaces\/\{id\}\/(overrides|grants|change-plan)$/.test(name)) ||
           name === 'step-up' ||
+          (role === 'support' && name.includes('support-sessions')) ||
           (role === 'support' &&
             (name === 'users' ||
               /^users\/\{id\}\/(disable|enable|reset-password|force-logout)$/.test(name))) ||

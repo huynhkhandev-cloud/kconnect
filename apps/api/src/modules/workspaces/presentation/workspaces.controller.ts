@@ -1,3 +1,4 @@
+import { AllowSupport } from '../../../common/tenancy/support-access.port';
 import {
   Body,
   Controller,
@@ -54,6 +55,7 @@ export class WorkspacesController {
   }
 
   @Get('workspaces/current')
+  @AllowSupport()
   @RequireWorkspaceCapability('inbox_read')
   async getCurrentWorkspace(@CurrentUser() actor: AuthenticatedUser) {
     return this.workspacesService.getCurrentWorkspace(actor);

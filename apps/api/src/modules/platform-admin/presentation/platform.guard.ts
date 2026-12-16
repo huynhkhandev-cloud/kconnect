@@ -1,3 +1,4 @@
+import { platformAddress } from '../application/platform-address.util';
 import {
   Inject,
   Injectable,
@@ -55,15 +56,7 @@ export class PlatformGuard implements CanActivate {
     if (!policy || user.impersonatedBy) {
       throw new AppError('forbidden', 'Platform session required');
     }
-    const allowlist = this.config
-      .get('PLATFORM_ADMIN_IP_ALLOWLIST')
-      ?.split(',')
-      .map((ip) => ip.trim())
-      .filter(Boolean);
-    const ip = req.ip?.replace(/^::ffff:/, '') ?? '';
-    if (allowlist?.length && !allowlist.includes(ip)) {
-      throw new AppError('forbidden', 'Platform access is unavailable from this address');
-    }
+    const ip = platformAddress(this.config, req.ip);
     if (
       !current ||
       current.status !== 'active' ||
