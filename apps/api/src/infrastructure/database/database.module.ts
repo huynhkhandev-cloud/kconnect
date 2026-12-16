@@ -40,6 +40,7 @@ const dbLogger = new Logger('DatabaseModule');
             'tickets',
             'ticket_messages',
             'ticket_activities',
+            'audit_logs',
             'contacts',
           ]);
           connection.plugin((schema) => {

@@ -18,8 +18,8 @@ export class AuditLogChangesDocument {
 export class AuditLogDocument {
   _id!: Types.ObjectId;
 
-  @Prop({ type: String, enum: ['user', 'system', 'contact'], required: true })
-  actor_type!: 'user' | 'system' | 'contact';
+  @Prop({ type: String, enum: ['user', 'system', 'contact', 'platform'], required: true })
+  actor_type!: 'user' | 'system' | 'contact' | 'platform';
 
   @Prop({ type: MongooseSchema.Types.ObjectId, default: null })
   actor_id!: Types.ObjectId | null;

@@ -7,7 +7,17 @@ import type {
   WorkspaceStatus,
 } from '@kconnect/shared';
 
+export interface WorkspaceSupportPolicy {
+  notify_owner_on_support_access?: boolean | null;
+  support_access_requires_approval?: boolean;
+  allow_support_to_reply?: boolean;
+  approved_actor_id?: string | null;
+  approved_until?: Date | null;
+  approved_by?: string | null;
+}
+
 export interface WorkspaceEntity {
+  supportPolicy?: WorkspaceSupportPolicy;
   id: string;
   name: string;
   slug: string;
@@ -78,6 +88,9 @@ export interface CreateWorkspaceRecordInput {
 }
 
 export interface UpdateWorkspaceRecordInput {
+  supportPolicy?: WorkspaceSupportPolicy;
+  expectedOwnerId?: string;
+  expectedSettingsVersion?: number;
   name?: string;
   status?: WorkspaceStatus;
   planId?: string | null;

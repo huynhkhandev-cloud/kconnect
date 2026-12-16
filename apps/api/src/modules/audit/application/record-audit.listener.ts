@@ -1,3 +1,4 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
@@ -17,6 +18,13 @@ export class RecordAuditListener {
 
   @OnEvent(DOMAIN_EVENTS.AUDIT_RECORD)
   async handleAuditRecord(event: AuditRecordEvent): Promise<void> {
+    // Support requests have their own paired, redacted audit record.
+    if (
+      event.actorType === 'user' &&
+      event.actorId &&
+      event.actorId === TenantContext.get()?.impersonatedBy
+    )
+      return;
     try {
       await this.repository.create({
         actorType: event.actorType,

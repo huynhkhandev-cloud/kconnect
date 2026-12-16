@@ -149,6 +149,32 @@ export function deleteBusinessHours(id: string): Promise<{ deleted: true }> {
 }
 
 // Audit Logs (S1.13)
+export interface SupportPolicy {
+  notify_owner_on_support_access: boolean | null;
+  support_access_requires_approval: boolean;
+  allow_support_to_reply: boolean;
+  approved_actor_id: string | null;
+  approved_until: string | null;
+}
+
+export type SupportPolicyUpdate = Partial<
+  Pick<
+    SupportPolicy,
+    'notify_owner_on_support_access' | 'support_access_requires_approval' | 'allow_support_to_reply'
+  >
+> & { approve_actor_id?: string | null };
+
+export function readSupportPolicy() {
+  return apiClient.request<SupportPolicy>('/workspaces/current/support-policy');
+}
+
+export function updateSupportPolicy(body: SupportPolicyUpdate) {
+  return apiClient.request<SupportPolicy>('/workspaces/current/support-policy', {
+    method: 'PUT',
+    body,
+  });
+}
+
 export function listAuditLogs(params: {
   action?: string;
   entity_type?: string;

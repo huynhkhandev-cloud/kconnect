@@ -51,7 +51,7 @@ export interface AutomationEventMeta {
   eventId?: string;
 }
 
-export type AuditActorType = 'user' | 'system' | 'contact';
+export type AuditActorType = 'user' | 'system' | 'contact' | 'platform';
 
 export interface AuditRecordEvent {
   actorType: AuditActorType;

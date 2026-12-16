@@ -18,7 +18,7 @@ export type ListAuditLogsQuery = z.infer<typeof listAuditLogsQuerySchema>;
 export const auditLogResponseSchema = z
   .object({
     id: objectIdSchema,
-    actor_type: z.enum(['user', 'system', 'contact']),
+    actor_type: z.enum(['user', 'system', 'contact', 'platform']),
     actor_id: objectIdSchema.nullable(),
     action: z.string(),
     entity_type: z.string(),

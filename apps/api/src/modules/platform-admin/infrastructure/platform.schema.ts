@@ -15,6 +15,7 @@ export const AuditSchema = new Schema(
     request_id: { type: String, required: true },
     ip: String,
     user_agent: String,
+    impersonation_session_id: String,
     fingerprint: String,
     created_at: { type: Date, required: true },
   },

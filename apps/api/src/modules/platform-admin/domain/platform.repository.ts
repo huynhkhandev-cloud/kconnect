@@ -23,6 +23,7 @@ export interface AdminChange {
   before: unknown;
   after: Record<string, unknown>;
   workspaceId?: string | null;
+  supportSessionId?: string;
   onCommit?: () => Promise<unknown>;
 }
 

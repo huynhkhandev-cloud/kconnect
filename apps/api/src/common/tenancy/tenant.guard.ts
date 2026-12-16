@@ -2,7 +2,7 @@ import { ALLOW_SUPPORT, SUPPORT_ACCESS, type SupportAccessPort } from './support
 import { CanActivate, ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { UserRole, WorkspaceRole } from '@kconnect/shared';
-import type { Request } from 'express';
+import type { SupportRequest } from './support-access.port';
 import { IS_PUBLIC_KEY } from '../auth/auth.decorator';
 import type { AuthenticatedUser } from '../auth/auth-user.types';
 import { getPermissionsForRole } from '../auth/permission-matrix.constants';
@@ -12,7 +12,7 @@ import { TENANT_LOOKUP_PORT, type TenantLookupPort } from './tenant-lookup.port'
 import { TenantContext } from './tenant-context.util';
 import { OPTIONAL_WORKSPACE_KEY, SKIP_TENANT_GUARD_KEY } from './workspace-capability.decorator';
 
-interface TenantRequest extends Request {
+interface TenantRequest extends SupportRequest {
   user?: AuthenticatedUser;
   workspaceStatus?: string;
 }
@@ -72,16 +72,24 @@ export class TenantGuard implements CanActivate {
         activeCtx.actorUserId !== user.id ||
         activeCtx.workspaceId !== user.workspaceId ||
         activeCtx.supportMode !== user.supportMode ||
-        activeCtx.impersonatedBy !== user.id ||
+        activeCtx.impersonatedBy !== user.id
+      ) {
+        throw new AppError('forbidden', 'This action is unavailable in support mode');
+      }
+      const workspace = await this.support.validate(user, request);
+      if (
+        !workspace.approved ||
         isPublic ||
         skipTenant ||
         !this.reflector.get<boolean>(ALLOW_SUPPORT, context.getHandler())
       ) {
+        await request.supportAudit?.('denied', 0);
         throw new AppError('forbidden', 'This action is unavailable in support mode');
       }
-      const workspace = await this.support.validate(user, request.ip);
+      user.allowSupportToReply = workspace.allowReplyAsSelf;
       const readOnly = user.supportMode === 'read_only';
       if (readOnly && !['GET', 'HEAD'].includes(request.method)) {
+        await request.supportAudit?.('denied', 0);
         throw new AppError('forbidden', 'Read-only support session');
       }
       user.role = 'admin';

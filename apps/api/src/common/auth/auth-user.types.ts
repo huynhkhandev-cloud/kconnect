@@ -26,6 +26,7 @@ export interface AuthenticatedUser {
   impersonatedBy?: string;
   supportSessionId?: string;
   supportVersion?: number;
+  allowSupportToReply?: boolean;
   supportMode?: 'read_only' | 'elevated';
 }
 

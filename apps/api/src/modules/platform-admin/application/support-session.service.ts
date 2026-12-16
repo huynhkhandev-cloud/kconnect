@@ -1,3 +1,7 @@
+import { Logger } from '@nestjs/common';
+import { resolveRequestId, type RequestWithId } from '../../../common/logging/logging.config';
+import type { SupportRequest } from '../../../common/tenancy/support-access.port';
+import { SupportPolicyService } from './support-policy.service';
 import { randomBytes } from 'node:crypto';
 import { Injectable, Inject } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
@@ -57,6 +61,7 @@ export class SupportSessionService implements SupportAccessPort {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     private readonly auth: AuthService,
     private readonly config: AppConfigService,
+    private readonly policy: SupportPolicyService,
   ) {}
 
   async start(
@@ -93,10 +98,21 @@ export class SupportSessionService implements SupportAccessPort {
           endedAt: null,
           expiresAt: expiry(role, input.mode, input.confirm_elevation),
         };
-        await this.sessions.create(session);
-        return { before: null, after: summary(session), workspaceId: workspace.id };
+        const permitted = this.policy.permits(workspace, session);
+        if (permitted) await this.sessions.create(session);
+        return {
+          before: null,
+          after: permitted
+            ? summary(session)
+            : { approval_required: true, mode: session.mode, ticket_ref: session.ticketRef },
+          workspaceId: workspace.id,
+          supportSessionId: session.id,
+          onCommit: () => this.policy.notify(workspace, session, !permitted),
+        };
       },
     );
+    if (result.approval_required)
+      throw new AppError('forbidden', 'Workspace owner approval requested. Retry after approval.');
     return this.issue(user, result);
   }
 
@@ -128,12 +144,15 @@ export class SupportSessionService implements SupportAccessPort {
           throw new AppError('forbidden', 'Support access belongs to another session');
         }
         const ending = operation === 'end';
-        if (!ending) await this.workspace(previous.workspaceId);
+        if (!ending && !this.policy.permits(await this.workspace(previous.workspaceId), previous)) {
+          throw new AppError('forbidden', 'Workspace owner approval required');
+        }
         const until = ending
           ? previous.expiresAt
           : expiry(previous.role, previous.mode, input.confirm_elevation);
         const updated = await this.sessions.rotate(previous, until, ending ? new Date() : null);
         return {
+          supportSessionId: previous.id,
           before: summary(previous),
           after: summary(updated),
           workspaceId: previous.workspaceId,
@@ -176,8 +195,8 @@ export class SupportSessionService implements SupportAccessPort {
     return { ...summary(session), access_token };
   }
 
-  async validate(user: AuthenticatedUser, address?: string) {
-    platformAddress(this.config, address);
+  async validate(user: AuthenticatedUser, request: SupportRequest) {
+    const ip = platformAddress(this.config, request.ip);
     const session = user.supportSessionId ? await this.sessions.find(user.supportSessionId) : null;
     if (
       !active(session) ||
@@ -193,7 +212,57 @@ export class SupportSessionService implements SupportAccessPort {
     }
     await this.staff(session, user);
     const workspace = await this.workspace(session.workspaceId);
-    return { status: workspace.status, slug: workspace.slug };
+    const route = request.route as { path?: string } | undefined;
+    const resource = route?.path ?? 'unknown';
+    const actor: AdminActor = {
+      id: user.id,
+      role: session.role,
+      ip,
+      userAgent: request.get('User-Agent') ?? null,
+      requestId: (request as RequestWithId).requestId ?? resolveRequestId(),
+    };
+    const action = ['GET', 'HEAD'].includes(request.method)
+      ? 'support_sessions.read'
+      : 'support_sessions.write';
+    let recorded = false;
+    request.supportAudit = async (outcome, count) => {
+      if (recorded) return;
+      recorded = true;
+      const details = {
+        mode: session.mode,
+        method: request.method,
+        resource,
+        resource_id:
+          typeof request.params.id === 'string' && /^[a-f0-9]{24}$/i.test(request.params.id)
+            ? request.params.id
+            : null,
+        outcome,
+        count,
+      };
+      await this.audit.execute(
+        { actor, reason: session.reason, action, targetId: session.id, input: details },
+        () =>
+          Promise.resolve({
+            before: null,
+            after: details,
+            workspaceId: workspace.id,
+            supportSessionId: session.id,
+          }),
+      );
+    };
+    // Later workspace or role guards can reject before Nest invokes interceptors.
+    request.res?.once('finish', () => {
+      if (!recorded)
+        void request
+          .supportAudit?.('denied', 0)
+          .catch(() => Logger.error('Failed to record support denial', SupportSessionService.name));
+    });
+    return {
+      status: workspace.status,
+      slug: workspace.slug,
+      approved: this.policy.permits(workspace, session),
+      allowReplyAsSelf: workspace.supportPolicy?.allow_support_to_reply === true,
+    };
   }
 
   private async workspace(id: string) {

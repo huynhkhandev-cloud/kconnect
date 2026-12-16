@@ -1,3 +1,4 @@
+import { supportPolicyBody } from './support-policy.dto';
 import { startSupportBody, extendSupportBody } from './support-sessions.dto';
 import {
   createSuccessEnvelopeSchema,
@@ -129,6 +130,21 @@ function route(
 }
 
 export const platformRoutes = [
+  {
+    ...route('support-policy', 'Read support access policy as workspace owner'),
+    path: '/api/v1/workspaces/current/support-policy',
+    tags: ['Workspace'],
+  },
+  {
+    ...route(
+      'support-policy',
+      'Update support access, revoke or approve a staff member for up to one hour',
+      supportPolicyBody,
+      'put',
+    ),
+    path: '/api/v1/workspaces/current/support-policy',
+    tags: ['Workspace'],
+  },
   route(
     'dashboard/summary',
     'Five-minute platform snapshot. Conversion counts Free signups with paid upgrades. Churn counts distinct cancellations this UTC month.',

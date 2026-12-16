@@ -1,3 +1,4 @@
+import type { WorkspaceSupportPolicy } from '../../domain/workspace.entity';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
@@ -81,6 +82,9 @@ export class WorkspaceDocument {
 
   @Prop({ type: Number, default: 1, min: 1 })
   settings_version!: number;
+
+  @Prop({ type: Object, default: () => ({}) })
+  support_policy!: WorkspaceSupportPolicy;
 
   @Prop({ type: Date, default: null })
   last_login_at!: Date | null;

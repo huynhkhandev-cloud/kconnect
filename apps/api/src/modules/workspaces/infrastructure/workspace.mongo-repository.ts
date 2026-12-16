@@ -63,6 +63,7 @@ function mapWorkspace(doc: HydratedWorkspaceDocument): WorkspaceEntity {
     inactivityResetAt: doc.inactivity_reset_at ?? null,
     purgeStartedAt: doc.purge_started_at ?? null,
     settingsVersion: doc.settings_version ?? 1,
+    supportPolicy: doc.support_policy ?? {},
     createdAt: doc.created_at,
     updatedAt: doc.updated_at,
     version: doc.version,
@@ -210,6 +211,7 @@ export class WorkspaceMongoRepository implements WorkspaceRepository {
     }
     if (patch.locale !== undefined) $set.locale = patch.locale;
     if (patch.timeZone !== undefined) $set.time_zone = patch.timeZone;
+    if (patch.supportPolicy !== undefined) $set.support_policy = patch.supportPolicy;
     if (patch.billingProfile !== undefined) $set.billing_profile = patch.billingProfile;
     if (patch.suspendedReason !== undefined) $set.suspended_reason = patch.suspendedReason;
     if (patch.suspendedAt !== undefined) $set.suspended_at = patch.suspendedAt;
@@ -224,7 +226,16 @@ export class WorkspaceMongoRepository implements WorkspaceRepository {
 
     const doc = await this.workspaceModel
       .findOneAndUpdate(
-        { _id: new Types.ObjectId(id), purge_started_at: null },
+        {
+          _id: new Types.ObjectId(id),
+          purge_started_at: null,
+          ...(patch.expectedOwnerId
+            ? { owner_user_id: new Types.ObjectId(patch.expectedOwnerId) }
+            : {}),
+          ...(patch.expectedSettingsVersion !== undefined
+            ? { settings_version: patch.expectedSettingsVersion }
+            : {}),
+        },
         { $set, $inc: { settings_version: 1 } },
         { returnDocument: 'after' },
       )

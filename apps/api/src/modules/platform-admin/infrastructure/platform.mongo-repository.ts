@@ -1,5 +1,7 @@
+import { AUDIT_LOG_REPOSITORY, type AuditLogRepository } from '../../audit';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { createHash, randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { trusted, type Connection, type Model } from 'mongoose';
 import { AppError } from '../../../common/errors/app-error.util';
@@ -37,6 +39,7 @@ function entry({ actor, action, reason, targetId }: AdminAction, change: AdminCh
     target_type: action.split('.')[0],
     target_id: targetId,
     workspace_id: change.workspaceId ?? null,
+    impersonation_session_id: change.supportSessionId,
     reason,
     request_id: actor.requestId,
     ip: actor.ip,
@@ -53,6 +56,7 @@ type Elevation = { _id: string; user_id: string; expires_at: Date };
 @Injectable()
 export class PlatformMongoRepository implements PlatformRepository {
   constructor(
+    @Inject(AUDIT_LOG_REPOSITORY) private readonly tenantAudit: AuditLogRepository,
     @InjectConnection() private readonly connection: Connection,
     @InjectModel('PlatformAudit') private readonly logs: Model<AuditRecord>,
     @InjectModel('PlatformElevation') private readonly elevations: Model<Elevation>,
@@ -98,10 +102,26 @@ export class PlatformMongoRepository implements PlatformRepository {
           const previous = await this.logs.findById(id).session(session).lean().exec();
           if (previous) return replay(previous);
           const change = await work();
-          await this.logs.insertOne(
-            { _id: id, fingerprint, ...entry(action, change) },
-            { session },
-          );
+          const log = entry(action, change);
+          if (change.supportSessionId && change.workspaceId) {
+            const entityId = change.supportSessionId;
+            if (log.after.approval_required === true)
+              log.action = 'support_sessions.approval_requested';
+            await TenantContext.run(
+              { workspaceId: change.workspaceId, source: 'system', actorUserId: actor.id },
+              () =>
+                this.tenantAudit.create({
+                  actorType: 'platform',
+                  actorId: actor.id,
+                  action: log.action,
+                  entityType: 'support_session',
+                  entityId,
+                  requestId: actor.requestId,
+                  changes: { after: { ...log.after, reason } },
+                }),
+            );
+          }
+          await this.logs.insertOne({ _id: id, fingerprint, ...log }, { session });
           return change;
         });
       } catch (error) {

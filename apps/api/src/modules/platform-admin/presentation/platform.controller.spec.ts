@@ -711,6 +711,130 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     ).toBe(0);
   });
 
+  it('shows the owner each support request, masks payloads, and honors notification and approval policy', async () => {
+    const staffer = await staff('support');
+    const customer = await staff(null);
+    const { workspace } = await app.get(WorkspacesService).createWorkspaceWithOwner({
+      name: 'Owner visibility',
+      slug: 'owner-visibility',
+      ownerUserId: customer.user.id,
+    });
+    const switchWorkspace = await request(server())
+      .post('/api/v1/auth/switch-workspace')
+      .set('Authorization', customer.header)
+      .send({ workspace_id: workspace.id })
+      .expect(200);
+    const owner =
+      'Bearer ' + (switchWorkspace.body as { data: { access_token: string } }).data.access_token;
+    const settings = '/api/v1/workspaces/current/support-policy';
+    const policy = (body: Record<string, unknown>) =>
+      request(server()).put(settings).set('Authorization', owner).send(body);
+    const reason = 'Troubleshooting missing inbox messages';
+    const start = (mode: string, key: string = randomUUID()) =>
+      request(server())
+        .post('/api/v1/admin/workspaces/' + workspace.id + '/support-sessions')
+        .set('Authorization', staffer.header)
+        .set('Idempotency-Key', key)
+        .send({ mode, reason, confirm_elevation: true });
+    const readHistory = () =>
+      request(server())
+        .get('/api/v1/audit-logs?entity_type=support_session')
+        .set('Authorization', owner);
+    const notifications = () =>
+      (mail.send.mock.calls as unknown[][]).filter(
+        (args: unknown[]) =>
+          (args[0] as { to: string; subject: string }).to === customer.user.email &&
+          (args[0] as { subject: string }).subject.includes('KConnect Support'),
+      );
+    const before = notifications().length;
+    await start('read_only').expect(200);
+    expect(notifications()).toHaveLength(before);
+    const key = randomUUID();
+    const res = await start('elevated', key).expect(200);
+    const { id, access_token } = (res.body as { data: { id: string; access_token: string } }).data;
+    await start('elevated', key).expect(200);
+    expect(notifications()).toHaveLength(before + 1);
+    const support = 'Bearer ' + access_token;
+    await request(server())
+      .get('/api/v1/workspaces/current/members?secret=never-log-this')
+      .set('Authorization', support)
+      .expect(200);
+    await request(server())
+      .patch('/api/v1/workspaces/current')
+      .set('Authorization', support)
+      .send({ name: 'Updated workspace' })
+      .expect(200);
+    await request(server())
+      .put(settings)
+      .set('Authorization', support)
+      .send({ notify_owner_on_support_access: false })
+      .expect(403);
+    await request(server())
+      .delete('/api/v1/admin/support-sessions/' + id)
+      .set('Authorization', staffer.header)
+      .send({ reason })
+      .expect(200);
+    const history = await readHistory().expect(200);
+    const records = (
+      history.body as {
+        data: {
+          entity_id: string;
+          actor_type: string;
+          actor_id: string;
+          request_id: string;
+          action: string;
+          changes: { after: { reason: string; count?: number; outcome?: string } };
+        }[];
+      }
+    ).data.filter((item) => item.entity_id === id);
+    expect(records.map((row) => row.action).sort()).toEqual([
+      'support_sessions.end',
+      'support_sessions.read',
+      'support_sessions.start',
+      'support_sessions.write',
+      'support_sessions.write',
+    ]);
+    expect(records.some((row) => row.changes.after.outcome === 'denied')).toBe(true);
+    expect(records.find((row) => row.action === 'support_sessions.read')?.changes.after.count).toBe(
+      1,
+    );
+    expect(history.text).not.toContain('never-log-this');
+    expect(history.text).not.toContain(access_token);
+    for (const item of records) {
+      expect(item).toMatchObject({
+        actor_type: 'platform',
+        actor_id: staffer.user.id,
+        changes: { after: { reason } },
+      });
+      const matching = await db.connection.collection('platform_audit_logs').findOne({
+        workspace_id: workspace.id,
+        impersonation_session_id: id,
+        request_id: item.request_id,
+        action: item.action,
+      });
+      expect(matching).toMatchObject({ reason, actor_user_id: staffer.user.id });
+    }
+    await policy({
+      support_access_requires_approval: true,
+      notify_owner_on_support_access: false,
+    }).expect(200);
+    await start('elevated').expect(403);
+    expect((await readHistory().expect(200)).text).toContain('support_sessions.approval_requested');
+    await policy({ approve_actor_id: staffer.user.id }).expect(200);
+    const granted = await start('elevated').expect(200);
+    const bearer =
+      'Bearer ' + (granted.body as { data: { access_token: string } }).data.access_token;
+    await request(server())
+      .get('/api/v1/workspaces/current')
+      .set('Authorization', bearer)
+      .expect(200);
+    await policy({ approve_actor_id: null }).expect(200);
+    await request(server())
+      .get('/api/v1/workspaces/current')
+      .set('Authorization', bearer)
+      .expect(403);
+  });
+
   it('checks platform roles across the documented routes and rejects missing permissions before parsing the body', async () => {
     const prefix = '/api/v1/admin/';
     const docs = await request(server()).get('/api/docs-json').expect(200);

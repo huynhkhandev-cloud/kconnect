@@ -1,3 +1,8 @@
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { AuditModule } from '../audit';
+import { SupportPolicyController } from './presentation/support-policy.controller';
+import { SupportPolicyService } from './application/support-policy.service';
+import { SupportAuditInterceptor } from './presentation/support-audit.interceptor';
 import { SUPPORT_ACCESS } from '../../common/tenancy/support-access.port';
 import { SupportSessionsController } from './presentation/support-sessions.controller';
 import { SupportSessionService } from './application/support-session.service';
@@ -52,6 +57,7 @@ import { PlatformGuard } from './presentation/platform.guard';
 @Global()
 @Module({
   imports: [
+    AuditModule,
     UsersModule,
     WorkspacesModule,
     AuthModule,
@@ -67,6 +73,7 @@ import { PlatformGuard } from './presentation/platform.guard';
     ]),
   ],
   controllers: [
+    SupportPolicyController,
     SupportSessionsController,
     WorkspaceExportsController,
     PlatformInsightsController,
@@ -79,6 +86,8 @@ import { PlatformGuard } from './presentation/platform.guard';
     PlatformNoticesController,
   ],
   providers: [
+    SupportPolicyService,
+    { provide: APP_INTERCEPTOR, useClass: SupportAuditInterceptor },
     SupportSessionService,
     { provide: SUPPORT_SESSIONS, useClass: SupportSessionMongoRepository },
     { provide: SUPPORT_ACCESS, useExisting: SupportSessionService },
