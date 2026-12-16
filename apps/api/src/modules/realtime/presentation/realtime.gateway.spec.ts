@@ -255,6 +255,30 @@ describe('NFR-REL-002, NFR-REL-003 & T1.5.1..T1.5.7 Realtime Socket.IO gateways 
   });
 
   it('rejects expired agent tokens and disallowed widget origins during handshake', async () => {
+    const supportJwt = jwt.sign(
+      {
+        sub: agentAId,
+        role: 'admin',
+        sid: 'support',
+        wid: agentAId,
+        impersonated_by: agentAId,
+        sm: agentAId,
+        smv: 1,
+        sm_mode: 'elevated',
+        wrole: 'admin',
+      },
+      jwtSecret,
+      {
+        algorithm: 'HS256',
+        expiresIn: 60,
+        issuer: 'kconnect-api',
+        audience: 'kconnect-dashboard',
+      },
+    );
+    await expect(
+      connectSocket(baseUrl + '/agent', { auth: { token: supportJwt } }),
+    ).rejects.toThrow('forbidden');
+
     const expiredJwt = jwt.sign({ sub: agentAId, role: 'agent', sid: 'expired-sid' }, jwtSecret, {
       algorithm: 'HS256',
       expiresIn: -10,

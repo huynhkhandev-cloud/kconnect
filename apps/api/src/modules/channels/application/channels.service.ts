@@ -141,6 +141,15 @@ export class ChannelsService {
     patch: UpdateChannelRequest,
     auditCtx: HttpAuditContext,
   ): Promise<ChannelEntity> {
+    if (
+      actor.supportSessionId &&
+      (patch.config !== undefined || patch.is_identity_verification_required !== undefined)
+    ) {
+      throw new AppError(
+        'forbidden',
+        'Support sessions cannot change channel credentials or identity verification',
+      );
+    }
     const existing = await this.getChannelById(id);
     const encryptionKey = this.config.get('APP_ENCRYPTION_KEY');
 

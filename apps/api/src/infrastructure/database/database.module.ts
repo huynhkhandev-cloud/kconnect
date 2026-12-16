@@ -1,3 +1,4 @@
+import { tenantScopedPlugin } from './tenant-scoped.util';
 import { Global, Logger, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
@@ -35,6 +36,16 @@ const dbLogger = new Logger('DatabaseModule');
         },
         connectionFactory: (connection: Connection): Connection => {
           connection.set('sanitizeFilter', true);
+          const scopedCollections = new Set([
+            'tickets',
+            'ticket_messages',
+            'ticket_activities',
+            'contacts',
+          ]);
+          connection.plugin((schema) => {
+            if (scopedCollections.has(schema.get('collection') ?? ''))
+              schema.plugin(tenantScopedPlugin, { allowLegacy: true });
+          });
           return connection;
         },
       }),

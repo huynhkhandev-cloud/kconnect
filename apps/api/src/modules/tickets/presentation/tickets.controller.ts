@@ -1,3 +1,4 @@
+import { AllowSupport } from '../../../common/tenancy/support-access.port';
 import {
   Body,
   Controller,
@@ -59,6 +60,7 @@ export class TicketsController {
   ) {}
 
   @Get()
+  @AllowSupport()
   @AllowApiToken('tickets:read')
   async listTickets(
     @CurrentUser() actor: AuthenticatedUser,
@@ -81,6 +83,7 @@ export class TicketsController {
   }
 
   @Get('counts')
+  @AllowSupport()
   @AllowApiToken('tickets:read')
   async getCounts(@CurrentUser() actor: AuthenticatedUser): Promise<TicketCountsResponse> {
     return this.ticketsService.getCounts(actor);
@@ -110,6 +113,7 @@ export class TicketsController {
   }
 
   @Get(':id')
+  @AllowSupport()
   @AllowApiToken('tickets:read')
   async getTicket(
     @CurrentUser() actor: AuthenticatedUser,
@@ -120,6 +124,7 @@ export class TicketsController {
   }
 
   @Patch(':id')
+  @AllowSupport()
   @AllowApiToken('tickets:write')
   async updateTicket(
     @CurrentUser() actor: AuthenticatedUser,

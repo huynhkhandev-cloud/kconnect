@@ -1,4 +1,4 @@
-import { Schema, Types, type Aggregate, type Query } from 'mongoose';
+import { Schema, Types, trusted, type Aggregate, type Query } from 'mongoose';
 import { TenantContext } from '../../common/tenancy/tenant-context.util';
 
 const SCOPED_QUERY_HOOKS = [
@@ -57,12 +57,23 @@ function stripWorkspaceIdFromUpdate(update: unknown): void {
  * - Strips mass-assigned `workspace_id` mutations from update payloads.
  * - Prepends `$match: { workspace_id }` to aggregation pipelines.
  */
-export function tenantScopedPlugin(schema: Schema): void {
+export function tenantScopedPlugin(schema: Schema, options?: { allowLegacy?: boolean }): void {
+  // Older installations and widget entry points can still operate without a workspace.
+  const resolveScope = () =>
+    options?.allowLegacy && !TenantContext.get() ? null : resolveWorkspaceObjectId();
+  const visibleFields = () =>
+    schema.get('collection') === 'ticket_messages' && TenantContext.get()?.supportSessionId
+      ? {
+          visibility: trusted({ $ne: 'private' }),
+          'metadata.visibility': trusted({ $ne: 'private' }),
+        }
+      : {};
+
   if (!schema.path('workspace_id')) {
     schema.add({
       workspace_id: {
         type: Schema.Types.ObjectId,
-        required: true,
+        required: !options?.allowLegacy,
         index: true,
       },
     });
@@ -70,13 +81,14 @@ export function tenantScopedPlugin(schema: Schema): void {
 
   for (const hook of SCOPED_QUERY_HOOKS) {
     schema.pre(hook, function (this: Query<unknown, unknown>) {
-      const workspaceObjectId = resolveWorkspaceObjectId();
+      const workspaceObjectId = resolveScope();
       if (!workspaceObjectId) {
         return;
       }
 
       this.setQuery({
         ...this.getQuery(),
+        ...visibleFields(),
         workspace_id: workspaceObjectId,
       });
 
@@ -87,18 +99,18 @@ export function tenantScopedPlugin(schema: Schema): void {
   }
 
   schema.pre('aggregate', function (this: Aggregate<unknown[]>) {
-    const workspaceObjectId = resolveWorkspaceObjectId();
+    const workspaceObjectId = resolveScope();
     if (!workspaceObjectId) {
       return;
     }
 
     this.pipeline().unshift({
-      $match: { workspace_id: workspaceObjectId },
+      $match: { workspace_id: workspaceObjectId, ...visibleFields() },
     });
   });
 
   schema.pre('validate', function () {
-    const workspaceObjectId = resolveWorkspaceObjectId();
+    const workspaceObjectId = resolveScope();
     if (!workspaceObjectId) {
       return;
     }
@@ -107,7 +119,7 @@ export function tenantScopedPlugin(schema: Schema): void {
   });
 
   schema.pre('insertMany', function (docs: Record<string, unknown>[]) {
-    const workspaceObjectId = resolveWorkspaceObjectId();
+    const workspaceObjectId = resolveScope();
     if (!workspaceObjectId) {
       return;
     }

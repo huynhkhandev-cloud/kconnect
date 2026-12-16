@@ -118,6 +118,10 @@ export class MessagesService {
   ): Promise<SendMessageResult> {
     const ticket = await this.ticketsService.getVisibleTicketEntity(actor, ticketId);
     const isInternal = input.type === 'note';
+    const support = Boolean(actor.supportSessionId);
+    if (support && actor.supportMode !== 'elevated')
+      throw new AppError('forbidden', 'Read-only support session');
+    const content = support ? input.content + '\n\n— KConnect Support' : input.content;
 
     if (!isInternal && ticket.status === 'closed') {
       throw new AppError(
@@ -145,9 +149,9 @@ export class MessagesService {
     const { message, isDuplicate } = await this.messageRepo.createIdempotent({
       ticketId: ticket.id,
       senderType: 'agent',
-      senderId: actor.id,
+      senderId: support ? null : actor.id,
       type: input.type,
-      content: input.content,
+      content,
       isInternal,
       mentionUserIds,
       attachmentIds: input.attachment_ids,

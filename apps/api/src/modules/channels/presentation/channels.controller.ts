@@ -1,3 +1,4 @@
+import { AllowSupport } from '../../../common/tenancy/support-access.port';
 import {
   Body,
   Controller,
@@ -39,6 +40,7 @@ export class ChannelsController {
   constructor(private readonly channelsService: ChannelsService) {}
 
   @Get()
+  @AllowSupport()
   async listChannels(
     @Query(new ZodValidationPipe(listChannelsQuerySchema)) query: ListChannelsQuery,
   ): Promise<ChannelResponse[]> {
@@ -63,6 +65,7 @@ export class ChannelsController {
   }
 
   @Get(':id')
+  @AllowSupport()
   async getChannel(
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,
   ): Promise<ChannelResponse> {
@@ -71,6 +74,7 @@ export class ChannelsController {
   }
 
   @Patch(':id')
+  @AllowSupport()
   async updateChannel(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ZodValidationPipe(objectIdSchema)) id: string,

@@ -572,6 +572,145 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     expect(JSON.stringify(events)).not.toContain(token.sid);
   });
 
+  it('isolates support reads and signed replies, including private notes and secret-bearing writes', async () => {
+    const actor = await staff('super_admin');
+    const customer = await staff(null);
+    const { workspace } = await app.get(WorkspacesService).createWorkspaceWithOwner({
+      name: 'Support privacy',
+      slug: 'support-privacy',
+      ownerUserId: customer.user.id,
+    });
+    const workspace_id = new Types.ObjectId(workspace.id);
+    const foreignId = new Types.ObjectId();
+    const channel_id = new Types.ObjectId();
+    const ticket_id = new Types.ObjectId();
+    const otherTicket = new Types.ObjectId();
+    const now = new Date();
+    const stamps = { created_at: now, updated_at: now, deleted_at: null };
+    const ticket = {
+      ...stamps,
+      channel_id,
+      channel_type: 'web_chat',
+      contact_id: new Types.ObjectId(),
+      subject: 'Scoped ticket',
+      status: 'open',
+      last_message_at: now,
+    };
+    await db.connection.collection('tickets').insertMany([
+      { ...ticket, workspace_id, _id: ticket_id, code: 'KC-222101' },
+      {
+        ...ticket,
+        workspace_id: foreignId,
+        _id: otherTicket,
+        code: 'KC-222102',
+        subject: 'Sensitive foreign ticket',
+      },
+    ]);
+    const note = {
+      ...stamps,
+      ticket_id,
+      workspace_id,
+      type: 'note',
+      sender_type: 'agent',
+      is_internal: true,
+    };
+    await db.connection.collection('ticket_messages').insertMany([
+      { ...note, visibility: 'private', content: 'Sensitive private content' },
+      { ...note, metadata: { visibility: 'private' }, content: 'Sensitive metadata' },
+      { ...note, workspace_id: foreignId, content: 'Sensitive foreign note' },
+      { ...note, content: 'Shared note' },
+    ]);
+    await db.connection.collection('channels').insertOne({
+      ...stamps,
+      workspace_id,
+      _id: channel_id,
+      type: 'web_chat',
+      name: 'Support test',
+      public_token: 'ch_' + randomUUID(),
+      config: { smtp: { password: 'Sensitive password' } },
+      identity_secret_encrypted: 'Sensitive secret',
+    });
+    const enter = async (mode: string) => {
+      const res = await request(server())
+        .post('/api/v1/admin/workspaces/' + workspace.id + '/support-sessions')
+        .set('Authorization', actor.header)
+        .send({ mode, reason })
+        .expect(200);
+      return 'Bearer ' + (res.body as { data: { access_token: string } }).data.access_token;
+    };
+    const readOnly = await enter('read_only');
+    const elevated = await enter('elevated');
+    const get = (path: string) =>
+      request(server())
+        .get('/api/v1/' + path)
+        .set('Authorization', readOnly);
+    const chan = 'channels/' + channel_id.toHexString();
+    const inbox = '/api/v1/tickets/' + ticket_id.toHexString() + '/messages';
+    const channel = await get(chan).expect(200);
+    expect(channel.text).toContain('Support test');
+    expect(channel.text).not.toContain('Sensitive');
+    await get('tickets/' + otherTicket.toHexString()).expect(404);
+    const history = await request(server())
+      .get(inbox + '?include_internal=true')
+      .set('Authorization', readOnly)
+      .expect(200);
+    expect(history.text).toContain('Shared note');
+    expect(history.text).not.toContain('Sensitive');
+    for (const path of ['integrations/api-tokens', 'integrations/webhooks'])
+      await get(path).expect(403);
+    for (const path of [
+      chan + '/rotate-token',
+      chan + '/rotate-identity-secret',
+      'workspaces/current/transfer-ownership',
+      'billing/checkout',
+      'integrations/api-tokens',
+      'tickets/' + ticket_id.toHexString() + '/claim',
+    ]) {
+      await request(server())
+        .post('/api/v1/' + path)
+        .set('Authorization', elevated)
+        .send({})
+        .expect(403);
+    }
+    const patch = (path: string, body: Record<string, unknown>) =>
+      request(server())
+        .patch('/api/v1/' + path)
+        .set('Authorization', elevated)
+        .send(body);
+    await patch(chan, { config: { password: 'replace' } }).expect(403);
+    await patch('billing/profile', {}).expect(403);
+    await patch('workspaces/current', { billing_profile: { company_name: 'Attempt' } }).expect(403);
+    await patch('workspaces/current', { name: 'New support name' }).expect(200);
+    await request(server())
+      .put('/api/v1/users/me/availability')
+      .set('Authorization', elevated)
+      .send({ availability: 'online' })
+      .expect(403);
+    await request(server())
+      .post(inbox)
+      .set('Authorization', readOnly)
+      .send({ content: 'test' })
+      .expect(403);
+    const sent = await request(server())
+      .post(inbox)
+      .set('Authorization', elevated)
+      .send({ content: 'Hello' })
+      .expect(201);
+    expect(sent.body).toMatchObject({
+      data: { sender_id: null, content: 'Hello\n\n— KConnect Support' },
+    });
+    expect(
+      await db.connection
+        .collection('ticket_messages')
+        .countDocuments({ workspace_id, ticket_id, content: /KConnect Support/ }),
+    ).toBe(1);
+    expect(
+      await db.connection
+        .collection('workspace_members')
+        .countDocuments({ workspace_id, user_id: new Types.ObjectId(actor.user.id) }),
+    ).toBe(0);
+  });
+
   it('checks platform roles across the documented routes and rejects missing permissions before parsing the body', async () => {
     const prefix = '/api/v1/admin/';
     const docs = await request(server()).get('/api/docs-json').expect(200);

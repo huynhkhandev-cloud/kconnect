@@ -1,3 +1,4 @@
+import { AllowSupport } from '../../../common/tenancy/support-access.port';
 import {
   Body,
   Controller,
@@ -33,6 +34,7 @@ export class MessagesController {
   constructor(private readonly messagesService: MessagesService) {}
 
   @Get('messages')
+  @AllowSupport()
   @AllowApiToken('tickets:read')
   async listMessages(
     @CurrentUser() actor: AuthenticatedUser,
@@ -53,6 +55,7 @@ export class MessagesController {
   }
 
   @Post('messages')
+  @AllowSupport()
   @AllowApiToken('tickets:write')
   async sendMessage(
     @CurrentUser() actor: AuthenticatedUser,

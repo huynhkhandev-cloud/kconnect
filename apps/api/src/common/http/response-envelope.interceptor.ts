@@ -1,3 +1,5 @@
+import { TenantContext } from '../tenancy/tenant-context.util';
+import { supportResponse } from '../tenancy/support-privacy.util';
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable, map } from 'rxjs';
@@ -37,12 +39,13 @@ export class ResponseEnvelopeInterceptor implements NestInterceptor {
         ? request.requestId
         : resolveRequestId(request.headers[REQUEST_ID_HEADER]);
 
+    const support = Boolean(TenantContext.get()?.supportSessionId);
     return next.handle().pipe(
       map((payload: unknown): SuccessEnvelope => {
         if (isPaginatedResult(payload)) {
           return {
             success: true,
-            data: payload.data,
+            data: support ? supportResponse(payload.data) : payload.data,
             error: null,
             meta: {
               request_id: requestId,
@@ -53,7 +56,7 @@ export class ResponseEnvelopeInterceptor implements NestInterceptor {
 
         return {
           success: true,
-          data: payload === undefined ? null : payload,
+          data: support ? supportResponse(payload ?? null) : (payload ?? null),
           error: null,
           meta: { request_id: requestId },
         };

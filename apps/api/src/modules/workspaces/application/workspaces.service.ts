@@ -270,6 +270,9 @@ export class WorkspacesService implements TenantLookupPort {
     const workspaceId = this.requireActiveWorkspaceId(actor);
     await this.assertWorkspaceAdmin(workspaceId, actor);
 
+    if (actor.supportSessionId && input.billing_profile !== undefined) {
+      throw new AppError('forbidden', 'Support sessions cannot update the billing profile');
+    }
     const existing = await this.repo.findWorkspaceById(workspaceId);
     if (!existing || existing.status === 'deleted') {
       throw new AppError('workspace_not_found', 'Workspace not found');

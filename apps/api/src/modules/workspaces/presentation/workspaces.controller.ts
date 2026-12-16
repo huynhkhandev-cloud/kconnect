@@ -62,6 +62,7 @@ export class WorkspacesController {
   }
 
   @Patch('workspaces/current')
+  @AllowSupport()
   @RequireWorkspaceCapability('inbox_write')
   async updateCurrentWorkspace(
     @CurrentUser() actor: AuthenticatedUser,
@@ -72,6 +73,7 @@ export class WorkspacesController {
   }
 
   @Get('workspaces/current/members')
+  @AllowSupport()
   @RequireWorkspaceCapability('inbox_read')
   async listMembers(@CurrentUser() actor: AuthenticatedUser) {
     return this.workspacesService.listCurrentMembers(actor);
