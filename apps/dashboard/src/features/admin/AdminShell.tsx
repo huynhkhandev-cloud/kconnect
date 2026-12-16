@@ -23,6 +23,7 @@ import { authApi } from '@/features/auth/api/auth.api';
 import { useAuthStore } from '@/features/auth/store/auth.store';
 import { ApiClientError } from '@/lib/http/api.client';
 import { disconnectAgentSocket } from '@/lib/socket/socket.client';
+import { SupportWorkspace } from './SupportWorkspace';
 import { getSummary } from './admin.api';
 import styles from './admin.module.css';
 
@@ -89,7 +90,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <SummaryContext.Provider value={data}>
-      <div className={styles.console}>
+      <SupportWorkspace key={userId}>
         <header className="sticky top-0 z-20 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
           <div className={styles.width}>
             <div className="flex min-h-14 items-center justify-between gap-1">
@@ -182,7 +183,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main className={styles.width}>{children}</main>
-      </div>
+      </SupportWorkspace>
     </SummaryContext.Provider>
   );
 }

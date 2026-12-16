@@ -13,6 +13,7 @@ import { saveFile } from './admin.api';
 import { scope, type Archive, type WorkspaceData } from './workspaces.api';
 import { usePlatformSummary } from './AdminShell';
 import { Status } from './Workspaces';
+import { SupportSessionForm } from './SupportSessionForm';
 import { WorkspaceAction, type Action } from './WorkspaceAction';
 import styles from './admin.module.css';
 
@@ -221,6 +222,7 @@ export function WorkspaceDetail({ id }: { id: string }) {
           </p>
         </div>
         <div className={styles.actions}>
+          {!finance && !deleted && <SupportSessionForm workspace={ws} confirmRequired={!admin} />}
           {admin && !deleted && button('export')}
           {canBill && !suspended && button('change-plan')}
           {admin && suspended && button('unsuspend')}
