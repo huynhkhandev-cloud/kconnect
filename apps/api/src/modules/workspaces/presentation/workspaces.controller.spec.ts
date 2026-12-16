@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import type { AuthMeResponse } from '@kconnect/shared';
+import type { Model } from 'mongoose';
 import request from 'supertest';
 import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
@@ -16,6 +18,7 @@ import {
 import { encryptSecret } from '../../../common/security/encryption.util';
 import { generateTotpCode, generateTotpSecret, PasswordHasherService } from '../../auth';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
+import { WorkspaceInvitationDocument } from '../infrastructure/schemas/workspace-invitation.schema';
 import { WorkspacesService } from '../application/workspaces.service';
 import {
   SEAT_LIMIT_CHECKER,
@@ -70,6 +73,9 @@ describe('S6.2 Workspace & Membership Model, Auth Switch, Invitations & Status G
     app = mod.createNestApplication();
     configureApplication(app);
     await app.init();
+    await mod
+      .get<Model<WorkspaceInvitationDocument>>(getModelToken(WorkspaceInvitationDocument.name))
+      .init();
 
     userRepo = app.get<UserRepository>(USER_REPOSITORY);
     workspaceRepo = app.get<WorkspaceRepository>(WORKSPACE_REPOSITORY);
