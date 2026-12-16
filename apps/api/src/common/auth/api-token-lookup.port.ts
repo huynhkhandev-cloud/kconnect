@@ -7,6 +7,7 @@ export function isApiToken(value: string): boolean {
 }
 
 export interface AuthenticatedApiToken {
+  workspaceId?: string;
   id: string;
   name: string;
   scopes: ApiTokenScope[];

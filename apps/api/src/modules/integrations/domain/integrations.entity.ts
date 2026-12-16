@@ -1,6 +1,7 @@
 import type { ApiTokenScope, WebhookDeliveryStatus, WebhookEventType } from '@kconnect/shared';
 
 export interface ApiTokenEntity {
+  workspaceId?: string;
   id: string;
   name: string;
   tokenPrefix: string;

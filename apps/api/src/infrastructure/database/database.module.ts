@@ -61,6 +61,8 @@ const dbLogger = new Logger('DatabaseModule');
             'canned_responses',
             'saved_views',
             'ticket_suggestions',
+            'api_tokens',
+            'csat_responses',
           ]);
           connection.plugin((schema) => {
             if (scopedCollections.has(schema.get('collection') ?? ''))

@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { AuthenticatedUser } from '../auth/auth-user.types';
 import { IS_PUBLIC_KEY } from '../auth/auth.decorator';
 import { TenantContext } from '../tenancy/tenant-context.util';
 import {
@@ -42,15 +43,20 @@ export class EntitlementGuard implements CanActivate {
       targets,
     );
 
-    if (!requiredFeature && !enforceLimit) {
+    const { user } = context.switchToHttp().getRequest<{ user?: AuthenticatedUser }>();
+    const apiToken = user?.authType === 'api_token';
+    if (!requiredFeature && !enforceLimit && !apiToken) {
       return true;
     }
 
-    const workspaceId = TenantContext.get()?.workspaceId;
+    const workspaceId = TenantContext.get()?.workspaceId ?? user?.workspaceId;
     if (!workspaceId) {
       return true;
     }
 
+    if (apiToken) {
+      await this.entitlements.assertFeature('api_access', workspaceId);
+    }
     if (requiredFeature) {
       await this.entitlements.assertFeature(requiredFeature, workspaceId);
     }

@@ -95,7 +95,7 @@ export class AuthGuard implements CanActivate {
         throw new AppError('unauthenticated', 'Invalid, revoked, or expired API token');
       }
       const owner = await this.userLookup?.findAuthSnapshotById(apiToken.createdByUserId);
-      if (owner?.status !== 'active' || owner.role !== 'admin') {
+      if (owner?.status !== 'active' || (!apiToken.workspaceId && owner.role !== 'admin')) {
         throw new AppError('unauthenticated', 'API token issuer is no longer an active admin');
       }
       request.user = {
@@ -105,6 +105,7 @@ export class AuthGuard implements CanActivate {
         permissions: mapApiTokenScopesToPermissions(apiToken.scopes),
         teamMemberships: [],
         authType: 'api_token',
+        workspaceId: apiToken.workspaceId,
         apiTokenScopes: apiToken.scopes,
       };
       return true;

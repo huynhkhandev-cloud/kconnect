@@ -9,10 +9,11 @@ import { getPermissionsForRole } from '../auth/permission-matrix.constants';
 import { AppConfigService } from '../config/app-config.service';
 import { AppError } from '../errors/app-error.util';
 import { TENANT_LOOKUP_PORT, type TenantLookupPort } from './tenant-lookup.port';
-import { TenantContext } from './tenant-context.util';
+import { TenantContext, type TenantContextData } from './tenant-context.util';
 import { OPTIONAL_WORKSPACE_KEY, SKIP_TENANT_GUARD_KEY } from './workspace-capability.decorator';
 
 interface TenantRequest extends SupportRequest {
+  tenant?: TenantContextData;
   user?: AuthenticatedUser;
   workspaceStatus?: string;
 }
@@ -143,8 +144,20 @@ export class TenantGuard implements CanActivate {
 
     user.workspaceId = membership.workspaceId;
     user.workspaceRole = membership.role;
-    user.role = baseRole;
-    if (user.authType !== 'api_token') {
+    if (user.authType === 'api_token') {
+      if (baseRole !== 'admin') {
+        throw new AppError('forbidden', 'API token issuer is no longer a workspace admin');
+      }
+      request.tenant = {
+        workspaceId: membership.workspaceId,
+        workspaceStatus: membership.workspaceStatus,
+        workspaceSlug: membership.workspaceSlug,
+        workspaceRole: membership.role,
+        actorUserId: user.id,
+        source: 'http',
+      };
+    } else {
+      user.role = baseRole;
       user.permissions = getPermissionsForRole(baseRole, isTeamLead);
     }
     request.workspaceStatus = membership.workspaceStatus;

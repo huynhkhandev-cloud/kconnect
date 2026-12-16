@@ -11,8 +11,8 @@ interface ResolvedRequest {
   tenant?: TenantContextData;
 }
 
-// Socket.IO callbacks do not inherit the handshake's AsyncLocalStorage.
-// Enter the verified scope when Nest actually subscribes to each handler.
+// API tokens and widget sessions resolve after middleware. Socket callbacks also
+// need to re-enter the verified tenant context when Nest subscribes to a handler.
 @Injectable()
 export class ResolvedTenantInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {

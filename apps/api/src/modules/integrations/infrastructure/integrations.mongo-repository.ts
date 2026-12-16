@@ -28,6 +28,7 @@ import {
 function toTokenEntity(doc: ApiTokenDocument): ApiTokenEntity {
   return {
     id: doc._id.toHexString(),
+    workspaceId: doc.workspace_id?.toHexString(),
     name: doc.name,
     tokenPrefix: doc.token_prefix,
     tokenHash: doc.token_hash,

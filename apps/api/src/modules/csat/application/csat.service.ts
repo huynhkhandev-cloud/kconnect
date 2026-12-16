@@ -14,6 +14,8 @@ import {
   type TicketStatusChangedEvent,
 } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import { WorkspacesService } from '../../workspaces';
 import { CONTACT_REPOSITORY, type ContactRepository } from '../../contacts';
 import { TICKET_REPOSITORY, TicketsService, type TicketRepository } from '../../tickets';
 import type { CsatResponseEntity } from '../domain/csat-response.entity';
@@ -48,6 +50,7 @@ export class CsatService {
     @Inject(CONTACT_REPOSITORY)
     private readonly contactRepo: ContactRepository,
     private readonly ticketsService: TicketsService,
+    private readonly workspaces: WorkspacesService,
     @Inject(MAIL_PORT)
     private readonly mailPort: MailPort,
     private readonly config: AppConfigService,
@@ -67,12 +70,20 @@ export class CsatService {
 
   async submitFromEmailToken(input: SubmitEmailCsatRequest): Promise<CsatResponseEntity> {
     const claims = verifyCsatToken(input.token, this.config.get('JWT_ACCESS_SECRET'));
-    return this.submitRating({
-      ticketId: claims.ticketId,
-      contactId: claims.contactId,
-      rating: input.rating,
-      comment: input.comment ?? null,
-    });
+    // The signed ticket/contact pair also resolves surveys sent before the tenant rollout.
+    const ticket = await this.ticketRepo.findById(claims.ticketId);
+    if (!ticket || ticket.contactId !== claims.contactId) {
+      throw new AppError('ticket_not_found', 'Ticket not found');
+    }
+    const tenant = await this.workspaces.resolveWidgetWorkspace(ticket.channelId);
+    const submit = () =>
+      this.submitRating({
+        ticketId: claims.ticketId,
+        contactId: claims.contactId,
+        rating: input.rating,
+        comment: input.comment ?? null,
+      });
+    return tenant ? TenantContext.run(tenant, submit) : submit();
   }
 
   async getForTicket(

@@ -96,6 +96,7 @@ export class ApiTokensService implements ApiTokenLookupPort {
 
     return {
       id: token.id,
+      workspaceId: token.workspaceId,
       name: token.name,
       scopes: token.scopes,
       createdByUserId: token.createdByUserId,

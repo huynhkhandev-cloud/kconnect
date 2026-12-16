@@ -1,4 +1,3 @@
-import { ResolvedTenantInterceptor } from '../../../common/tenancy/resolved-tenant.interceptor';
 import {
   Body,
   Controller,
@@ -64,7 +63,6 @@ const MULTER_HARD_CAP_BYTES = 20 * 1024 * 1024;
 
 @Public()
 @Controller('widget')
-@UseInterceptors(ResolvedTenantInterceptor)
 export class WidgetController {
   constructor(private readonly widgetService: WidgetService) {}
 

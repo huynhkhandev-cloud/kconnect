@@ -82,9 +82,9 @@ describe('Workspace enforcement across HTTP, widget and email', () => {
     await entitlements.ensureFreeSubscriptionForWorkspace(id);
     const catalog = app.get<BillingCatalogRepository>(BILLING_CATALOG_REPOSITORY);
     const subscription = await catalog.findSubscriptionByWorkspaceId(id);
-    const setLimit = async (limit: number) => {
+    const setLimit = async (limit: number, features: Record<string, boolean> = {}) => {
       await catalog.updateSubscription(subscription!.id, {
-        entitlementOverrides: { tickets_per_month: limit, seats: 5 },
+        entitlementOverrides: { tickets_per_month: limit, seats: 5, ...features },
       });
       await db.connection
         .collection('usage_buckets')
@@ -146,6 +146,7 @@ describe('Workspace enforcement across HTTP, widget and email', () => {
       status,
       setLimit,
       session,
+      sessionToken: session_token,
       mail,
       queued: () => db.connection.collection('inbound_email_queue').find(scope).toArray(),
       count: () => db.connection.collection('tickets').countDocuments(scope),
@@ -199,6 +200,86 @@ describe('Workspace enforcement across HTTP, widget and email', () => {
     expect(own.body).toMatchObject({ data: { title: 'First workspace' } });
     await create(b.auth, 'Second workspace').expect(201);
     await create(b.auth, 'Duplicate').expect(409);
+  });
+
+  it('binds API tokens to the issuing workspace, live permissions and plan', async () => {
+    const a = await setup();
+    const b = await setup();
+    await a.setLimit(10, { api_access: true });
+    await b.setLimit(10, { api_access: true });
+    const path = '/api/v1/integrations/api-tokens';
+    const created = await request(server())
+      .post(path)
+      .set('Authorization', a.auth)
+      .send({ name: 'Workspace reader', scopes: ['tickets:read'] })
+      .expect(201);
+    const { id, plain_token } = (created.body as { data: { id: string; plain_token: string } })
+      .data;
+    const otherList = await request(server()).get(path).set('Authorization', b.auth).expect(200);
+    expect(otherList.body).toMatchObject({ data: [] });
+    await request(server())
+      .delete(path + '/' + id)
+      .set('Authorization', b.auth)
+      .expect(404);
+    const ticket = async (ws: typeof a) => {
+      const result = await ws.create().expect(201);
+      return (result.body as { data: { id: string } }).data.id;
+    };
+    const own = await ticket(a);
+    const other = await ticket(b);
+    const read = (ticketId: string) =>
+      request(server())
+        .get('/api/v1/tickets/' + ticketId)
+        .set('Authorization', 'Bearer ' + plain_token);
+    await read(own).expect(200);
+    await read(other).expect(404);
+    await request(server())
+      .get('/api/v1/contacts')
+      .set('Authorization', 'Bearer ' + plain_token)
+      .expect(403);
+    await a.setLimit(10, { api_access: false });
+    await read(own).expect(402);
+    await a.setLimit(10, { api_access: true });
+    await request(server())
+      .delete(path + '/' + id)
+      .set('Authorization', a.auth)
+      .expect(200);
+    await read(own).expect(401);
+  });
+
+  it('attributes widget and signed email survey responses to the ticket workspace', async () => {
+    const b = await setup();
+    for (const source of ['email', 'widget']) {
+      const a = await setup();
+      await a.setLimit(10, { csat: true });
+      const message = await a.widget().expect(201);
+      const id = (message.body as { data: { ticket: { id: string } } }).data.ticket.id;
+      const base = '/api/v1/tickets/' + id;
+      const agent = (path: string) =>
+        request(server())
+          .post(base + path)
+          .set('Authorization', a.auth);
+      await agent('/claim').expect(200);
+      await agent('/status').send({ status: 'resolved' }).expect(200);
+      const rate = (session: string) =>
+        request(server())
+          .post('/api/v1/widget/csat')
+          .set('X-Widget-Session', session)
+          .send({ ticket_id: id, rating: 5 });
+      await rate(b.sessionToken).expect(404);
+      if (source === 'widget') {
+        await rate(a.sessionToken).expect(201);
+      } else {
+        const survey = await agent('/csat-request').expect(200);
+        const url = new URL((survey.body as { data: { survey_url: string } }).data.survey_url);
+        const token = url.searchParams.get('token');
+        await request(server()).post('/api/v1/csat/submit').send({ token, rating: 4 }).expect(201);
+      }
+      const record = await db.connection
+        .collection('csat_responses')
+        .findOne({ ticket_id: new Types.ObjectId(id) });
+      expect(String(record?.workspace_id)).toBe(a.id);
+    }
   });
 
   it.each(['active', 'trialing', 'past_due', 'suspended'] as const)(

@@ -16,6 +16,7 @@ import { LoggingModule } from './common/logging/logging.module';
 import { RequestIdMiddleware } from './common/logging/request-id.middleware';
 import { MetricsMiddleware } from './common/observability/metrics.middleware';
 import { ObservabilityModule } from './common/observability/observability.module';
+import { ResolvedTenantInterceptor } from './common/tenancy/resolved-tenant.interceptor';
 import { TenantContextMiddleware } from './common/tenancy/tenant-context.middleware';
 import { TenantGuard } from './common/tenancy/tenant.guard';
 import { WorkspaceStatusGuard } from './common/tenancy/workspace-status.guard';
@@ -140,6 +141,10 @@ import { WorkspacesModule } from './modules/workspaces';
     {
       provide: APP_FILTER,
       useClass: AppExceptionFilter,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: ResolvedTenantInterceptor,
     },
     {
       provide: APP_INTERCEPTOR,

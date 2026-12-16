@@ -9,6 +9,7 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 })
 export class ApiTokenDocument {
   _id!: Types.ObjectId;
+  workspace_id?: Types.ObjectId;
 
   @Prop({ type: String, required: true, trim: true })
   name!: string;
