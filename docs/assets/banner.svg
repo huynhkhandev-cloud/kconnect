@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <title id="t">KConnect</title>
+  <desc id="d">Customer care platform: live chat, ticketing, routing and SLA. An animated conversation shows a customer asking about an order and an agent replying.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#122a33"/>
+    </linearGradient>
+    <radialGradient id="teal"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".45"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+    <radialGradient id="amber"><stop offset="0" stop-color="#f59e0b" stop-opacity=".35"/><stop offset="1" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+    <clipPath id="frame"><rect width="1200" height="360" rx="24"/></clipPath>
+  </defs>
+  <style>
+    .drift{animation:drift 14s ease-in-out infinite alternate}
+    .drift2{animation:drift 18s ease-in-out -6s infinite alternate-reverse}
+    .m1{animation:pop1 9s ease infinite}
+    .typing{animation:typing 9s ease infinite;opacity:0}
+    .m2{animation:pop2 9s ease infinite}
+    .m3{animation:pop3 9s ease infinite}
+    .dot{animation:blink 1.2s ease-in-out infinite}
+    .dot2{animation-delay:.2s}.dot3{animation-delay:.4s}
+    .live{animation:pulse 2s ease-in-out infinite}
+    @keyframes drift{from{transform:translate(-40px,-20px)}to{transform:translate(60px,30px)}}
+    @keyframes pop1{0%,4%{opacity:0;transform:translateY(12px)}10%,92%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+    @keyframes typing{0%,18%{opacity:0}22%,36%{opacity:1}40%,100%{opacity:0}}
+    @keyframes pop2{0%,39%{opacity:0;transform:translateY(12px)}45%,92%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+    @keyframes pop3{0%,58%{opacity:0;transform:translateY(12px)}64%,92%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+    @keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="360" fill="url(#bg)"/>
+    <circle class="drift" cx="260" cy="60" r="320" fill="url(#teal)"/>
+    <circle class="drift2" cx="960" cy="330" r="280" fill="url(#amber)"/>
+    <circle class="live" cx="74" cy="84" r="6" fill="#2dd4bf"/>
+    <text x="92" y="90" fill="#99f6e4" font-size="15" letter-spacing="3">CUSTOMER CARE PLATFORM</text>
+    <text x="66" y="188" fill="#f8fafc" font-size="92" font-weight="800" letter-spacing="-3">KConnect</text>
+    <text x="70" y="234" fill="#cbd5e1" font-size="23">Every conversation in one inbox, routed to the right person,</text>
+    <text x="70" y="266" fill="#cbd5e1" font-size="23">answered before the SLA clock runs out.</text>
+    <g fill="#e2e8f0" font-size="14">
+      <g transform="translate(70 298)"><rect width="100" height="30" rx="15" fill="#ffffff" fill-opacity=".09"/><text x="50" y="20" text-anchor="middle">Live chat</text></g>
+      <g transform="translate(180 298)"><rect width="100" height="30" rx="15" fill="#ffffff" fill-opacity=".09"/><text x="50" y="20" text-anchor="middle">Ticketing</text></g>
+      <g transform="translate(290 298)"><rect width="100" height="30" rx="15" fill="#ffffff" fill-opacity=".09"/><text x="50" y="20" text-anchor="middle">Routing</text></g>
+      <g transform="translate(400 298)"><rect width="100" height="30" rx="15" fill="#ffffff" fill-opacity=".09"/><text x="50" y="20" text-anchor="middle">SLA</text></g>
+    </g>
+    <g transform="translate(760 34)">
+      <rect width="376" height="292" rx="20" fill="#ffffff" fill-opacity=".07" stroke="#ffffff" stroke-opacity=".16"/>
+      <circle cx="30" cy="32" r="12" fill="#2dd4bf"/>
+      <text x="52" y="30" fill="#f8fafc" font-size="15" font-weight="600">Support inbox</text>
+      <text x="52" y="47" fill="#94a3b8" font-size="12">SLA 04:12 left</text>
+      <line x1="0" y1="62" x2="376" y2="62" stroke="#ffffff" stroke-opacity=".12"/>
+      <g class="m1">
+        <rect x="20" y="82" width="246" height="46" rx="16" fill="#e2e8f0"/>
+        <text x="38" y="111" fill="#0f172a" font-size="15">Where is my order #A-10293?</text>
+      </g>
+      <g class="typing" fill="#94a3b8">
+        <circle class="dot" cx="312" cy="164" r="5"/><circle class="dot dot2" cx="330" cy="164" r="5"/><circle class="dot dot3" cx="348" cy="164" r="5"/>
+      </g>
+      <g class="m2">
+        <rect x="92" y="142" width="264" height="66" rx="16" fill="#0f766e"/>
+        <text x="110" y="169" fill="#ffffff" font-size="15">It left the warehouse today and</text>
+        <text x="110" y="191" fill="#ffffff" font-size="15">should arrive by Thursday.</text>
+      </g>
+      <g class="m3">
+        <rect x="20" y="226" width="150" height="42" rx="16" fill="#e2e8f0"/>
+        <text x="38" y="253" fill="#0f172a" font-size="15">Great, thank you!</text>
+      </g>
+    </g>
+  </g>
+</svg>

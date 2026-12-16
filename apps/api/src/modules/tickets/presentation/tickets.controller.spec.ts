@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { getModelToken } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+import { TicketDocument } from '../infrastructure/schemas/ticket.schema';
 import { Test } from '@nestjs/testing';
 import type {
   AuthTokensResponse,
@@ -134,6 +137,8 @@ describe('FR-TKT-001..012 & T1.3.2..T1.3.6 Tickets core, counter, cursor listing
     configureApplication(app);
     await app.init();
 
+    // Wait for the indexes used by explain() before issuing the first inbox query.
+    await moduleRef.get<Model<TicketDocument>>(getModelToken(TicketDocument.name)).init();
     ticketRepo = moduleRef.get<TicketRepository>(TICKET_REPOSITORY);
     eventEmitter = moduleRef.get<EventEmitter2>(EventEmitter2);
     const userRepo = moduleRef.get<UserRepository>(USER_REPOSITORY);
