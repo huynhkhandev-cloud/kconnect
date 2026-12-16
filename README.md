@@ -1,85 +1,73 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <img src="docs/assets/hero-light.svg" alt="KConnect: every conversation, one calm inbox. Web chat, email, Facebook and Zalo, routed to the right person and answered on time." width="100%">
+</picture>
+
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="KConnect, a customer care platform for live chat, ticketing, routing and SLA" width="100%">
+  <a href="#what-it-does"><b>What it does</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#architecture"><b>Architecture</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#security"><b>Security</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#roadmap"><b>Roadmap</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="docs/README.md"><b>Docs</b></a>
 </p>
 
 <p align="center">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript&logoColor=white">
-  <img alt="NestJS" src="https://img.shields.io/badge/NestJS-12-e0234e?logo=nestjs&logoColor=white">
-  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white">
-  <img alt="React" src="https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=black">
-  <img alt="MongoDB" src="https://img.shields.io/badge/MongoDB-replica%20set-47a248?logo=mongodb&logoColor=white">
-  <img alt="Socket.IO" src="https://img.shields.io/badge/Socket.IO-4-010101?logo=socketdotio&logoColor=white">
+  <img alt="TypeScript 6" src="https://img.shields.io/badge/TypeScript_6-1f2937?style=flat-square&logo=typescript&logoColor=ff8a3d">
+  <img alt="NestJS 12" src="https://img.shields.io/badge/NestJS_12-1f2937?style=flat-square&logo=nestjs&logoColor=ff8a3d">
+  <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js_16-1f2937?style=flat-square&logo=nextdotjs&logoColor=ff8a3d">
+  <img alt="React 19" src="https://img.shields.io/badge/React_19-1f2937?style=flat-square&logo=react&logoColor=ff8a3d">
+  <img alt="MongoDB" src="https://img.shields.io/badge/MongoDB-1f2937?style=flat-square&logo=mongodb&logoColor=ff8a3d">
+  <img alt="Socket.IO 4" src="https://img.shields.io/badge/Socket.IO_4-1f2937?style=flat-square&logo=socketdotio&logoColor=ff8a3d">
 </p>
 
-<p align="center">
-  <a href="#what-you-get">Features</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#security">Security</a> ·
-  <a href="#roadmap">Roadmap</a> ·
-  <a href="docs/README.md">Documentation</a>
-</p>
+<br>
 
----
+> **Your customers write from everywhere. Your team answers from one place.**
+> KConnect is a multi-tenant customer care platform: every message becomes a ticket, every ticket finds an owner, and every owner can see the clock.
 
-**KConnect** is a multi-tenant customer care platform. Messages from a website widget, email, Facebook Pages and Zalo Official Accounts land in one agent inbox, become tickets, get classified and routed, and are tracked against SLA targets until the customer rates the answer.
+<br>
 
-<p align="center">
-  <img src="docs/assets/flow.svg" alt="Messages from web, email, Facebook and Zalo flow into one inbox, then triage, then an agent reply" width="100%">
-</p>
+## What it does
 
-## What you get
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/features-dark.svg">
+  <img src="docs/assets/features-light.svg" alt="Unified channels, SLA clocks, skill-based routing, automation, SaaS billing and security" width="100%">
+</picture>
 
-<table>
-<tr>
-<td width="50%" valign="top">
+<details>
+<summary><b>The full feature list</b></summary>
 
-### Conversations
-- Embeddable Shadow DOM chat widget with pre-chat, proactive triggers and identity verification
-- Email, Facebook Messenger and Zalo OA channels
-- Real-time updates, presence, read receipts and attachments
+<br>
 
-</td>
-<td width="50%" valign="top">
+| | |
+| --- | --- |
+| **Conversations** | Shadow DOM chat widget with pre-chat, proactive triggers and identity verification; email, Facebook Messenger and Zalo OA channels; presence, read receipts, attachments |
+| **Agent workspace** | Unified inbox with saved views, search, bulk actions and merge; contacts, canned responses, tags, custom fields |
+| **Operations** | Atomic claim, assign and transfer; skill-based routing, business hours, SLA escalations; automation rules |
+| **Insight** | CSAT surveys, reports with CSV export, AI-assisted ticket classification behind guardrails |
+| **Self-service** | Public help center and knowledge base |
+| **SaaS** | Self-serve signup, workspaces, plans, quotas, SePay billing, platform admin console |
 
-### Agent workspace
-- Unified inbox with saved views, search, bulk actions and merge
-- Contacts, canned responses, tags and custom fields
-- Public help center and knowledge base
+</details>
 
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
+<br>
 
-### Operations
-- Atomic claim, assign and transfer
-- Skill-based routing, business hours and SLA escalations
-- Automation rules, CSAT surveys and reports with CSV export
-
-</td>
-<td width="50%" valign="top">
-
-### SaaS platform
-- Self-serve signup, workspaces and tenant isolation
-- Plans, entitlements, quotas and SePay bank-transfer billing
-- Platform admin console with audited support access
-
-</td>
-</tr>
-</table>
-
-AI-assisted ticket classification is built in, behind guardrails.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/journey-dark.svg">
+  <img src="docs/assets/journey-light.svg" alt="Message, ticket, triage, reply inside SLA, then rating" width="100%">
+</picture>
 
 ## Architecture
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#fff1eb','primaryBorderColor':'#ff4b0b','primaryTextColor':'#111827','lineColor':'#ff6a1a','clusterBkg':'transparent','clusterBorder':'#94a3b8'}}}%%
 flowchart LR
     subgraph Clients
-        W[Chat widget]
-        D[Agent dashboard<br/>Next.js]
+        W([Chat widget])
+        D([Agent dashboard<br/>Next.js])
     end
-    X[Email · Facebook · Zalo]
-    A[API<br/>NestJS modules]
+    X([Email · Facebook · Zalo])
+    A{{API<br/>NestJS modules}}
     M[(MongoDB)]
     R[(Redis<br/>optional)]
 
@@ -99,32 +87,31 @@ flowchart LR
 | `packages/config` | Shared tooling configuration |
 | `ops` | Provisioning, deployment and operations assets |
 
-The API is organised by domain module, with ports and adapters around external services. Details are in [Architecture](docs/03-architecture.md) and [Multi-tenancy](docs/17-saas-multitenancy.md).
+The API is organised by domain module, with ports and adapters around external services. See [Architecture](docs/03-architecture.md) and [Multi-tenancy](docs/17-saas-multitenancy.md).
 
 ## Security
 
-- Tenant-scoped data access with an isolation test suite
-- Role-based access control and optional two-factor authentication
-- Content Security Policy headers and an OWASP ASVS level 2 test suite
-- Audit logging, scoped and time-limited support access
-- Contact export, erasure and retention controls
-- Encrypted backups with restore drills, plus a repository secret scan
+- **Tenant isolation** enforced in repositories and covered by an isolation test suite
+- **Access control** with roles, optional two-factor authentication, and scoped, time-limited support access
+- **Hardening** through CSP headers and an OWASP ASVS level 2 test suite
+- **Accountability** with audit logs, contact export, erasure and retention controls
+- **Recovery** with encrypted backups and restore drills, plus a repository secret scan
 
-See [Security guidelines](docs/11-security.md).
+Read the [Security guidelines](docs/11-security.md).
 
 ## Roadmap
 
-| Area | Status |
-| --- | --- |
-| Core chat, ticketing, inbox, routing, SLA | ![built](https://img.shields.io/badge/in_codebase-0f766e) |
-| Automation, CSAT, reports, knowledge base | ![built](https://img.shields.io/badge/in_codebase-0f766e) |
-| Workspaces, billing, platform admin | ![built](https://img.shields.io/badge/in_codebase-0f766e) |
-| Tenant-aware jobs, storage and lifecycle | ![in progress](https://img.shields.io/badge/in_progress-b45309) |
-| [AI auto-reply with Context Hub](docs/21-ai-knowledge-contexthub.md) | ![designed](https://img.shields.io/badge/designed-475569) |
-| [Customer data platform](docs/23-cdp-data-pipeline.md) and [marketing campaigns](docs/24-marketing-campaigns.md) | ![designed](https://img.shields.io/badge/designed-475569) |
-| [Expanded social channels](docs/22-social-channels.md) | ![designed](https://img.shields.io/badge/designed-475569) |
+| | Stage | Area |
+| :---: | --- | --- |
+| ● | In codebase | Chat, ticketing, inbox, routing, SLA |
+| ● | In codebase | Automation, CSAT, reports, knowledge base |
+| ● | In codebase | Workspaces, billing, platform admin |
+| ◐ | In progress | Tenant-aware jobs, storage and lifecycle |
+| ○ | Designed | [AI auto-reply with Context Hub](docs/21-ai-knowledge-contexthub.md) |
+| ○ | Designed | [Customer data platform](docs/23-cdp-data-pipeline.md) and [marketing campaigns](docs/24-marketing-campaigns.md) |
+| ○ | Designed | [Expanded social channels](docs/22-social-channels.md) |
 
-Milestones and open questions: [docs/15-roadmap.md](docs/15-roadmap.md).
+Milestones and open questions live in [the roadmap](docs/15-roadmap.md).
 
 ## Documentation
 
