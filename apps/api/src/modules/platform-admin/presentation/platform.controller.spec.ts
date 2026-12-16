@@ -1069,6 +1069,18 @@ describe('Platform roles, audited SePay queue and step-up', () => {
       ).data;
     };
     const starter = (await catalog()).find((plan) => plan.code === 'starter')!;
+    const incomplete = await request(server())
+      .post(base)
+      .set('Authorization', actor.header)
+      .send({ code: 'incomplete', name: 'Incomplete', description: 'Missing features', reason })
+      .expect(200);
+    const draftId = (incomplete.body as { data: { id: string } }).data.id;
+    const invalid = await request(server())
+      .post(base + '/' + draftId + '/publish')
+      .set('Authorization', actor.header)
+      .send({ reason });
+    expect(invalid.body).toMatchObject({ error: { code: 'business_rule_violated' } });
+    expect(invalid.text).toContain('entitlements.seats');
     const create = () =>
       request(server())
         .post(base)
@@ -1105,7 +1117,16 @@ describe('Platform roles, audited SePay queue and step-up', () => {
       .set('Authorization', actor.header)
       .send({ reason, entitlements: starter.entitlements, name: 'Growth Plus' })
       .expect(200);
+    expect((await catalog()).find((plan) => plan.id === id)).toMatchObject({
+      version_history: [{ version: 1 }, { version: 2 }],
+    });
+    await action('migrate-subscribers', { dry_run: false, preview_hash: 'a'.repeat(64) }).expect(
+      409,
+    );
     const preview = await action('migrate-subscribers', { dry_run: true }).expect(200);
+    const { preview_hash } = (preview.body as { data: { preview_hash: string } }).data;
+    expect(preview_hash).toHaveLength(64);
+    await action('migrate-subscribers', { dry_run: false, preview_hash }).expect(200);
     expect(preview.body).toMatchObject({
       data: { dry_run: true, migrated_count: 0, target_version: 2 },
     });

@@ -174,7 +174,11 @@ export class AdminCatalogService {
     );
   }
 
-  migrate(actor: AdminActor, targetId: string, input: { dry_run: boolean; reason: string }) {
+  migrate(
+    actor: AdminActor,
+    targetId: string,
+    input: { dry_run: boolean; reason: string; preview_hash?: string },
+  ) {
     return this.audit.execute(
       { actor, action: 'plans.migrate_subscribers', targetId, reason: input.reason, input },
       async () => {
@@ -186,6 +190,8 @@ export class AdminCatalogService {
           );
         const after = await this.catalog.migrateSubscribers(targetId, {
           dryRun: input.dry_run,
+          previewHash: input.preview_hash,
+          deferNotification: true,
           actorUserId: actor.id,
           reason: input.reason,
         });
@@ -195,6 +201,9 @@ export class AdminCatalogService {
             current_plan_version,
           })),
           after,
+          onCommit: after.migrated_count
+            ? () => this.catalog.notifyPlanMigration(after.workspaces)
+            : undefined,
         };
       },
     );

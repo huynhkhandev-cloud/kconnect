@@ -1,6 +1,8 @@
+import { CATALOG_MESSAGES } from './catalog.messages';
 import { WORKSPACE_MESSAGES } from './workspace.messages';
 export const ADMIN_MESSAGES = {
   vi: {
+    ...CATALOG_MESSAGES.vi,
     ...WORKSPACE_MESSAGES.vi,
     dashboard: 'Tổng quan',
     overview: 'Tổng quan nền tảng',
@@ -60,6 +62,7 @@ export const ADMIN_MESSAGES = {
     support: 'Hỗ trợ',
   },
   en: {
+    ...CATALOG_MESSAGES.en,
     ...WORKSPACE_MESSAGES.en,
     dashboard: 'Overview',
     overview: 'Platform overview',

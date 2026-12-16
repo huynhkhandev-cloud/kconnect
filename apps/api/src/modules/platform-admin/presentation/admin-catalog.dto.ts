@@ -43,7 +43,13 @@ export const planUpdate = fields
 export const priceBody = planPriceDtoSchema
   .pick({ interval: true, amount: true })
   .extend({ reason });
-export const migrateBody = reasonBody.extend({ dry_run: z.boolean().default(true) });
+export const migrateBody = reasonBody.extend({
+  dry_run: z.boolean().default(true),
+  preview_hash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+});
 export const packBody = addOnPackDtoSchema
   .omit({ id: true, created_at: true, updated_at: true, currency: true })
   .extend({

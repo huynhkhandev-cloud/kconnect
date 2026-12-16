@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
@@ -305,11 +306,18 @@ export class BillingCatalogService {
 
   async migrateSubscribers(
     planId: string,
-    options: { dryRun: boolean; actorUserId?: string; reason?: string },
+    options: {
+      dryRun: boolean;
+      actorUserId?: string;
+      reason?: string;
+      previewHash?: string;
+      deferNotification?: boolean;
+    },
   ): Promise<{
     plan_id: string;
     target_version: number;
     dry_run: boolean;
+    preview_hash: string;
     affected_count: number;
     migrated_count: number;
     workspaces: PlanMigrationDryRunItem[];
@@ -323,15 +331,21 @@ export class BillingCatalogService {
       this.catalogRepo.listSubscriptions({ planId }),
       this.catalogRepo.listFeatures(),
     ]);
-    const gaugeKeys = features.filter((f) => f.type === 'gauge').map((f) => f.key);
+    const gaugeKeys = features
+      .filter((f) => f.type === 'gauge' || f.key === 'storage_mb')
+      .map((f) => f.key)
+      .sort();
+    const now = new Date();
     const outdated = subs.filter((s) => s.planVersion !== plan.planVersion);
 
     const workspaces: PlanMigrationDryRunItem[] = [];
     for (const sub of outdated) {
       const counts = await this.gaugeCounter.measureAllGauges(sub.workspaceId, gaugeKeys);
       const exceeded: Array<{ feature: string; current: number; new_limit: number }> = [];
+      const overrides =
+        sub.overrideExpiresAt && sub.overrideExpiresAt <= now ? {} : sub.entitlementOverrides;
       for (const key of gaugeKeys) {
-        const val = plan.entitlements[key];
+        const val = overrides[key] ?? plan.entitlements[key];
         if (!isUnlimited(val)) {
           const limit = resolveNumericLimit(val);
           const current = counts[key] ?? 0;
@@ -348,6 +362,16 @@ export class BillingCatalogService {
       });
     }
 
+    workspaces.sort((a, b) => a.workspace_id.localeCompare(b.workspace_id));
+    const previewHash = createHash('sha256')
+      .update(JSON.stringify([plan.id, plan.planVersion, workspaces]))
+      .digest('hex');
+    if (!options.dryRun && options.previewHash && options.previewHash !== previewHash) {
+      throw new AppError(
+        'version_conflict',
+        'Subscribers or limits changed. Run the preview again.',
+      );
+    }
     let migratedCount = 0;
     if (!options.dryRun && outdated.length > 0) {
       migratedCount = await this.catalogRepo.migrateSubscriptionsToPlanVersion(
@@ -366,21 +390,27 @@ export class BillingCatalogService {
             to_version: plan.planVersion,
           },
         });
-        this.events.emit(DOMAIN_EVENTS.ENTITLEMENTS_CHANGED, {
-          workspaceId: sub.workspaceId,
-          reason: 'plan_migrated',
-        } satisfies EntitlementsChangedEvent);
       }
+      if (!options.deferNotification) await this.notifyPlanMigration(workspaces);
     }
 
     return {
       plan_id: plan.id,
       target_version: plan.planVersion,
       dry_run: options.dryRun,
+      preview_hash: previewHash,
       affected_count: outdated.length,
       migrated_count: migratedCount,
       workspaces,
     };
+  }
+  async notifyPlanMigration(workspaces: PlanMigrationDryRunItem[]) {
+    for (const { workspace_id } of workspaces) {
+      await this.events.emitAsync(DOMAIN_EVENTS.ENTITLEMENTS_CHANGED, {
+        workspaceId: workspace_id,
+        reason: 'plan_migrated',
+      } satisfies EntitlementsChangedEvent);
+    }
   }
 }
 

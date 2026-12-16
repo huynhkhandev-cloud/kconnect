@@ -10,14 +10,16 @@ export function EntitlementInput({
   feature,
   value,
   onChange,
+  inputLabel,
 }: {
-  feature: FeatureDto;
+  feature: Pick<FeatureDto, 'key' | 'type' | 'allowed_values'>;
+  inputLabel?: string;
   value: EntitlementValue;
   onChange: (value: EntitlementValue) => void;
 }) {
   const labels = useCatalogLabels();
   const t = useTranslations('admin');
-  const label = labels.feature(feature.key);
+  const label = inputLabel ?? labels.feature(feature.key);
   const options = feature.allowed_values ?? [];
   if (feature.type === 'flag')
     return (

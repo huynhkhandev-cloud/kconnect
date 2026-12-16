@@ -48,7 +48,14 @@ export class AdminCatalogController {
   @Get('plans')
   @PlatformAccess(['super_admin', 'support', 'finance'])
   async plans() {
-    return (await this.catalog.listAllPlans()).map(({ plan, prices }) => presentPlan(plan, prices));
+    return (await this.catalog.listAllPlans()).map(({ plan, prices }) => ({
+      ...presentPlan(plan, prices),
+      version_history: plan.versionHistory.map((entry) => ({
+        version: entry.version,
+        saved_at: entry.savedAt,
+        entitlements: entry.entitlements,
+      })),
+    }));
   }
 
   @Post('plans')
