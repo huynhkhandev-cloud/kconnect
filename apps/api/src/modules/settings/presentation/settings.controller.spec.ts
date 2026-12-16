@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import type { BusinessHoursResponse, CannedResponseDto, TeamResponse } from '@kconnect/shared';
+import type { Model } from 'mongoose';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../../app.module';
@@ -13,6 +15,7 @@ import {
 import { PasswordHasherService } from '../../auth';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
 import { ChannelAvailabilityService } from '../application/channel-availability.service';
+import { CannedResponse } from '../infrastructure/canned-response.schema';
 
 interface ApiSuccess<T> {
   success: true;
@@ -64,6 +67,7 @@ describe('FR-TKT-007 & FR-SLA-001 / S1.10 & S1.12 Settings API (Canned Responses
     app = moduleRef.createNestApplication();
     configureApplication(app);
     await app.init();
+    await moduleRef.get<Model<CannedResponse>>(getModelToken(CannedResponse.name)).init();
 
     availabilityService = moduleRef.get(ChannelAvailabilityService);
     const userRepo = moduleRef.get<UserRepository>(USER_REPOSITORY);
