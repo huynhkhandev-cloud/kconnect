@@ -541,6 +541,25 @@ export class WorkspaceMongoRepository implements WorkspaceRepository {
     return doc ? mapInvitation(doc) : null;
   }
 
+  async listPendingInvitationsForEmails(emails: string[], now: Date) {
+    if (!emails.length) return [];
+    const docs = await this.invitationModel
+      .find({
+        email: trusted({ $in: emails }),
+        accepted_at: null,
+        expires_at: trusted({ $gt: now }),
+      })
+      .select('workspace_id email role expires_at')
+      .lean()
+      .exec();
+    return docs.map((doc) => ({
+      email: doc.email,
+      workspaceId: doc.workspace_id.toString(),
+      role: doc.role,
+      expiresAt: doc.expires_at,
+    }));
+  }
+
   async listPendingInvitations(
     workspaceId: string,
     now: Date,

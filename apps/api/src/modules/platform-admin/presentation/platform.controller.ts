@@ -137,7 +137,7 @@ export class PlatformController {
   @Get('audit-logs/export')
   @PlatformAccess(['super_admin'])
   async exportAudit(@Query(new ZodValidationPipe(auditQuery)) query: z.infer<typeof auditQuery>) {
-    const records = await this.store.audit(query);
+    const records = await this.store.audit({ ...query, includeCursor: true });
     const headers = [
       'created_at',
       'actor_user_id',

@@ -119,9 +119,18 @@ export class PlatformMongoRepository implements PlatformRepository {
     await this.logs.insertOne({ _id: randomUUID(), ...entry(action, { before: null, after: {} }) });
   }
 
-  async audit({ limit, ...filter }: AuditFilter) {
+  async audit({ cursor, includeCursor, limit, ...filter }: AuditFilter) {
+    const query: Record<string, unknown> = { ...filter };
+    if (cursor) {
+      const [time, id] = cursor.split('|');
+      const createdAt = new Date(time!);
+      query.$or = trusted([
+        { created_at: trusted({ $lt: createdAt }) },
+        { created_at: createdAt, _id: trusted(includeCursor ? { $lte: id } : { $lt: id }) },
+      ]);
+    }
     return this.logs
-      .find(filter)
+      .find(query)
       .select({ fingerprint: 0 })
       .sort({ created_at: -1, _id: -1 })
       .limit(limit)

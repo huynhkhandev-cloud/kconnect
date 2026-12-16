@@ -15,6 +15,7 @@ type ActionProps = {
   disabled?: boolean;
   children?: ReactNode;
   fields?: (form: FormData) => Record<string, unknown>;
+  onConflict?: () => void;
   close: () => void;
 };
 
@@ -27,6 +28,7 @@ export function AdminActionDialog({
   children,
   fields,
   disabled,
+  onConflict,
   close,
 }: ActionProps) {
   const t = useTranslations('admin');
@@ -64,6 +66,10 @@ export function AdminActionDialog({
       close();
     } catch (err) {
       if (err instanceof ApiClientError) {
+        if (err.status === 409 && onConflict) {
+          onConflict();
+          return;
+        }
         const message =
           Array.isArray(err.details) && err.details.length
             ? err.details.map((field) => field.field + ' · ' + field.issue).join(', ')

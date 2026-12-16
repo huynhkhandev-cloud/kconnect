@@ -41,6 +41,10 @@ export class AdminUsersService {
     const result = await this.users.list(
       byId && query.q ? { ...query, userIds: [query.q], q: undefined } : query,
     );
+    const invitations = await this.workspaces.listPendingInvitationsForEmails(
+      result.items.map((user) => user.email),
+      new Date(),
+    );
     const items = await Promise.all(
       result.items.map(async (user) => {
         const memberships = await this.workspaces.listMembershipsByUser(user.id);
@@ -52,6 +56,13 @@ export class AdminUsersService {
           status: user.status,
           last_login_at: user.lastLoginAt,
           two_factor_enabled: user.twoFactor.isEnabled,
+          invitations: invitations
+            .filter((row) => row.email === user.email)
+            .map((row) => ({
+              workspace_id: row.workspaceId,
+              role: row.role,
+              expires_at: row.expiresAt,
+            })),
           memberships: memberships.map((member) => ({
             workspace_id: member.workspaceId,
             role: member.role,

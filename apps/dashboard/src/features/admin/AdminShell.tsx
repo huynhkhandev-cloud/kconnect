@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import {
   Boxes,
   ReceiptText,
+  Settings2,
   Building2,
   Inbox,
   LayoutDashboard,
@@ -159,6 +160,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   {t('billing')}
                 </Link>
               )}
+              <Link
+                href="/admin/operations"
+                aria-current={path === '/admin/operations' ? 'page' : undefined}
+              >
+                <Settings2 />
+                {t('operations')}
+              </Link>
               <Link
                 href="/admin/search"
                 aria-current={path === '/admin/search' ? 'page' : undefined}

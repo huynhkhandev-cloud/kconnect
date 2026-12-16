@@ -1025,6 +1025,20 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     const customer = await staff(null);
     const base = '/api/v1/admin/users';
     const exportPath = '/api/v1/admin/audit-logs/export?action=users.force_logout';
+    const { workspace } = await app.get(WorkspacesService).createWorkspaceWithOwner({
+      name: 'Invite',
+      slug: 'staff-invite-test',
+      ownerUserId: admin.user.id,
+    });
+    await db.connection.collection('workspace_invitations').insertOne({
+      workspace_id: new Types.ObjectId(workspace.id),
+      role: 'agent',
+      email: customer.user.email,
+      invited_by: new Types.ObjectId(admin.user.id),
+      token_hash: randomUUID(),
+      expires_at: new Date(Date.now() + 86400000),
+      accepted_at: null,
+    });
     const action = (op: string, actor = support, key = randomUUID()) =>
       request(server())
         .post(base + '/' + customer.user.id + '/' + op)
@@ -1037,6 +1051,9 @@ describe('Platform roles, audited SePay queue and step-up', () => {
       .set('Authorization', support.header)
       .expect(200);
     expect(find.text).toContain(customer.user.id);
+    expect(find.body).toMatchObject({
+      data: { items: [{ invitations: [{ workspace_id: workspace.id, role: 'agent' }] }] },
+    });
     expect(find.text).not.toMatch(/password_hash|secret_encrypted|recovery_code|token_hash/);
     await action('reset-2fa').expect(403);
     await action('reset-2fa', admin).expect(403);
@@ -1063,6 +1080,19 @@ describe('Platform roles, audited SePay queue and step-up', () => {
       secretEncrypted: null,
       recoveryCodeHashes: [],
     });
+    const auditPage = async (cursor?: string) =>
+      request(server())
+        .get('/api/v1/admin/audit-logs')
+        .query({ limit: 1, actor_user_id: support.user.id, cursor })
+        .set('Authorization', admin.header)
+        .expect(200);
+    const pageOne = (await auditPage()).body as {
+      data: Array<{ _id: string; created_at: string }>;
+    };
+    const latest = pageOne.data[0]!;
+    const pageTwo = await auditPage(latest.created_at + '|' + latest._id);
+    expect(pageTwo.text).not.toContain(latest._id);
+    expect(pageTwo.body).toMatchObject({ data: [{ actor_user_id: support.user.id }] });
     await request(server()).get(exportPath).set('Authorization', support.header).expect(403);
     const csv = await request(server())
       .get(exportPath)

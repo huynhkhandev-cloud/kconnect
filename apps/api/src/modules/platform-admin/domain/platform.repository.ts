@@ -27,6 +27,8 @@ export interface AdminChange {
 }
 
 export interface AuditFilter {
+  cursor?: string;
+  includeCursor?: boolean;
   actor_user_id?: string;
   workspace_id?: string;
   action?: string;

@@ -62,6 +62,19 @@ export const txQuery = z.strictObject({
 export const searchQuery = z.strictObject({ q: z.string().trim().min(2).max(254) });
 export const reportQuery = z.strictObject({ date: z.iso.date().optional() });
 export const auditQuery = z.strictObject({
+  cursor: z
+    .string()
+    .max(120)
+    .refine((value) => {
+      const [time, id, ...rest] = value.split('|');
+      return (
+        !rest.length &&
+        z.iso.datetime().safeParse(time).success &&
+        !!id &&
+        /^[a-zA-Z0-9-]{1,80}$/.test(id)
+      );
+    }, 'Invalid audit cursor')
+    .optional(),
   actor_user_id: id.optional(),
   workspace_id: id.optional(),
   action: z.string().max(128).optional(),

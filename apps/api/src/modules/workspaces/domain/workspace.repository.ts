@@ -66,6 +66,12 @@ export interface WorkspaceRepository {
 
   createInvitation(input: CreateWorkspaceInvitationInput): Promise<WorkspaceInvitationEntity>;
   findInvitationByTokenHash(tokenHash: string): Promise<WorkspaceInvitationEntity | null>;
+  listPendingInvitationsForEmails(
+    emails: string[],
+    now: Date,
+  ): Promise<
+    Array<Pick<WorkspaceInvitationEntity, 'email' | 'workspaceId' | 'role' | 'expiresAt'>>
+  >;
   listPendingInvitations(workspaceId: string, now: Date): Promise<WorkspaceInvitationEntity[]>;
   deleteInvitation(workspaceId: string, invitationId: string): Promise<boolean>;
   markInvitationAccepted(invitationId: string, now: Date): Promise<boolean>;
