@@ -515,12 +515,10 @@ export class ActionExecutorsService {
         }
       }
     } else if (params.target === 'managers') {
-      const [managers, admins] = await Promise.all([
-        this.userRepo.list({ role: 'manager', status: 'active', page: 1, limit: 100 }),
-        this.userRepo.list({ role: 'admin', status: 'active', page: 1, limit: 100 }),
-      ]);
-      for (const u of [...managers.items, ...admins.items]) {
-        ids.add(u.id);
+      const agents = await this.userRepo.findAllActiveAgents();
+      for (const user of agents) {
+        if (user.status === 'active' && (user.role === 'manager' || user.role === 'admin'))
+          ids.add(user.id);
       }
     }
 

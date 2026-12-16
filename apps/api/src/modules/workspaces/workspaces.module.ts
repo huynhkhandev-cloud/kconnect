@@ -1,3 +1,5 @@
+import { WORKSPACE_AGENTS } from '../../common/tenancy/workspace-agent.port';
+import { WorkspaceJobRunner } from '../../common/jobs/workspace-job-runner.service';
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TENANT_LOOKUP_PORT } from '../../common/tenancy/tenant-lookup.port';
@@ -38,7 +40,9 @@ import { WorkspacesController } from './presentation/workspaces.controller';
   ],
   controllers: [WorkspacesController, SignupController],
   providers: [
+    WorkspaceJobRunner,
     WorkspaceMongoRepository,
+    { provide: WORKSPACE_AGENTS, useExisting: WorkspaceMongoRepository },
     {
       provide: WORKSPACE_REPOSITORY,
       useExisting: WorkspaceMongoRepository,
@@ -50,6 +54,13 @@ import { WorkspacesController } from './presentation/workspaces.controller';
       useExisting: WorkspacesService,
     },
   ],
-  exports: [WORKSPACE_REPOSITORY, WorkspacesService, SignupService, TENANT_LOOKUP_PORT],
+  exports: [
+    WORKSPACE_AGENTS,
+    WorkspaceJobRunner,
+    WORKSPACE_REPOSITORY,
+    WorkspacesService,
+    SignupService,
+    TENANT_LOOKUP_PORT,
+  ],
 })
 export class WorkspacesModule {}

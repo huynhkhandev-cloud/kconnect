@@ -1,4 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import {
+  WORKSPACE_AGENTS,
+  type WorkspaceAgentStore,
+  type AgentMembership,
+} from '../../../common/tenancy/workspace-agent.port';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { UserAvailability } from '@kconnect/shared';
 import { Model, trusted, Types } from 'mongoose';
@@ -37,6 +43,7 @@ export class UserMongoRepository implements UserRepository {
   constructor(
     @InjectModel(UserDocument.name)
     private readonly model: Model<HydratedUserDocument>,
+    @Inject(WORKSPACE_AGENTS) private readonly agents: WorkspaceAgentStore,
   ) {}
 
   async create(input: CreateUserRecordInput): Promise<UserEntity> {
@@ -271,6 +278,29 @@ export class UserMongoRepository implements UserRepository {
     return doc ? mapUserDocumentToEntity(doc) : null;
   }
 
+  private asAgent(user: UserEntity, member: AgentMembership): UserEntity {
+    return {
+      ...user,
+      role: member.role === 'owner' ? 'admin' : member.role,
+      availability: member.availability,
+      openTicketCount: member.openTicketCount,
+      maxConcurrentTickets: member.maxConcurrentTickets,
+      lastAssignedAt: member.lastAssignedAt,
+      skills: member.skills,
+      languages: member.languages,
+    };
+  }
+
+  private async workspaceAgents(workspaceId: string, ids?: string[], availableOnly = false) {
+    const members = await this.agents.listAgents(workspaceId, ids, availableOnly);
+    const users = await this.findByIds(members.map((m) => m.userId));
+    const active = new Map(users.filter((u) => u.status === 'active').map((u) => [u.id, u]));
+    return members.flatMap((member) => {
+      const user = active.get(member.userId);
+      return user ? [this.asAgent(user, member)] : [];
+    });
+  }
+
   async updateAvailability(
     id: string,
     availability: UserAvailability,
@@ -278,6 +308,13 @@ export class UserMongoRepository implements UserRepository {
   ): Promise<UserEntity | null> {
     if (!isValidObjectId(id)) {
       return null;
+    }
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) {
+      const user = await this.findById(id);
+      if (!user) return null;
+      const member = await this.agents.setAgentAvailability(workspaceId, id, availability);
+      return member ? { ...this.asAgent(user, member), availabilityChangedAt: now } : null;
     }
     const doc = await this.model
       .findOneAndUpdate(
@@ -300,6 +337,8 @@ export class UserMongoRepository implements UserRepository {
     if (!isValidObjectId(id) || delta === 0) {
       return;
     }
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) return this.agents.updateAgentLoad(workspaceId, id, { delta, assignedAt });
     const setStage: Record<string, unknown> = {
       open_ticket_count: {
         $max: [0, { $add: [{ $ifNull: ['$open_ticket_count', 0] }, delta] }],
@@ -316,6 +355,8 @@ export class UserMongoRepository implements UserRepository {
   }
 
   async findEligibleAgents(userIds: string[]): Promise<UserEntity[]> {
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) return this.workspaceAgents(workspaceId, userIds, true);
     const validIds = userIds.filter(isValidObjectId).map((id) => new Types.ObjectId(id));
     if (validIds.length === 0) {
       return [];
@@ -336,6 +377,19 @@ export class UserMongoRepository implements UserRepository {
     now: Date,
     options?: { ignorePresenceAndCapacity?: boolean },
   ): Promise<UserEntity | null> {
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) {
+      const users = (await this.findByIds(userIds)).filter((user) => user.status === 'active');
+      const member = await this.agents.reserveAgent(
+        workspaceId,
+        users.map((user) => user.id),
+        now,
+        options?.ignorePresenceAndCapacity === true,
+      );
+      if (!member) return null;
+      const user = users.find((item) => item.id === member.userId);
+      return user ? this.asAgent(user, member) : null;
+    }
     const validIds = userIds.filter(isValidObjectId).map((id) => new Types.ObjectId(id));
     if (validIds.length === 0) {
       return null;
@@ -370,6 +424,7 @@ export class UserMongoRepository implements UserRepository {
   }
 
   async reserveSpecificAgent(userId: string, now: Date): Promise<UserEntity | null> {
+    if (TenantContext.get()) return this.reserveLeastLoadedAgent([userId], now);
     if (!isValidObjectId(userId)) {
       return null;
     }
@@ -392,7 +447,10 @@ export class UserMongoRepository implements UserRepository {
     return doc ? mapUserDocumentToEntity(doc) : null;
   }
 
-  async findAllActiveAgents(): Promise<UserEntity[]> {
+  async findAllActiveAgents(ids?: string[]): Promise<UserEntity[]> {
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) return this.workspaceAgents(workspaceId, ids);
+    if (ids) return this.findByIds(ids);
     const docs = await this.model.find(applySoftDeleteFilter({})).exec();
     return docs.map(mapUserDocumentToEntity);
   }
@@ -401,6 +459,8 @@ export class UserMongoRepository implements UserRepository {
     if (!isValidObjectId(id)) {
       return;
     }
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) return this.agents.updateAgentLoad(workspaceId, id, { count });
     await this.model
       .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(id) }), {
         $set: { open_ticket_count: Math.max(0, count) },

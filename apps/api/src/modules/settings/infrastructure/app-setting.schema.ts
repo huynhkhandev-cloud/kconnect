@@ -24,4 +24,7 @@ export class AppSetting {
 
 export const AppSettingSchema = SchemaFactory.createForClass(AppSetting);
 
-AppSettingSchema.index({ key: 1 }, { name: 'uq_app_settings_key', unique: true });
+AppSettingSchema.index(
+  { workspace_id: 1, key: 1 },
+  { name: 'uq_ws_app_settings_key', unique: true },
+);

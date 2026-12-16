@@ -1,3 +1,8 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import {
+  TENANT_LOOKUP_PORT,
+  type TenantLookupPort,
+} from '../../../common/tenancy/tenant-lookup.port';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -39,6 +44,7 @@ export class NotificationsService {
     @Inject(NOTIFICATION_REPOSITORY)
     private readonly repo: NotificationRepository,
     private readonly events: EventEmitter2,
+    @Inject(TENANT_LOOKUP_PORT) private readonly tenants: TenantLookupPort,
     @Optional()
     @Inject(NOTIFICATION_PREFERENCE_REPOSITORY)
     private readonly prefRepo?: NotificationPreferenceRepository,
@@ -49,6 +55,11 @@ export class NotificationsService {
     type: NotificationType,
     channel: NotificationChannel,
   ): Promise<boolean> {
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) {
+      const member = await this.tenants.findActiveMembership(workspaceId, userId);
+      if (member?.status !== 'active' || member.workspaceStatus === 'deleted') return false;
+    }
     if (!this.prefRepo) {
       return DEFAULT_NOTIFICATION_PREFERENCES[type][channel];
     }

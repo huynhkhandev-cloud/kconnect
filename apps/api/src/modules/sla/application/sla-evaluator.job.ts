@@ -1,7 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { WorkspaceJobRunner } from '../../../common/jobs/workspace-job-runner.service';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '../../../common/config/app-config.service';
-import { JOB_LOCK_PORT, type JobLockPort } from '../../../common/jobs/job-lock.port';
 import { SlaEngineService } from './sla-engine.service';
 
 const JOB_NAME = 'sla_evaluator';
@@ -20,12 +19,10 @@ export interface SlaEvaluatorReport {
 @Injectable()
 export class SlaEvaluatorJob implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SlaEvaluatorJob.name);
-  private readonly ownerId = `worker-${process.pid}-${randomUUID()}`;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
 
   constructor(
-    @Inject(JOB_LOCK_PORT)
-    private readonly jobLocks: JobLockPort,
+    private readonly jobs: WorkspaceJobRunner,
     private readonly engine: SlaEngineService,
     private readonly config: AppConfigService,
   ) {}
@@ -50,21 +47,15 @@ export class SlaEvaluatorJob implements OnModuleInit, OnModuleDestroy {
   }
 
   async runOnce(now = new Date()): Promise<SlaEvaluatorReport> {
-    const acquired = await this.jobLocks.acquire(JOB_NAME, this.ownerId, LOCK_TTL_MS, now);
-    if (!acquired) {
-      return {
-        skippedDueToLock: true,
-        scanned: 0,
-        saturated: false,
-        atRiskCount: 0,
-        breachedCount: 0,
-      };
-    }
-    try {
-      const result = await this.engine.evaluateDueTickets(now, BATCH_LIMIT);
-      return { skippedDueToLock: false, ...result };
-    } finally {
-      await this.jobLocks.release(JOB_NAME, this.ownerId);
-    }
+    const results = await this.jobs.run(JOB_NAME, LOCK_TTL_MS, () =>
+      this.engine.evaluateDueTickets(now, BATCH_LIMIT),
+    );
+    return {
+      skippedDueToLock: results.length === 0,
+      scanned: results.reduce((sum, item) => sum + item.scanned, 0),
+      saturated: results.some((item) => item.saturated),
+      atRiskCount: results.reduce((sum, item) => sum + item.atRiskCount, 0),
+      breachedCount: results.reduce((sum, item) => sum + item.breachedCount, 0),
+    };
   }
 }

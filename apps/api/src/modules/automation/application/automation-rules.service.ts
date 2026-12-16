@@ -1,3 +1,4 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
@@ -37,7 +38,7 @@ import { ActionExecutorsService } from './action-executors.service';
 
 @Injectable()
 export class AutomationRulesService {
-  private readonly triggerCache = new Map<AutomationTrigger, AutomationRuleEntity[]>();
+  private readonly triggerCache = new Map<string, AutomationRuleEntity[]>();
 
   constructor(
     @Inject(AUTOMATION_RULE_REPOSITORY)
@@ -61,12 +62,13 @@ export class AutomationRulesService {
   }
 
   async getActiveRulesForTrigger(trigger: AutomationTrigger): Promise<AutomationRuleEntity[]> {
-    const cached = this.triggerCache.get(trigger);
+    const key = (TenantContext.get()?.workspaceId ?? 'legacy') + ':' + trigger;
+    const cached = this.triggerCache.get(key);
     if (cached) {
       return cached;
     }
     const loaded = await this.ruleRepo.findAll({ trigger, activeOnly: true });
-    this.triggerCache.set(trigger, loaded);
+    this.triggerCache.set(key, loaded);
     return loaded;
   }
 

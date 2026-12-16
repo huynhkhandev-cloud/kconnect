@@ -1,3 +1,5 @@
+import { TenantContext } from '../../common/tenancy/tenant-context.util';
+import { WorkspaceJobRunner } from '../../common/jobs/workspace-job-runner.service';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { JOB_LOCK_PORT, type JobLockPort } from '../../common/jobs/job-lock.port';
@@ -10,7 +12,6 @@ import type {
 @Injectable()
 export class InProcessJobSchedulerAdapter implements JobSchedulerPort, OnModuleDestroy {
   private readonly logger = new Logger(InProcessJobSchedulerAdapter.name);
-  private readonly ownerId = `scheduler-${randomUUID()}`;
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly workers = new Map<string, JobProcessor<Record<string, unknown>>>();
   private readonly seenJobIds = new Set<string>();
@@ -19,6 +20,7 @@ export class InProcessJobSchedulerAdapter implements JobSchedulerPort, OnModuleD
     @Optional()
     @Inject(JOB_LOCK_PORT)
     private readonly jobLock?: JobLockPort,
+    @Optional() private readonly jobs?: WorkspaceJobRunner,
   ) {}
 
   getDriverName(): 'in_process' {
@@ -46,7 +48,7 @@ export class InProcessJobSchedulerAdapter implements JobSchedulerPort, OnModuleD
     payload: TPayload,
     options?: EnqueueJobOptions,
   ): Promise<{ enqueued: boolean; jobId: string }> {
-    const dedupeKey = `${queueName}:${jobId}`;
+    const dedupeKey = `${TenantContext.get()?.workspaceId ?? 'legacy'}:${queueName}:${jobId}`;
     if (this.seenJobIds.has(dedupeKey)) {
       return { enqueued: false, jobId };
     }
@@ -109,8 +111,17 @@ export class InProcessJobSchedulerAdapter implements JobSchedulerPort, OnModuleD
     ttlMs: number,
     handler: () => Promise<void>,
   ): Promise<void> {
+    if (this.jobs) {
+      try {
+        await this.jobs.run(jobName, ttlMs, handler);
+      } catch (err) {
+        this.logger.error({ err, jobName }, 'Recurring scheduled job failed');
+      }
+      return;
+    }
+    const ownerId = randomUUID();
     if (this.jobLock) {
-      const acquired = await this.jobLock.acquire(jobName, this.ownerId, ttlMs);
+      const acquired = await this.jobLock.acquire(jobName, ownerId, ttlMs);
       if (!acquired) return;
     }
     try {
@@ -119,7 +130,7 @@ export class InProcessJobSchedulerAdapter implements JobSchedulerPort, OnModuleD
       this.logger.error({ err, jobName }, 'Recurring scheduled job failed');
     } finally {
       if (this.jobLock) {
-        await this.jobLock.release(jobName, this.ownerId);
+        await this.jobLock.release(jobName, ownerId);
       }
     }
   }

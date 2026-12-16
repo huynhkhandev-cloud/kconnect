@@ -22,6 +22,6 @@ export class NotificationPreference {
 export const NotificationPreferenceSchema = SchemaFactory.createForClass(NotificationPreference);
 
 NotificationPreferenceSchema.index(
-  { user_id: 1 },
-  { name: 'uq_notification_preferences_user_id', unique: true },
+  { workspace_id: 1, user_id: 1 },
+  { name: 'uq_ws_notification_preferences_user_id', unique: true },
 );

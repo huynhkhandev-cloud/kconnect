@@ -1,4 +1,5 @@
 /* eslint-disable no-restricted-syntax -- legacy cross-collection privacy ops; tracked for S6.3 tenant-scoped refactor */
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { Injectable } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type {
@@ -23,6 +24,11 @@ import type {
   RetentionSweepInput,
   RetentionSweepSummary,
 } from '../domain/privacy.repository';
+
+function tenantFilter() {
+  const id = TenantContext.get()?.workspaceId;
+  return id ? { workspace_id: new Types.ObjectId(id) } : {};
+}
 
 interface RawContactDoc {
   _id: Types.ObjectId;
@@ -113,12 +119,12 @@ export class PrivacyMongoRepository implements PrivacyRepository {
 
     const contact = await db
       .collection<RawContactDoc>('contacts')
-      .findOne({ _id: oid, deleted_at: null });
+      .findOne({ ...tenantFilter(), _id: oid, deleted_at: null });
     if (!contact) return null;
 
     const tickets = await db
       .collection<RawTicketDoc>('tickets')
-      .find({ contact_id: oid, deleted_at: null })
+      .find({ ...tenantFilter(), contact_id: oid, deleted_at: null })
       .sort({ created_at: 1 })
       .toArray();
     const ticketIds = tickets.map((t) => t._id);
@@ -127,13 +133,19 @@ export class PrivacyMongoRepository implements PrivacyRepository {
       ticketIds.length > 0
         ? db
             .collection<RawMessageDoc>('ticket_messages')
-            .find({ ticket_id: { $in: ticketIds }, is_internal: false, deleted_at: null })
+            .find({
+              ...tenantFilter(),
+              ticket_id: { $in: ticketIds },
+              is_internal: false,
+              deleted_at: null,
+            })
             .sort({ created_at: 1 })
             .toArray()
         : Promise.resolve([]),
       db
         .collection<RawAttachmentDoc>('attachments')
         .find({
+          ...tenantFilter(),
           deleted_at: null,
           $or: [
             ...(ticketIds.length > 0 ? [{ ticket_id: { $in: ticketIds } }] : []),
@@ -144,7 +156,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
         .toArray(),
       db
         .collection<RawCsatDoc>('csat_responses')
-        .find({ contact_id: oid })
+        .find({ ...tenantFilter(), contact_id: oid })
         .sort({ submitted_at: 1 })
         .toArray(),
     ]);
@@ -221,12 +233,12 @@ export class PrivacyMongoRepository implements PrivacyRepository {
 
     const contact = await db
       .collection<RawContactDoc>('contacts')
-      .findOne({ _id: oid, deleted_at: null });
+      .findOne({ ...tenantFilter(), _id: oid, deleted_at: null });
     if (!contact) return null;
 
     // 1. Anonymize contact record while preserving _id & aggregate ticket_count
     await db.collection('contacts').updateOne(
-      { _id: oid },
+      { ...tenantFilter(), _id: oid },
       {
         $set: {
           name: ANONYMIZED_CONTACT_NAME,
@@ -254,13 +266,13 @@ export class PrivacyMongoRepository implements PrivacyRepository {
     // 2. Find all tickets belonging to contact and strip PII while keeping aggregate reporting metrics
     const tickets = await db
       .collection<{ _id: Types.ObjectId }>('tickets')
-      .find({ contact_id: oid }, { projection: { _id: 1 } })
+      .find({ ...tenantFilter(), contact_id: oid }, { projection: { _id: 1 } })
       .toArray();
     const ticketIds = tickets.map((t) => t._id);
 
     if (ticketIds.length > 0) {
       await db.collection('tickets').updateMany(
-        { _id: { $in: ticketIds } },
+        { ...tenantFilter(), _id: { $in: ticketIds } },
         {
           $set: {
             subject: REDACTED_SUBJECT,
@@ -286,6 +298,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
     if (ticketIds.length > 0) {
       const msgResult = await db.collection('ticket_messages').updateMany(
         {
+          ...tenantFilter(),
           ticket_id: { $in: ticketIds },
           deleted_at: null,
           content: { $ne: REDACTED_MESSAGE_CONTENT },
@@ -305,6 +318,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
 
     // 4. Mark all attachments linked to these tickets or uploaded by this contact as deleted
     const attachmentFilter = {
+      ...tenantFilter(),
       deleted_at: null,
       $or: [
         ...(ticketIds.length > 0 ? [{ ticket_id: { $in: ticketIds } }] : []),
@@ -318,7 +332,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
 
     if (attachments.length > 0) {
       await db.collection('attachments').updateMany(
-        { _id: { $in: attachments.map((a) => a._id) } },
+        { ...tenantFilter(), _id: { $in: attachments.map((a) => a._id) } },
         {
           $set: {
             original_name: 'redacted',
@@ -333,7 +347,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
     const csatResult = await db
       .collection('csat_responses')
       .updateMany(
-        { contact_id: oid, comment: { $type: 'string', $ne: '' } },
+        { ...tenantFilter(), contact_id: oid, comment: { $type: 'string', $ne: '' } },
         { $set: { comment: null, updated_at: now } },
       );
 
@@ -356,6 +370,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
       .collection<{ _id: Types.ObjectId }>('tickets')
       .find(
         {
+          ...tenantFilter(),
           status: 'closed',
           closed_at: { $lte: input.ticketCutoff },
           deleted_at: null,
@@ -372,6 +387,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
     if (expiredTicketIds.length > 0) {
       const msgRes = await db.collection('ticket_messages').updateMany(
         {
+          ...tenantFilter(),
           ticket_id: { $in: expiredTicketIds },
           deleted_at: null,
           content: { $nin: [RETENTION_REDACTED_CONTENT, REDACTED_MESSAGE_CONTENT] },
@@ -390,6 +406,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
 
       const ticketRes = await db.collection('tickets').updateMany(
         {
+          ...tenantFilter(),
           _id: { $in: expiredTicketIds },
           last_message_preview: { $nin: [RETENTION_REDACTED_CONTENT, REDACTED_MESSAGE_CONTENT] },
         },
@@ -414,7 +431,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
       const expiredAttachments = await db
         .collection<{ _id: Types.ObjectId; storage_path: string }>('attachments')
         .find(
-          { ticket_id: { $in: expiredTicketIds }, deleted_at: null },
+          { ...tenantFilter(), ticket_id: { $in: expiredTicketIds }, deleted_at: null },
           { projection: { _id: 1, storage_path: 1 } },
         )
         .toArray();
@@ -422,7 +439,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
         await db
           .collection('attachments')
           .updateMany(
-            { _id: { $in: expiredAttachments.map((a) => a._id) } },
+            { ...tenantFilter(), _id: { $in: expiredAttachments.map((a) => a._id) } },
             { $set: { original_name: 'redacted', deleted_at: input.now, updated_at: input.now } },
           );
         attachments = expiredAttachments.map((a) => ({
@@ -434,6 +451,7 @@ export class PrivacyMongoRepository implements PrivacyRepository {
 
     // 2. Purge anonymous visitors with zero tickets inactive past anonContactCutoff
     const anonResult = await db.collection('contacts').deleteMany({
+      ...tenantFilter(),
       email: null,
       external_id: null,
       phone: null,
@@ -445,10 +463,10 @@ export class PrivacyMongoRepository implements PrivacyRepository {
     const [notifResult, runsResult] = await Promise.all([
       db
         .collection('notifications')
-        .deleteMany({ created_at: { $lte: input.notificationsCutoff } }),
+        .deleteMany({ ...tenantFilter(), created_at: { $lte: input.notificationsCutoff } }),
       db
         .collection('automation_runs')
-        .deleteMany({ created_at: { $lte: input.automationRunsCutoff } }),
+        .deleteMany({ ...tenantFilter(), created_at: { $lte: input.automationRunsCutoff } }),
     ]);
 
     return {

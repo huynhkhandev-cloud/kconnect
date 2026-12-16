@@ -54,6 +54,17 @@ export class DatabaseJobLockAdapter implements JobLockPort {
     }
   }
 
+  async renew(jobName: string, ownerId: string, ttlMs: number): Promise<boolean> {
+    const now = new Date();
+    const result = await this.connection
+      .collection<JobLockRawDoc>('job_locks')
+      .updateOne(
+        { _id: resolveScopedJobLockKey(jobName), locked_by: ownerId, locked_until: { $gt: now } },
+        { $set: { locked_until: new Date(now.getTime() + ttlMs) } },
+      );
+    return result.matchedCount === 1;
+  }
+
   async release(jobName: string, ownerId: string): Promise<void> {
     const lockKey = resolveScopedJobLockKey(jobName);
     const col = this.connection.collection<JobLockRawDoc>('job_locks');

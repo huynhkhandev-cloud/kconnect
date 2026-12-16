@@ -1,3 +1,4 @@
+import { TenantContext, runInWorkspaceJob } from '../../common/tenancy/tenant-context.util';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
@@ -144,5 +145,35 @@ describe('T4.9.2 JobScheduler (in-process & BullMQ) + Persistent Domain Event Ou
     await bull.enqueueOnce('outbox', 'evt_99', { ok: true }, { attempts: 5 });
     expect(added).toEqual([{ queue: 'outbox', prefix: 'kconnect:prod:', jobId: 'evt_99' }]);
     await bull.close();
+  });
+  it('keeps scoped job ids independent across both scheduler drivers and restores the worker context', async () => {
+    const queued: { id?: string; data: unknown }[] = [];
+    let worker!: (job: { id?: string; data: unknown }) => Promise<void>;
+    const close = () => Promise.resolve();
+    const bull = new BullMqJobSchedulerAdapter('test:', {
+      createQueue: () => ({
+        add: (_name, data, options) => Promise.resolve(queued.push({ id: options?.jobId, data })),
+        close,
+      }),
+      createWorker: (_name, _prefix, handler) => {
+        worker = handler;
+        return { close };
+      },
+    });
+    const inProcess = new InProcessJobSchedulerAdapter();
+    for (const driver of [inProcess, bull]) {
+      const visits: string[] = [];
+      driver.registerWorker<{ text: string }>('mail', (job) => {
+        visits.push([TenantContext.requireWorkspaceId(), job.id, job.payload.text].join('/'));
+        return Promise.resolve();
+      });
+      for (const id of ['first', 'second'])
+        await runInWorkspaceJob(id, () => driver.enqueueOnce('mail', 'shared', { text: 'body' }));
+      for (const job of queued) await worker(job);
+      expect(visits).toEqual(['first/shared/body', 'second/shared/body']);
+      expect(TenantContext.get()).toBeUndefined();
+      await driver.close();
+    }
+    expect(queued[0]?.id).not.toEqual(queued[1]?.id);
   });
 });

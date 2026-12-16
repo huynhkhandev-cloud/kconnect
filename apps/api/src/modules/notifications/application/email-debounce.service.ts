@@ -1,3 +1,6 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import { emailChannelConfigSchema } from '@kconnect/shared';
+import { ChannelsService } from '../../channels';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { SupportedLocale } from '@kconnect/shared';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
@@ -29,11 +32,25 @@ export class EmailDebounceService {
   constructor(
     @Inject(MAIL_PORT)
     private readonly mailPort: MailPort,
+    private readonly channels?: ChannelsService,
   ) {}
+
+  private async sender() {
+    if (!TenantContext.get() || !this.channels) return {};
+    const channels = await this.channels.listChannels({ type: 'email', is_active: true });
+    for (const channel of channels) {
+      const config = emailChannelConfigSchema.safeParse(
+        this.channels.decryptChannelConfig(channel),
+      );
+      if (config.success)
+        return { from: config.data.outbound_from, replyTo: config.data.inbound_address };
+    }
+    return {};
+  }
 
   async dispatchIfAllowed(input: DebouncedEmailDispatchInput): Promise<boolean> {
     const now = input.now ?? Date.now();
-    const key = `${input.recipientEmail.toLowerCase()}:${input.ticketId}`;
+    const key = `${TenantContext.get()?.workspaceId ?? 'legacy'}:${input.recipientEmail.toLowerCase()}:${input.ticketId}`;
     const prev = this.lastSentAt.get(key);
 
     if (prev !== undefined && now - prev < EMAIL_DEBOUNCE_WINDOW_MS) {
@@ -54,6 +71,7 @@ export class EmailDebounceService {
     const rendered = renderNotificationEmail(input.template, input.locale, input.vars);
     try {
       await this.mailPort.send({
+        ...(await this.sender()),
         to: input.recipientEmail,
         subject: rendered.subject,
         text: rendered.text,
@@ -61,6 +79,7 @@ export class EmailDebounceService {
       });
       return true;
     } catch (err) {
+      if (this.lastSentAt.get(key) === now) this.lastSentAt.delete(key);
       this.logger.warn(
         { err, to: input.recipientEmail, ticket_id: input.ticketId },
         'Failed to deliver debounced notification email',

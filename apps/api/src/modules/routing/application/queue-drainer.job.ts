@@ -1,7 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { WorkspaceJobRunner } from '../../../common/jobs/workspace-job-runner.service';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '../../../common/config/app-config.service';
-import { JOB_LOCK_PORT, type JobLockPort } from '../../../common/jobs/job-lock.port';
 import { RoutingOrchestratorService } from './routing-orchestrator.service';
 
 const JOB_NAME = 'routing_queue_drainer';
@@ -17,12 +16,10 @@ export interface QueueDrainReport {
 @Injectable()
 export class QueueDrainerJob implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(QueueDrainerJob.name);
-  private readonly ownerId = `worker-${process.pid}-${randomUUID()}`;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
 
   constructor(
-    @Inject(JOB_LOCK_PORT)
-    private readonly jobLocks: JobLockPort,
+    private readonly jobs: WorkspaceJobRunner,
     private readonly orchestrator: RoutingOrchestratorService,
     private readonly config: AppConfigService,
   ) {}
@@ -47,19 +44,13 @@ export class QueueDrainerJob implements OnModuleInit, OnModuleDestroy {
   }
 
   async runOnce(now = new Date()): Promise<QueueDrainReport> {
-    const acquired = await this.jobLocks.acquire(JOB_NAME, this.ownerId, LOCK_TTL_MS, now);
-    if (!acquired) {
-      return { skippedDueToLock: true, assignedCount: 0, fallbackCount: 0 };
-    }
-    try {
-      const result = await this.orchestrator.drainAllQueues(now);
-      return {
-        skippedDueToLock: false,
-        assignedCount: result.assignedCount,
-        fallbackCount: result.fallbackCount,
-      };
-    } finally {
-      await this.jobLocks.release(JOB_NAME, this.ownerId);
-    }
+    const results = await this.jobs.run(JOB_NAME, LOCK_TTL_MS, () =>
+      this.orchestrator.drainAllQueues(now),
+    );
+    return {
+      skippedDueToLock: results.length === 0,
+      assignedCount: results.reduce((sum, item) => sum + item.assignedCount, 0),
+      fallbackCount: results.reduce((sum, item) => sum + item.fallbackCount, 0),
+    };
   }
 }

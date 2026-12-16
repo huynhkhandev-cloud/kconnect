@@ -1,7 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { WorkspaceJobRunner } from '../../../common/jobs/workspace-job-runner.service';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '../../../common/config/app-config.service';
-import { JOB_LOCK_PORT, type JobLockPort } from '../../../common/jobs/job-lock.port';
 import { TICKET_REPOSITORY, type TicketRepository } from '../../tickets';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
 
@@ -24,12 +23,10 @@ export interface LoadReconcilerReport {
 @Injectable()
 export class LoadReconcilerJob implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LoadReconcilerJob.name);
-  private readonly ownerId = `worker-${process.pid}-${randomUUID()}`;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
 
   constructor(
-    @Inject(JOB_LOCK_PORT)
-    private readonly jobLocks: JobLockPort,
+    private readonly jobs: WorkspaceJobRunner,
     @Inject(USER_REPOSITORY)
     private readonly userRepo: UserRepository,
     @Inject(TICKET_REPOSITORY)
@@ -56,44 +53,44 @@ export class LoadReconcilerJob implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async runOnce(now = new Date()): Promise<LoadReconcilerReport> {
-    const acquired = await this.jobLocks.acquire(JOB_NAME, this.ownerId, LOCK_TTL_MS, now);
-    if (!acquired) {
-      return { skippedDueToLock: true, checkedUsers: 0, drifts: [] };
-    }
-    try {
-      const [users, actualCounts] = await Promise.all([
-        this.userRepo.findAllActiveAgents(),
-        this.ticketRepo.countActiveTicketsByAssignee(),
-      ]);
+  async runOnce(_now = new Date()): Promise<LoadReconcilerReport> {
+    const results = await this.jobs.run(JOB_NAME, LOCK_TTL_MS, () => this.reconcile());
+    return {
+      skippedDueToLock: results.length === 0,
+      checkedUsers: results.reduce((sum, item) => sum + item.checkedUsers, 0),
+      drifts: results.flatMap((item) => item.drifts),
+    };
+  }
 
-      const drifts: LoadDriftEntry[] = [];
-      for (const user of users) {
-        const actual = actualCounts.get(user.id) ?? 0;
-        if (user.openTicketCount !== actual) {
-          drifts.push({
-            userId: user.id,
-            storedCount: user.openTicketCount,
-            actualCount: actual,
-          });
-          await this.userRepo.setOpenTicketCount(user.id, actual);
-        }
+  private async reconcile() {
+    const [users, actualCounts] = await Promise.all([
+      this.userRepo.findAllActiveAgents(),
+      this.ticketRepo.countActiveTicketsByAssignee(),
+    ]);
+
+    const drifts: LoadDriftEntry[] = [];
+    for (const user of users) {
+      const actual = actualCounts.get(user.id) ?? 0;
+      if (user.openTicketCount !== actual) {
+        drifts.push({
+          userId: user.id,
+          storedCount: user.openTicketCount,
+          actualCount: actual,
+        });
+        await this.userRepo.setOpenTicketCount(user.id, actual);
       }
-
-      if (drifts.length > 0) {
-        this.logger.warn(
-          { drift_count: drifts.length, drifts },
-          'Load reconciler detected and healed open_ticket_count drift',
-        );
-      }
-
-      return {
-        skippedDueToLock: false,
-        checkedUsers: users.length,
-        drifts,
-      };
-    } finally {
-      await this.jobLocks.release(JOB_NAME, this.ownerId);
     }
+
+    if (drifts.length > 0) {
+      this.logger.warn(
+        { drift_count: drifts.length, drifts },
+        'Load reconciler detected and healed open_ticket_count drift',
+      );
+    }
+
+    return {
+      checkedUsers: users.length,
+      drifts,
+    };
   }
 }

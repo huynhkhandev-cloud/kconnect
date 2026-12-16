@@ -750,11 +750,17 @@ export class TicketMongoRepository
         nextStatus === 'new' || nextStatus === 'open' || nextStatus === 'pending';
 
       if (isActiveStatus && previous.assigneeId !== input.assigneeId) {
-        // eslint-disable-next-line no-restricted-syntax -- tracked for S6.2/S6.3 workspace_members load counter refactor
-        const usersCol = this.connection.collection('users');
+        const workspaceId = TenantContext.get()?.workspaceId;
+        // Keep both load changes in the same Mongo transaction as the assignment.
+        // eslint-disable-next-line no-restricted-syntax -- atomic counter updates in this transaction
+        const usersCol = this.connection.collection(workspaceId ? 'workspace_members' : 'users');
+        const loadFilter = (userId: string) =>
+          workspaceId
+            ? { workspace_id: new Types.ObjectId(workspaceId), user_id: new Types.ObjectId(userId) }
+            : { _id: new Types.ObjectId(userId), deleted_at: null };
         if (previous.assigneeId && isValidObjectId(previous.assigneeId)) {
           await usersCol.updateOne(
-            { _id: new Types.ObjectId(previous.assigneeId), deleted_at: null },
+            loadFilter(previous.assigneeId),
             [
               {
                 $set: {
@@ -769,7 +775,7 @@ export class TicketMongoRepository
         }
         if (input.assigneeId && isValidObjectId(input.assigneeId)) {
           await usersCol.updateOne(
-            { _id: new Types.ObjectId(input.assigneeId), deleted_at: null },
+            loadFilter(input.assigneeId),
             [
               {
                 $set: {

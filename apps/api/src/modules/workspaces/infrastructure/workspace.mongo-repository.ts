@@ -1,3 +1,5 @@
+import type { UserAvailability } from '@kconnect/shared';
+import type { WorkspaceAgentStore } from '../../../common/tenancy/workspace-agent.port';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, trusted, Types } from 'mongoose';
@@ -106,7 +108,7 @@ function mapInvitation(doc: HydratedWorkspaceInvitationDocument): WorkspaceInvit
 }
 
 @Injectable()
-export class WorkspaceMongoRepository implements WorkspaceRepository {
+export class WorkspaceMongoRepository implements WorkspaceRepository, WorkspaceAgentStore {
   constructor(
     @InjectModel(WorkspaceDocument.name)
     private readonly workspaceModel: Model<HydratedWorkspaceDocument>,
@@ -390,6 +392,85 @@ export class WorkspaceMongoRepository implements WorkspaceRepository {
       })
       .exec();
     return doc ? mapMember(doc) : null;
+  }
+
+  private agentFilter(workspaceId: string, ids?: string[], availableOnly = false) {
+    const filter: Record<string, unknown> = {
+      workspace_id: new Types.ObjectId(workspaceId),
+      status: 'active',
+    };
+    if (ids)
+      filter.user_id = trusted({
+        $in: ids.filter(isValidObjectId).map((id) => new Types.ObjectId(id)),
+      });
+    if (availableOnly) {
+      filter.availability = 'online';
+      filter.$expr = trusted({ $lt: ['$open_ticket_count', '$max_concurrent_tickets'] });
+    }
+    return filter;
+  }
+
+  async listAgents(workspaceId: string, ids?: string[], availableOnly = false) {
+    const members = await this.memberModel
+      .find(this.agentFilter(workspaceId, ids, availableOnly))
+      .sort({ user_id: 1 })
+      .exec();
+    return members.map(mapMember);
+  }
+
+  async reserveAgent(workspaceId: string, ids: string[], now: Date, ignoreCapacity: boolean) {
+    const member = await this.memberModel
+      .findOneAndUpdate(
+        this.agentFilter(workspaceId, ids, !ignoreCapacity),
+        { $inc: { open_ticket_count: 1 }, $set: { last_assigned_at: now } },
+        {
+          sort: { open_ticket_count: 1, last_assigned_at: 1, user_id: 1 },
+          returnDocument: 'after',
+        },
+      )
+      .exec();
+    return member ? mapMember(member) : null;
+  }
+
+  async setAgentAvailability(workspaceId: string, id: string, availability: UserAvailability) {
+    const member = await this.memberModel
+      .findOneAndUpdate(
+        this.agentFilter(workspaceId, [id]),
+        { $set: { availability } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return member ? mapMember(member) : null;
+  }
+
+  async updateAgentLoad(
+    workspaceId: string,
+    id: string,
+    patch: { count: number } | { delta: number; assignedAt?: Date },
+  ) {
+    const filter = {
+      workspace_id: new Types.ObjectId(workspaceId),
+      user_id: new Types.ObjectId(id),
+    };
+    const load =
+      'count' in patch
+        ? Math.max(0, patch.count)
+        : { $max: [0, { $add: [{ $ifNull: ['$open_ticket_count', 0] }, patch.delta] }] };
+    const assignedAt = 'delta' in patch && patch.delta > 0 ? patch.assignedAt : undefined;
+    await this.memberModel
+      .updateOne(
+        filter,
+        [
+          {
+            $set: {
+              open_ticket_count: load,
+              ...(assignedAt ? { last_assigned_at: assignedAt } : {}),
+            },
+          },
+        ],
+        { updatePipeline: true },
+      )
+      .exec();
   }
 
   async findMemberByWorkspaceAndUser(

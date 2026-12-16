@@ -49,8 +49,8 @@ export type HydratedDomainEventOutboxDocument = HydratedDocument<DomainEventOutb
 export const DomainEventOutboxSchema = SchemaFactory.createForClass(DomainEventOutboxDocument);
 
 DomainEventOutboxSchema.index(
-  { event_id: 1 },
-  { name: 'uq_domain_event_outbox_event_id', unique: true },
+  { workspace_id: 1, event_id: 1 },
+  { name: 'uq_ws_domain_event_outbox_event_id', unique: true },
 );
 DomainEventOutboxSchema.index(
   { status: 1, next_attempt_at: 1 },

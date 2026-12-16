@@ -17,6 +17,7 @@ export interface ResolvedTenantMembership {
 }
 
 export interface TenantLookupPort {
+  forEachJobWorkspace(reason: string, work: (workspaceId: string) => Promise<void>): Promise<void>;
   hasOnlineMember(workspaceId: string, userIds?: string[]): Promise<boolean>;
   setMemberAvailability(
     workspaceId: string,

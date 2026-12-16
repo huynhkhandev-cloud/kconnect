@@ -43,7 +43,7 @@ export interface UserRepository {
     options?: { ignorePresenceAndCapacity?: boolean },
   ): Promise<UserEntity | null>;
   reserveSpecificAgent(userId: string, now: Date): Promise<UserEntity | null>;
-  findAllActiveAgents(): Promise<UserEntity[]>;
+  findAllActiveAgents(ids?: string[]): Promise<UserEntity[]>;
   setOpenTicketCount(id: string, count: number): Promise<void>;
   updateTwoFactor(id: string, patch: UpdateUserTwoFactorInput): Promise<UserEntity | null>;
   consumeRecoveryCodeHash(id: string, hash: string): Promise<boolean>;

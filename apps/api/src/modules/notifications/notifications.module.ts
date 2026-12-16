@@ -1,3 +1,4 @@
+import { ChannelsModule } from '../channels';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ContactsModule } from '../contacts';
@@ -23,6 +24,7 @@ import { NotificationsController } from './presentation/notifications.controller
     UsersModule,
     TicketsModule,
     ContactsModule,
+    ChannelsModule,
     RealtimeModule,
     MongooseModule.forFeature([
       { name: Notification.name, schema: NotificationSchema },

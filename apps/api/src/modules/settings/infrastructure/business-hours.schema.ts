@@ -58,6 +58,6 @@ export class BusinessHours {
 export const BusinessHoursSchema = SchemaFactory.createForClass(BusinessHours);
 
 BusinessHoursSchema.index(
-  { name: 1 },
-  { name: 'uq_business_hours_name', unique: true, collation: { locale: 'en', strength: 2 } },
+  { workspace_id: 1, name: 1 },
+  { name: 'uq_ws_business_hours_name', unique: true, collation: { locale: 'en', strength: 2 } },
 );

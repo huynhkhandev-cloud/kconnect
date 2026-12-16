@@ -24,7 +24,6 @@ export interface AttachmentHousekeepingReport {
 @Injectable()
 export class AttachmentHousekeepingJob implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AttachmentHousekeepingJob.name);
-  private readonly ownerId = `worker-${process.pid}-${randomUUID()}`;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -58,7 +57,8 @@ export class AttachmentHousekeepingJob implements OnModuleInit, OnModuleDestroy 
   }
 
   async runOnce(now = new Date()): Promise<AttachmentHousekeepingReport> {
-    const acquired = await this.jobLocks.acquire(JOB_NAME, this.ownerId, LOCK_TTL_MS, now);
+    const ownerId = randomUUID();
+    const acquired = await this.jobLocks.acquire(JOB_NAME, ownerId, LOCK_TTL_MS, now);
     if (!acquired) {
       return {
         skippedDueToLock: true,
@@ -122,7 +122,7 @@ export class AttachmentHousekeepingJob implements OnModuleInit, OnModuleDestroy 
         diskAlertTriggered,
       };
     } finally {
-      await this.jobLocks.release(JOB_NAME, this.ownerId);
+      await this.jobLocks.release(JOB_NAME, ownerId);
     }
   }
 }

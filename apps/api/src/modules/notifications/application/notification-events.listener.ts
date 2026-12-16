@@ -37,6 +37,11 @@ export class NotificationEventsListener {
     private readonly realtimeEmitter?: RealtimeEmitterPort,
   ) {}
 
+  private async agent(id: string) {
+    const [user] = await this.userRepo.findAllActiveAgents([id]);
+    return user;
+  }
+
   @OnEvent(DOMAIN_EVENTS.TICKET_ASSIGNED)
   async handleTicketAssigned(event: TicketAssignedEvent): Promise<void> {
     if (!event.assigneeId || event.assigneeId === event.actorId) {
@@ -45,8 +50,8 @@ export class NotificationEventsListener {
 
     try {
       const [assignee, actor, ticket] = await Promise.all([
-        this.userRepo.findById(event.assigneeId),
-        event.actorId ? this.userRepo.findById(event.actorId) : Promise.resolve(null),
+        this.agent(event.assigneeId),
+        event.actorId ? this.agent(event.actorId) : Promise.resolve(null),
         this.ticketRepo.findById(event.ticketId),
       ]);
       if (!assignee || assignee.status !== 'active') {
@@ -102,13 +107,11 @@ export class NotificationEventsListener {
       // 1. Mention notifications (internal notes / agent messages)
       if (event.mentionUserIds.length > 0) {
         const sender =
-          event.senderType === 'agent' && event.senderId
-            ? await this.userRepo.findById(event.senderId)
-            : null;
+          event.senderType === 'agent' && event.senderId ? await this.agent(event.senderId) : null;
         const uniqueMentionIds = Array.from(
           new Set(event.mentionUserIds.filter((uid) => uid !== event.senderId)),
         );
-        const mentionedUsers = await this.userRepo.findByIds(uniqueMentionIds);
+        const mentionedUsers = await this.userRepo.findAllActiveAgents(uniqueMentionIds);
 
         for (const mentioned of mentionedUsers) {
           if (mentioned.status !== 'active') continue;
@@ -148,7 +151,7 @@ export class NotificationEventsListener {
 
       // 2. Customer message -> notify assigned agent (+ email if offline)
       if (event.senderType === 'contact' && event.assigneeId) {
-        const assignee = await this.userRepo.findById(event.assigneeId);
+        const assignee = await this.agent(event.assigneeId);
         if (assignee && assignee.status === 'active') {
           await this.notificationsService.createForUser({
             userId: assignee.id,
@@ -249,20 +252,15 @@ export class NotificationEventsListener {
 
       // Managers notified on SLA breach (docs/08 §8)
       if (type === 'sla_breached') {
-        const managers = await this.userRepo.list({
-          role: 'manager',
-          status: 'active',
-          page: 1,
-          limit: 50,
-        });
-        for (const mgr of managers.items) {
-          recipientIds.add(mgr.id);
+        const agents = await this.userRepo.findAllActiveAgents();
+        for (const mgr of agents) {
+          if (mgr.role === 'manager' && mgr.status === 'active') recipientIds.add(mgr.id);
         }
       }
 
       if (recipientIds.size === 0) return;
 
-      const recipients = await this.userRepo.findByIds(Array.from(recipientIds));
+      const recipients = await this.userRepo.findAllActiveAgents(Array.from(recipientIds));
       const ticketUrl = `${this.config.get('DASHBOARD_URL')}/inbox/${event.ticketId}`;
 
       for (const user of recipients) {

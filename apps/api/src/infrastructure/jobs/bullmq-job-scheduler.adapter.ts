@@ -1,3 +1,4 @@
+import { TenantContext, runInWorkspaceJob } from '../../common/tenancy/tenant-context.util';
 import { Logger } from '@nestjs/common';
 import type {
   EnqueueJobOptions,
@@ -53,6 +54,7 @@ export class BullMqJobSchedulerAdapter implements JobSchedulerPort {
   }
 
   scheduleRecurring(jobName: string, intervalMs: number, handler: () => Promise<void>): void {
+    const workspaceId = TenantContext.get()?.workspaceId;
     const queue = this.getOrCreateQueue(`recurring_${jobName}`);
     this.registerWorker(`recurring_${jobName}`, async () => {
       await handler();
@@ -60,9 +62,11 @@ export class BullMqJobSchedulerAdapter implements JobSchedulerPort {
     void queue
       .add(
         jobName,
-        { recurring: true },
+        workspaceId
+          ? { workspaceId, scopedJobId: jobName, payload: { recurring: true } }
+          : { recurring: true },
         {
-          jobId: `repeat:${jobName}`,
+          jobId: workspaceId ? `repeat-${workspaceId}-${jobName}` : `repeat:${jobName}`,
           repeat: { every: intervalMs },
           removeOnComplete: true,
         },
@@ -78,12 +82,22 @@ export class BullMqJobSchedulerAdapter implements JobSchedulerPort {
   ): void {
     if (this.workers.has(queueName)) return;
     const worker = this.bindings.createWorker(queueName, this.keyPrefix, async (job) => {
-      await processor({
-        id: String(job.id ?? ''),
-        queue: queueName,
-        payload: job.data as TPayload,
-        attempt: (job.attemptsMade ?? 0) + 1,
-      });
+      const run = (id: string, payload: TPayload) =>
+        processor({ id, queue: queueName, payload, attempt: (job.attemptsMade ?? 0) + 1 });
+      const data = job.data as {
+        workspaceId?: string;
+        scopedJobId?: string;
+        payload: TPayload;
+      } | null;
+      const scopedJobId = data?.scopedJobId;
+      if (
+        data?.workspaceId &&
+        scopedJobId &&
+        (job.id?.startsWith('ws-' + data.workspaceId + '-') || queueName.startsWith('recurring_'))
+      ) {
+        return runInWorkspaceJob(data.workspaceId, () => run(scopedJobId, data.payload));
+      }
+      await run(String(job.id ?? ''), job.data as TPayload);
     });
     this.workers.set(queueName, worker);
   }
@@ -95,8 +109,10 @@ export class BullMqJobSchedulerAdapter implements JobSchedulerPort {
     options?: EnqueueJobOptions,
   ): Promise<{ enqueued: boolean; jobId: string }> {
     const queue = this.getOrCreateQueue(queueName);
-    await queue.add(queueName, payload, {
-      jobId,
+    const workspaceId = TenantContext.get()?.workspaceId;
+    const data = workspaceId ? { workspaceId, scopedJobId: jobId, payload } : payload;
+    await queue.add(queueName, data, {
+      jobId: workspaceId ? `ws-${workspaceId}-${jobId}` : jobId,
       ...(options?.delayMs ? { delay: options.delayMs } : {}),
       attempts: options?.attempts ?? 5,
       backoff: { type: 'exponential', delay: options?.backoffMs ?? 2_000 },

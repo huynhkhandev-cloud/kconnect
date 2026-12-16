@@ -1,3 +1,8 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import {
+  TENANT_LOOKUP_PORT,
+  type TenantLookupPort,
+} from '../../../common/tenancy/tenant-lookup.port';
 import {
   PLATFORM_POLICY,
   type PlatformPolicyPort,
@@ -56,6 +61,7 @@ export class EmailChannelAdapter implements ChannelAdapter<
   private readonly logger = new Logger(EmailChannelAdapter.name);
 
   constructor(
+    @Inject(TENANT_LOOKUP_PORT) private readonly tenants: TenantLookupPort,
     private readonly config: AppConfigService,
     private readonly channelsService: ChannelsService,
     @Inject(CONTACT_REPOSITORY)
@@ -117,6 +123,24 @@ export class EmailChannelAdapter implements ChannelAdapter<
       throw new AppError('identity_verification_failed', 'Invalid inbound email webhook signature');
     }
 
+    const workspaceId = channel.workspaceId;
+    if (!workspaceId) {
+      if (this.config.get('FEATURE_MULTI_TENANT'))
+        throw new AppError('channel_not_found', 'Email channel not found or inactive');
+      return this.processInbound(channel, payload);
+    }
+    const workspaceStatus = await this.tenants.findWorkspaceStatus(workspaceId);
+    if (!workspaceStatus || workspaceStatus === 'deleted')
+      throw new AppError('channel_not_found', 'Email channel not found or inactive');
+    return TenantContext.run({ workspaceId, workspaceStatus, source: 'event' }, () =>
+      this.processInbound(channel, payload),
+    );
+  }
+
+  private async processInbound(
+    channel: ChannelEntity,
+    payload: InboundEmailWebhookRequest,
+  ): Promise<InboundEmailWebhookResponse> {
     const externalMessageId = normalizeEmailMessageId(payload.message_id);
     if (externalMessageId) {
       const existingMsg = await this.messageRepo.findByExternalId(externalMessageId);

@@ -44,6 +44,17 @@ const dbLogger = new Logger('DatabaseModule');
             'contacts',
             'teams',
             'team_members',
+            'automation_rules',
+            'automation_runs',
+            'routing_rules',
+            'sla_policies',
+            'webhook_endpoints',
+            'webhook_deliveries',
+            'notifications',
+            'notification_preferences',
+            'domain_event_outbox',
+            'app_settings',
+            'business_hours',
           ]);
           connection.plugin((schema) => {
             if (scopedCollections.has(schema.get('collection') ?? ''))
