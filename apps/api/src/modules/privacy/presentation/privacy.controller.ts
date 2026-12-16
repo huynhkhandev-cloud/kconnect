@@ -1,3 +1,4 @@
+import { RequireWorkspaceCapability } from '../../../common/tenancy/workspace-capability.decorator';
 import { Controller, Delete, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
 import {
   objectIdSchema,
@@ -17,6 +18,7 @@ export class PrivacyController {
   constructor(private readonly privacyService: PrivacyService) {}
 
   @Post(':id/export')
+  @RequireWorkspaceCapability('export')
   @HttpCode(HttpStatus.OK)
   exportContactData(
     @CurrentUser() actor: AuthenticatedUser,

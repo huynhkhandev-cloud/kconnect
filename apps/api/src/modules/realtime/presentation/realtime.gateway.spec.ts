@@ -22,7 +22,11 @@ import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
 import { signAccessToken } from '../../../common/auth/jwt-token.util';
 import { TenantContext } from '../../../common/tenancy/tenant-context.util';
-import { WorkspacesService } from '../../workspaces';
+import {
+  WorkspacesService,
+  WORKSPACE_REPOSITORY,
+  type WorkspaceRepository,
+} from '../../workspaces';
 import { REALTIME_EMITTER, type RealtimeEmitterPort } from '../domain/realtime-emitter.port';
 import { signWidgetSessionToken } from '../../../common/auth/widget-session-token.util';
 import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
@@ -394,6 +398,14 @@ describe('NFR-REL-002, NFR-REL-003 & T1.5.1..T1.5.7 Realtime Socket.IO gateways 
       const ticketB = await createdB;
       expect(ticketB.ticket_id).not.toBe(ticket_id);
       expect(ticketB.code).toBe(code);
+      await app
+        .get<WorkspaceRepository>(WORKSPACE_REPOSITORY)
+        .updateWorkspace(b.id, { status: 'suspended' });
+      expect(
+        await widgetB
+          .timeout(4000)
+          .emitWithAck('message.send', { content: 'Paused', client_message_id: 'paused-1' }),
+      ).toMatchObject({ ok: false, error: { code: 'workspace_suspended' } });
       expect(
         await a.agent.timeout(4000).emitWithAck('ticket.join', { ticket_id: ticketB.ticket_id }),
       ).toMatchObject({ ok: false, error: { code: 'ticket_not_found' } });

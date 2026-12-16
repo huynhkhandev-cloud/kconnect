@@ -37,6 +37,7 @@ export type InboundEmailWebhookRequest = z.infer<typeof inboundEmailWebhookReque
 export const inboundEmailWebhookResponseSchema = z
   .object({
     status: z.enum([
+      'queued',
       'ticket_created',
       'reply_appended',
       'duplicate',

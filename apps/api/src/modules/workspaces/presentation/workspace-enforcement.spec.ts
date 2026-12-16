@@ -1,0 +1,263 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import {
+  createChannelRequestSchema,
+  type WidgetSessionResponse,
+  type WorkspaceStatus,
+} from '@kconnect/shared';
+import { Types } from 'mongoose';
+import request from 'supertest';
+import {
+  startTestMongoReplSet,
+  type TestMongoContext,
+} from '../../../../test/helpers/mongo-replset.util';
+import { AppModule } from '../../../app.module';
+import { configureApplication } from '../../../bootstrap.util';
+import { MAIL_PORT } from '../../../common/mail/mail.port';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import { AuthService } from '../../auth';
+import {
+  EntitlementService,
+  BILLING_CATALOG_REPOSITORY,
+  type BillingCatalogRepository,
+} from '../../billing';
+import { ChannelsService } from '../../channels';
+import { InboundEmailRetryJob, signEmailWebhookPayload } from '../../email-channel';
+import { USER_REPOSITORY, type UserRepository } from '../../users';
+import { WorkspacesService } from '../application/workspaces.service';
+import { WORKSPACE_REPOSITORY, type WorkspaceRepository } from '../domain/workspace.repository';
+
+describe('Workspace enforcement across HTTP, widget and email', () => {
+  jest.setTimeout(60000);
+  const before = { ...process.env };
+  const secret = randomBytes(32).toString('hex');
+  let app: INestApplication;
+  let db: TestMongoContext;
+  let workspaces: WorkspaceRepository;
+  const server = () => app.getHttpServer() as Parameters<typeof request>[0];
+
+  beforeAll(async () => {
+    db = await startTestMongoReplSet();
+    Object.assign(process.env, {
+      NODE_ENV: 'test',
+      MONGODB_URI: db.uri,
+      MONGODB_DB_NAME: db.dbName,
+      JWT_ACCESS_SECRET: randomBytes(32).toString('hex'),
+      APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      FEATURE_MULTI_TENANT: 'true',
+      FEATURE_EMAIL_CHANNEL: 'true',
+      ENABLE_SCHEDULED_JOBS: 'false',
+    });
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(MAIL_PORT)
+      .useValue({ send: () => Promise.resolve() })
+      .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    configureApplication(app);
+    await app.init();
+    workspaces = app.get(WORKSPACE_REPOSITORY);
+  });
+  afterAll(async () => {
+    await app?.close();
+    await db?.cleanup();
+    process.env = before;
+  });
+
+  async function setup() {
+    const slug = 'check-' + randomBytes(6).toString('hex');
+    const user = await app.get<UserRepository>(USER_REPOSITORY).create({
+      email: slug + '@example.com',
+      fullName: 'Owner',
+      role: 'admin',
+      status: 'active',
+      passwordHash: null,
+      emailVerifiedAt: new Date(),
+    });
+    const ws = app.get(WorkspacesService);
+    const {
+      workspace: { id },
+    } = await ws.createWorkspaceWithOwner({ name: slug, slug, ownerUserId: user.id });
+    const entitlements = app.get(EntitlementService);
+    await entitlements.ensureFreeSubscriptionForWorkspace(id);
+    const catalog = app.get<BillingCatalogRepository>(BILLING_CATALOG_REPOSITORY);
+    const subscription = await catalog.findSubscriptionByWorkspaceId(id);
+    const setLimit = async (limit: number) => {
+      await catalog.updateSubscription(subscription!.id, {
+        entitlementOverrides: { tickets_per_month: limit, seats: 5 },
+      });
+      await db.connection
+        .collection('usage_buckets')
+        .deleteMany({ workspace_id: new Types.ObjectId(id), bucket_key: 'tickets' });
+      entitlements.invalidateCache(id);
+    };
+    await setLimit(10);
+    const issued = await app.get(AuthService).issueSessionForUser(user, {}, id);
+    const auth = 'Bearer ' + issued.accessToken;
+    const createChannel = (type: 'email' | 'web_chat') =>
+      TenantContext.run({ workspaceId: id, source: 'http' }, () =>
+        app.get(ChannelsService).createChannel(
+          { id: user.id, role: 'admin', sid: 'test', permissions: [], teamMemberships: [] },
+          createChannelRequestSchema.parse({
+            type,
+            name: type,
+            allowed_origins: ['https://shop.example.com'],
+            config:
+              type === 'email'
+                ? {
+                    outbound_from: 'agent@example.com',
+                    inbound_address: 'support@example.com',
+                    webhook_secret: secret,
+                  }
+                : {},
+          }),
+          { ip: null, requestId: null, userAgent: null },
+        ),
+      );
+    const chat = await createChannel('web_chat');
+    const email = await createChannel('email');
+    const session = () =>
+      request(server())
+        .post('/api/v1/widget/sessions')
+        .set('Origin', 'https://shop.example.com')
+        .send({ channel_token: chat.publicToken, visitor_id: randomUUID() });
+    const started = await session().expect(200);
+    const { session_token, contact } = (started.body as { data: WidgetSessionResponse }).data;
+    const payload = {
+      message_id: '<' + slug + '@example.com>',
+      from_email: 'buyer@example.com',
+      to_email: 'support@example.com',
+      subject: 'Sensitive request',
+      text: 'private content',
+    };
+    const mail = (signature = signEmailWebhookPayload(secret, JSON.stringify(payload))) =>
+      request(server())
+        .post('/api/v1/channels/email/inbound/' + email.publicToken)
+        .set('X-KConnect-Email-Signature', signature)
+        .send(payload);
+    const status = async (next: WorkspaceStatus) => {
+      await workspaces.updateWorkspace(id, { status: next });
+      entitlements.invalidateCache(id);
+    };
+    const scope = { workspace_id: new Types.ObjectId(id) };
+    return {
+      id,
+      auth,
+      status,
+      setLimit,
+      session,
+      mail,
+      queued: () => db.connection.collection('inbound_email_queue').find(scope).toArray(),
+      count: () => db.connection.collection('tickets').countDocuments(scope),
+      widget: () =>
+        request(server())
+          .post('/api/v1/widget/tickets/current/messages')
+          .set('X-Widget-Session', session_token)
+          .send({ content: 'Start chat', client_message_id: randomUUID() }),
+      offline: () =>
+        request(server())
+          .post('/api/v1/widget/offline-messages')
+          .set('X-Widget-Session', session_token)
+          .send({ name: 'Visitor', email: 'visitor@example.com', message: 'Help me please' }),
+      create: () =>
+        request(server()).post('/api/v1/tickets').set('Authorization', auth).send({
+          contact_id: contact.id,
+          channel_id: chat.id,
+          subject: 'Question',
+          message: 'How?',
+        }),
+      exportData: () =>
+        request(server())
+          .post('/api/v1/contacts/' + contact.id + '/export')
+          .set('Authorization', auth),
+    };
+  }
+
+  it.each(['active', 'trialing', 'past_due', 'suspended'] as const)(
+    'enforces %s across all six capabilities',
+    async (status) => {
+      const ws = await setup();
+      await ws.status(status);
+      const suspended = status === 'suspended';
+      await request(server()).get('/api/v1/tickets').set('Authorization', ws.auth).expect(200);
+      await request(server())
+        .get('/api/v1/billing/usage')
+        .set('Authorization', ws.auth)
+        .expect(200);
+      await ws.exportData().expect(200);
+      await request(server())
+        .post('/api/v1/workspaces/current/invitations')
+        .set('Authorization', ws.auth)
+        .send({ email: 'new@example.com', role: 'agent' })
+        .expect(suspended ? 403 : status === 'past_due' ? 402 : 201);
+      await ws.create().expect(suspended ? 403 : 201);
+      await ws
+        .session()
+        .expect('Access-Control-Allow-Origin', 'https://shop.example.com')
+        .expect(suspended ? 403 : 200);
+      await ws.widget().expect(suspended ? 403 : 201);
+      await ws.offline().expect(suspended ? 403 : 201);
+      await ws.mail('invalid').expect(403);
+      expect(await ws.queued()).toHaveLength(0);
+      const inbound = await ws.mail().expect(200);
+      expect(inbound.body).toMatchObject({
+        data: { status: suspended ? 'queued' : 'ticket_created' },
+      });
+      if (suspended) {
+        expect(await ws.count()).toBe(0);
+        await ws.mail().expect(200);
+        const queued = await ws.queued();
+        expect(queued).toHaveLength(1);
+        expect(JSON.stringify(queued)).not.toContain('private content');
+        await app.get(InboundEmailRetryJob).runOnce();
+        expect(await ws.count()).toBe(0);
+        await ws.status('active');
+        await app.get(InboundEmailRetryJob).runOnce();
+        expect(await ws.count()).toBe(1);
+        expect(await ws.queued()).toHaveLength(0);
+        expect((await ws.mail().expect(200)).body).toMatchObject({ data: { status: 'duplicate' } });
+      }
+    },
+  );
+
+  it('prevents new tickets at quota, parks inbound email and resumes only once after a grant', async () => {
+    const ws = await setup();
+    await ws.setLimit(0);
+    await ws.create().expect(402);
+    expect((await ws.session().expect(200)).body).toMatchObject({
+      data: { channel: { is_online: false, offline_reason: 'quota_exceeded' } },
+    });
+    await ws.widget().expect(402);
+    await ws.offline().expect(402);
+    expect((await ws.mail().expect(200)).body).toMatchObject({ data: { status: 'queued' } });
+    await app.get(InboundEmailRetryJob).runOnce();
+    expect(await ws.count()).toBe(0);
+    expect(await ws.queued()).toHaveLength(1);
+    await ws.setLimit(2);
+    await Promise.all([
+      app.get(InboundEmailRetryJob).runOnce(),
+      app.get(InboundEmailRetryJob).runOnce(),
+    ]);
+    expect(await ws.count()).toBe(1);
+    expect(await ws.queued()).toHaveLength(0);
+  });
+
+  it('allows follow-up messages on an existing ticket after the last unit is consumed', async () => {
+    const ws = await setup();
+    await ws.setLimit(1);
+    await ws.widget().expect(201);
+    await ws.create().expect(402);
+    await ws.widget().expect(201);
+    expect(await ws.count()).toBe(1);
+  });
+
+  it('expires parked email after seven days even before the MongoDB TTL monitor runs', async () => {
+    const ws = await setup();
+    await ws.status('suspended');
+    await ws.mail().expect(200);
+    await ws.status('active');
+    await app.get(InboundEmailRetryJob).runOnce(new Date(Date.now() + 7 * 86400000 + 1000));
+    expect(await ws.count()).toBe(0);
+    expect(await ws.queued()).toHaveLength(0);
+  });
+});

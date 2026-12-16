@@ -5,7 +5,6 @@ import type { Request, Response } from 'express';
 import { verifyWidgetSessionToken } from '../../../common/auth/widget-session-token.util';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
-import { isOriginAllowedForChannel } from '../../channels';
 import type { WidgetSessionContext } from '../application/widget.service';
 
 export interface WidgetAuthenticatedRequest extends Request {
@@ -48,17 +47,12 @@ export class WidgetSessionGuard implements CanActivate {
     const { channel, tenant } = await this.workspaces.resolveWidgetChannel(
       claims.channelToken,
       claims.channelId,
+      {
+        origin: req.headers.origin,
+        onAllowedOrigin: (origin) => applyWidgetCorsHeaders(res, origin),
+      },
     );
     req.tenant = tenant ?? undefined;
-
-    const rawOrigin = req.headers.origin;
-    const origin =
-      typeof rawOrigin === 'string' && rawOrigin.trim().length > 0 ? rawOrigin.trim() : null;
-    if (origin && !isOriginAllowedForChannel(channel, origin)) {
-      throw new AppError('origin_not_allowed', 'Request origin is not permitted for this channel');
-    }
-
-    applyWidgetCorsHeaders(res, origin);
 
     req.widgetSession = {
       contactId: claims.contactId,

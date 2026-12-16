@@ -93,14 +93,14 @@ export class WidgetController {
           ? req.headers['x-country-code']
           : null;
 
-    const { response, allowedOrigin } = await this.widgetService.createSession(body, {
+    const { response } = await this.widgetService.createSession(body, {
+      onAllowedOrigin: (allowedOrigin) => applyWidgetCorsHeaders(res, allowedOrigin),
       origin,
       rawIp: req.ip ?? null,
       userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
       headerCountry,
     });
 
-    applyWidgetCorsHeaders(res, allowedOrigin);
     return response;
   }
 

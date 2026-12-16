@@ -54,6 +54,7 @@ export interface EntitlementServicePort {
   get(workspaceId?: string): Promise<ResolvedEntitlements>;
   assertFeature(key: string, workspaceId?: string): Promise<void>;
   assertWithinLimit(key: string, options?: AssertWithinLimitOptions): Promise<void>;
+  canCreateTicket(): Promise<boolean>;
   consume(
     bucketKey: string,
     amount: number,

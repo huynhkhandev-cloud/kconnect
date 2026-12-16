@@ -10,3 +10,4 @@ export {
   stripQuotedEmailReply,
   verifyEmailWebhookSignature,
 } from './domain/email-parser.util';
+export { InboundEmailRetryJob } from './application/inbound-email-retry.job';

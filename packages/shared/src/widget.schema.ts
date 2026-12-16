@@ -42,6 +42,7 @@ export const widgetSessionResponseSchema = z
         name: z.string(),
         widget_settings: widgetSettingsSchema,
         is_online: z.boolean(),
+        offline_reason: z.literal('quota_exceeded').optional(),
       })
       .strict(),
     ticket: z

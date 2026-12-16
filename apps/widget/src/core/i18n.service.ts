@@ -6,6 +6,7 @@ export interface WidgetDictionary {
   closeLabel: string;
   onlineStatus: string;
   offlineStatus: string;
+  unavailable: string;
   defaultGreeting: string;
   defaultOfflineMessage: string;
   composerPlaceholder: string;
@@ -45,6 +46,7 @@ const DICTIONARIES: Record<SupportedLocale, WidgetDictionary> = {
     closeLabel: 'Đóng',
     onlineStatus: 'Trực tuyến',
     offlineStatus: 'Ngoại tuyến',
+    unavailable: 'Hiện chưa thể nhận tin nhắn. Vui lòng thử lại sau.',
     defaultGreeting: 'Xin chào! Chúng tôi có thể giúp gì cho bạn?',
     defaultOfflineMessage:
       'Hiện tại chúng tôi đang ngoại tuyến. Hãy để lại tin nhắn và chúng tôi sẽ phản hồi qua email.',
@@ -83,6 +85,7 @@ const DICTIONARIES: Record<SupportedLocale, WidgetDictionary> = {
     closeLabel: 'Close',
     onlineStatus: 'Online',
     offlineStatus: 'Offline',
+    unavailable: 'We can’t receive messages right now. Please try again later.',
     defaultGreeting: 'Hi there! How can we help you today?',
     defaultOfflineMessage:
       'We are currently offline. Leave us a message and we will follow up by email.',

@@ -89,6 +89,7 @@ export interface WidgetSessionData {
     name: string;
     widget_settings: WidgetThemeSettings;
     is_online: boolean;
+    offline_reason?: 'quota_exceeded';
   };
   ticket: {
     id: string;
@@ -120,6 +121,7 @@ export interface WidgetPublicState {
   consent_granted: boolean;
   typing_actor_name: string | null;
   error_message: string | null;
+  offline_reason?: 'workspace_suspended' | 'quota_exceeded' | null;
   offline_submitted: boolean;
   prefill: string;
   messages: WidgetMessageItem[];

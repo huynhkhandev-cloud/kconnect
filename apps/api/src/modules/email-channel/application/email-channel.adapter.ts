@@ -1,3 +1,10 @@
+import { createHash } from 'node:crypto';
+import { decryptSecret, encryptSecret } from '../../../common/security/encryption.util';
+import { WorkspaceJobRunner } from '../../../common/jobs/workspace-job-runner.service';
+import {
+  INBOUND_EMAIL_QUEUE,
+  type InboundEmailQueue,
+} from '../domain/inbound-email-queue.repository';
 import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import {
   TENANT_LOOKUP_PORT,
@@ -11,6 +18,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
   emailChannelConfigSchema,
+  inboundEmailWebhookRequestSchema,
   type EmailChannelConfig,
   type InboundEmailWebhookRequest,
   type InboundEmailWebhookResponse,
@@ -62,6 +70,8 @@ export class EmailChannelAdapter implements ChannelAdapter<
 
   constructor(
     @Inject(TENANT_LOOKUP_PORT) private readonly tenants: TenantLookupPort,
+    private readonly jobs: WorkspaceJobRunner,
+    @Inject(INBOUND_EMAIL_QUEUE) private readonly queue: InboundEmailQueue,
     private readonly config: AppConfigService,
     private readonly channelsService: ChannelsService,
     @Inject(CONTACT_REPOSITORY)
@@ -129,12 +139,79 @@ export class EmailChannelAdapter implements ChannelAdapter<
         throw new AppError('channel_not_found', 'Email channel not found or inactive');
       return this.processInbound(channel, payload);
     }
-    const workspaceStatus = await this.tenants.findWorkspaceStatus(workspaceId);
-    if (!workspaceStatus || workspaceStatus === 'deleted')
-      throw new AppError('channel_not_found', 'Email channel not found or inactive');
-    return TenantContext.run({ workspaceId, workspaceStatus, source: 'event' }, () =>
-      this.processInbound(channel, payload),
+    return TenantContext.run({ workspaceId, source: 'event' }, () =>
+      this.deliverOrPark(channel, payload),
     );
+  }
+
+  private async deliverOrPark(
+    channel: ChannelEntity,
+    payload: InboundEmailWebhookRequest,
+  ): Promise<InboundEmailWebhookResponse> {
+    const messageId = normalizeEmailMessageId(payload.message_id) ?? payload.message_id;
+    const key = createHash('sha256').update(messageId).digest('hex');
+    const [response] = await this.jobs.run(
+      'email_inbound:' + key,
+      60000,
+      async (): Promise<InboundEmailWebhookResponse> => {
+        const workspaceId = TenantContext.requireWorkspaceId();
+        const status = await this.tenants.findWorkspaceStatus(workspaceId);
+        if (!status || status === 'deleted')
+          throw new AppError('channel_not_found', 'Email channel not found or inactive');
+        if (status !== 'suspended') {
+          try {
+            const result = await TenantContext.run(
+              { ...TenantContext.require(), workspaceStatus: status },
+              () => this.processInbound(channel, payload),
+            );
+            await this.queue.remove(key);
+            return result;
+          } catch (err) {
+            if (!(err instanceof AppError) || err.code !== 'quota_exceeded') throw err;
+          }
+        }
+        await this.queue.park(
+          {
+            channelId: channel.id,
+            key,
+            ciphertext: encryptSecret(
+              JSON.stringify(payload),
+              this.config.get('APP_ENCRYPTION_KEY'),
+            ),
+          },
+          new Date(),
+        );
+        return { status: 'queued', ticket_id: null, ticket_code: null, message_id: null };
+      },
+    );
+    if (!response)
+      throw new AppError('service_unavailable', 'Inbound delivery already in progress');
+    return response;
+  }
+
+  async retryPending(now: Date): Promise<number> {
+    const tenant = TenantContext.get();
+    if (!tenant || tenant.workspaceStatus === 'suspended' || !(await this.enabled())) return 0;
+    let processed = 0;
+    for (const item of await this.queue.pending(now)) {
+      try {
+        const channel = await this.channelsService.getChannelById(item.channelId);
+        if (
+          !channel.isActive ||
+          channel.type !== 'email' ||
+          channel.workspaceId !== tenant.workspaceId
+        )
+          continue;
+        const raw = decryptSecret(item.ciphertext, this.config.get('APP_ENCRYPTION_KEY'));
+        const payload = inboundEmailWebhookRequestSchema.parse(JSON.parse(raw));
+        const result = await this.deliverOrPark(channel, payload);
+        if (result.status === 'queued') break;
+        processed++;
+      } catch {
+        this.logger.warn({ channelId: item.channelId }, 'Parked email remains pending');
+      }
+    }
+    return processed;
   }
 
   private async processInbound(

@@ -151,7 +151,7 @@ export class WidgetGateway
     }>
   > {
     try {
-      const session = this.requireSession(socket);
+      const session = await this.requireSession(socket);
       if (
         !this.rateLimiter.consume(
           `${socket.id}:message`,
@@ -217,7 +217,7 @@ export class WidgetGateway
         return;
       }
 
-      const session = this.requireSession(socket);
+      const session = await this.requireSession(socket);
       const activeTicket = await this.ticketRepo.findLatestActiveByContactAndChannel(
         session.contactId,
         session.channelId,
@@ -254,7 +254,7 @@ export class WidgetGateway
   @SubscribeMessage('typing.stop')
   async handleTypingStop(@ConnectedSocket() socket: Socket): Promise<void> {
     try {
-      const session = this.requireSession(socket);
+      const session = await this.requireSession(socket);
       const activeTicket = await this.ticketRepo.findLatestActiveByContactAndChannel(
         session.contactId,
         session.channelId,
@@ -283,7 +283,7 @@ export class WidgetGateway
     @MessageBody() rawBody: unknown,
   ): Promise<RealtimeAck> {
     try {
-      const session = this.requireSession(socket);
+      const session = await this.requireSession(socket);
       const parsed = widgetMessageReadPayloadSchema.safeParse(rawBody);
       if (!parsed.success) {
         throw new AppError('validation_failed', 'Invalid message.read payload');
@@ -314,7 +314,7 @@ export class WidgetGateway
     @MessageBody() rawBody: unknown,
   ): Promise<void> {
     try {
-      const session = this.requireSession(socket);
+      const session = await this.requireSession(socket);
       if (
         !this.rateLimiter.consume(
           `${socket.id}:page_viewed`,
@@ -352,7 +352,7 @@ export class WidgetGateway
     @MessageBody() rawBody: unknown,
   ): Promise<RealtimeAck<ReturnType<typeof presentContact>>> {
     try {
-      const session = this.requireSession(socket);
+      const session = await this.requireSession(socket);
       const parsed = widgetIdentifyPayloadSchema.safeParse(rawBody);
       if (!parsed.success) {
         throw new AppError('validation_failed', 'Invalid identify payload');
@@ -419,7 +419,7 @@ export class WidgetGateway
     socket.data = data;
   }
 
-  private requireSession(socket: Socket): WidgetSocketData {
+  private async requireSession(socket: Socket): Promise<WidgetSocketData> {
     const data = socket.data as Partial<WidgetSocketData>;
     if (
       !data.contactId ||
@@ -429,6 +429,11 @@ export class WidgetGateway
       data.expiresAt <= Date.now()
     ) {
       throw new AppError('unauthenticated', 'Widget socket is not authenticated');
+    }
+    if (data.tenant) {
+      const current = await this.workspaces.resolveWidgetWorkspace(data.channelId);
+      if (current?.workspaceId !== data.tenant.workspaceId)
+        throw new AppError('unauthenticated', 'Channel changed');
     }
     return data as WidgetSocketData;
   }

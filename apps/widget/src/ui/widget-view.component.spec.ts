@@ -1,4 +1,4 @@
-import { WidgetApiClient } from '../core/api.client';
+import { WidgetApiClient, WidgetApiError } from '../core/api.client';
 import { createWidgetController } from '../core/widget.controller';
 import type { WidgetSocketClient } from '../core/socket.client';
 import { appendSafeMessageContent } from './dom.util';
@@ -8,6 +8,54 @@ describe('FR-INT-003, NFR-UX-002 & T1.6.4/T1.6.7 Shadow DOM Widget UI, XSS safet
   afterEach(() => {
     document.body.textContent = '';
   });
+
+  it.each(['workspace_suspended', 'quota_exceeded'])(
+    'shows the offline notice and blocks submission for %s',
+    async (code) => {
+      const apiClient = new WidgetApiClient('http://localhost:4000');
+      const create = jest.spyOn(apiClient, 'createSession');
+      if (code === 'workspace_suspended') {
+        create.mockRejectedValue(new WidgetApiError({ status: 403, code, message: 'Paused' }));
+      } else {
+        create.mockResolvedValue({
+          session_token: 'test-quota',
+          expires_in: 300,
+          contact: { id: 'contact', name: null, email: null, is_identity_verified: false },
+          channel: {
+            id: 'channel',
+            name: 'Shop',
+            is_online: false,
+            offline_reason: 'quota_exceeded',
+            widget_settings: {
+              primary_color: '#112233',
+              position: 'right',
+              greeting: 'Hi',
+              offline_message: 'Leave a message',
+              launcher_label: 'Chat',
+              show_agent_avatars: false,
+            },
+          },
+          ticket: null,
+          unread_count: 0,
+        });
+      }
+      const controller = createWidgetController({ locale: 'vi', apiClient });
+      const view = new WidgetViewComponent(controller, document.body);
+      const shadow = view.getShadowRoot();
+      await controller.init({ channel_token: 'ch_pub_test123456', locale: 'vi' });
+      controller.dispatch('open');
+      expect(controller.getState().is_online).toBe(false);
+      expect(shadow.querySelector('.kc-body')?.textContent).toContain('Vui lòng thử lại sau');
+      expect(shadow.querySelector<HTMLElement>('.kc-composer')?.style.display).toBe('none');
+      if (code === 'quota_exceeded')
+        expect(shadow.querySelector<HTMLButtonElement>('.kc-offline-form button')?.disabled).toBe(
+          true,
+        );
+      else expect(shadow.querySelector('form.kc-offline-form')).toBeNull();
+      view.destroy();
+      controller.destroy();
+    },
+  );
 
   it('auto-links https URLs safely and blocks javascript: / HTML XSS payloads', () => {
     const el = document.createElement('div');

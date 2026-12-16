@@ -1,5 +1,9 @@
 import { PlatformScope } from '../../../common/tenancy/platform-scope.util';
-import { CHANNEL_REPOSITORY, type ChannelRepository } from '../../channels';
+import {
+  CHANNEL_REPOSITORY,
+  type ChannelRepository,
+  isOriginAllowedForChannel,
+} from '../../channels';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
@@ -132,7 +136,11 @@ export class WorkspacesService implements TenantLookupPort {
     private readonly seatLimitChecker?: SeatLimitCheckerPort,
   ) {}
 
-  async resolveWidgetChannel(publicToken: string | undefined, signedChannelId?: string) {
+  async resolveWidgetChannel(
+    publicToken: string | undefined,
+    signedChannelId?: string,
+    http?: { origin?: string | null; onAllowedOrigin?: (origin: string | null) => void },
+  ) {
     const channel = await PlatformScope.run('Resolve widget by channel token', async () => {
       // A pre-rollout session can recover its public token from its signed channel id.
       const token =
@@ -146,6 +154,16 @@ export class WorkspacesService implements TenantLookupPort {
       if (signedChannelId)
         throw new AppError('unauthenticated', 'Widget session does not match this channel');
       throw new AppError('channel_not_found', 'Channel not found or inactive');
+    }
+    // Let HTTP callers validate the origin and set CORS headers before a suspension response.
+    if (http) {
+      const origin = http.origin?.trim() || null;
+      if (origin && !isOriginAllowedForChannel(channel, origin))
+        throw new AppError(
+          'origin_not_allowed',
+          'Request origin is not permitted for this channel',
+        );
+      http.onAllowedOrigin?.(origin);
     }
     return { channel, tenant: await this.widgetTenant(channel.workspaceId) };
   }
@@ -165,8 +183,9 @@ export class WorkspacesService implements TenantLookupPort {
       return null;
     }
     const status = await this.findWorkspaceStatus(workspaceId);
-    if (!status || status === 'deleted' || status === 'suspended')
-      throw new AppError('not_found', 'Channel not found');
+    if (status === 'suspended')
+      throw new AppError('workspace_suspended', 'Chat is temporarily unavailable');
+    if (!status || status === 'deleted') throw new AppError('not_found', 'Channel not found');
     return { workspaceId, workspaceStatus: status, source: 'widget' as const };
   }
 

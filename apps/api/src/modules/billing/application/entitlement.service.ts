@@ -233,6 +233,27 @@ export class EntitlementService implements EntitlementServicePort, SeatLimitChec
     await this.assertWithinLimit('seats', { workspaceId, delta });
   }
 
+  // A read-only hint for new widget sessions. Creation still consumes atomically.
+  async canCreateTicket(): Promise<boolean> {
+    const resolved = await this.get();
+    const value = resolved.values.tickets_per_month;
+    if (!resolved.enforced || isUnlimited(value)) return true;
+    if (resolved.isRestricted) return false;
+    const now = this.clock();
+    const [feature, buckets] = await Promise.all([
+      this.catalogRepo.findFeatureByKey('tickets_per_month'),
+      this.bucketRepo.listActiveBuckets(resolved.workspaceId, now),
+    ]);
+    if (feature?.overagePolicy === 'allow_and_flag') return true;
+    const tickets = buckets.filter((bucket) => bucket.bucketKey === 'tickets');
+    if (tickets.some((bucket) => bucket.used < bucket.granted)) return true;
+    return (
+      !tickets.some((bucket) => bucket.source === 'plan') &&
+      resolveNumericLimit(value) > 0 &&
+      this.resolveCurrentBucketPeriod(resolved, now).periodStart <= now
+    );
+  }
+
   async consume(
     bucketKey: string,
     amount: number,

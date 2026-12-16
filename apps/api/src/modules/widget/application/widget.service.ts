@@ -1,3 +1,7 @@
+import {
+  ENTITLEMENT_SERVICE,
+  type EntitlementServicePort,
+} from '../../../common/billing/entitlement.port';
 import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { WorkspacesService } from '../../workspaces';
 import { Inject, Injectable } from '@nestjs/common';
@@ -18,12 +22,7 @@ import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
 import { renderNotificationEmail } from '../../../common/mail/mail-templates.util';
-import {
-  ChannelsService,
-  isOriginAllowedForChannel,
-  resolvePreChatTopicCategoryId,
-  type ChannelEntity,
-} from '../../channels';
+import { ChannelsService, resolvePreChatTopicCategoryId, type ChannelEntity } from '../../channels';
 import { CONTACT_REPOSITORY, ContactsService, type ContactRepository } from '../../contacts';
 import { FilesService, type UploadedFilePayload } from '../../files';
 import { ChannelAvailabilityService } from '../../settings';
@@ -43,6 +42,7 @@ export interface WidgetSessionContext {
 }
 
 export interface WidgetRequestMeta {
+  onAllowedOrigin?: (origin: string | null) => void;
   origin?: string | null;
   rawIp?: string | null;
   userAgent?: string | null;
@@ -84,6 +84,7 @@ export class WidgetService {
     private readonly availabilityService: ChannelAvailabilityService,
     @Inject(MAIL_PORT)
     private readonly mailPort: MailPort,
+    @Inject(ENTITLEMENT_SERVICE) private readonly entitlements: EntitlementServicePort,
     private readonly config: AppConfigService,
   ) {}
 
@@ -91,7 +92,11 @@ export class WidgetService {
     input: CreateWidgetSessionRequest,
     meta: WidgetRequestMeta,
   ): Promise<{ response: WidgetSessionResponse; allowedOrigin: string | null }> {
-    const { channel, tenant } = await this.workspaces.resolveWidgetChannel(input.channel_token);
+    const { channel, tenant } = await this.workspaces.resolveWidgetChannel(
+      input.channel_token,
+      undefined,
+      meta,
+    );
     const create = () => this.openSession(channel, input, meta);
     return tenant ? TenantContext.run(tenant, create) : create();
   }
@@ -102,9 +107,6 @@ export class WidgetService {
     meta: WidgetRequestMeta,
   ): Promise<{ response: WidgetSessionResponse; allowedOrigin: string | null }> {
     const origin = meta.origin?.trim() || null;
-    if (origin && !isOriginAllowedForChannel(channel, origin)) {
-      throw new AppError('origin_not_allowed', 'Request origin is not permitted for this channel');
-    }
 
     const identitySecret = this.channelsService.decryptIdentitySecret(channel);
     const contact = await this.contactsService.resolveVisitorSession({
@@ -127,6 +129,8 @@ export class WidgetService {
       this.ticketRepo.findLatestActiveByContactAndChannel(contact.id, channel.id),
     ]);
 
+    const atQuota =
+      !activeTicket && TenantContext.get() && !(await this.entitlements.canCreateTicket());
     const sessionToken = signWidgetSessionToken(
       {
         contactId: contact.id,
@@ -153,7 +157,8 @@ export class WidgetService {
           id: channel.id,
           name: channel.name,
           widget_settings: channel.widgetSettings,
-          is_online: availability.isOnline,
+          is_online: availability.isOnline && !atQuota,
+          ...(atQuota ? { offline_reason: 'quota_exceeded' as const } : {}),
         },
         ticket: activeTicket
           ? {

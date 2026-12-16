@@ -33,6 +33,7 @@ export class WidgetViewComponent {
   private lastMessagesSignature = '';
   private lastViewMode: 'messages' | 'offline' | 'prechat' | null = null;
   private lastOfflineSubmitted = false;
+  private lastOfflineReason: WidgetPublicState['offline_reason'];
 
   constructor(
     private readonly controller: WidgetController,
@@ -334,7 +335,8 @@ export class WidgetViewComponent {
     }
 
     // Switch between offline form, pre-chat form (FR-CLS-003), and live chat
-    const showOfflineForm = !state.is_online && state.messages.length === 0;
+    const showOfflineForm =
+      Boolean(state.offline_reason) || (!state.is_online && state.messages.length === 0);
     const preChatConfig = state.theme.pre_chat_form;
     const showPreChatForm =
       !showOfflineForm &&
@@ -369,10 +371,12 @@ export class WidgetViewComponent {
     if (showOfflineForm) {
       if (
         this.lastViewMode !== 'offline' ||
+        this.lastOfflineReason !== state.offline_reason ||
         this.lastOfflineSubmitted !== state.offline_submitted
       ) {
         this.lastViewMode = 'offline';
         this.lastOfflineSubmitted = state.offline_submitted;
+        this.lastOfflineReason = state.offline_reason;
         this.renderOfflineForm(state);
       }
       return;
@@ -543,9 +547,12 @@ export class WidgetViewComponent {
 
     const notice = doc.createElement('div');
     notice.className = 'kc-greeting';
-    notice.textContent = state.theme.offline_message || dict.defaultOfflineMessage;
+    notice.textContent = state.offline_reason
+      ? dict.unavailable
+      : state.theme.offline_message || dict.defaultOfflineMessage;
     this.bodyEl.appendChild(notice);
 
+    if (state.offline_reason === 'workspace_suspended') return;
     if (state.offline_submitted) {
       const done = doc.createElement('div');
       done.className = 'kc-greeting';
@@ -596,9 +603,13 @@ export class WidgetViewComponent {
     submit.type = 'submit';
     submit.className = 'kc-btn';
     submit.textContent = dict.submitOfflineLabel;
+    if (state.offline_reason) {
+      for (const control of [nameInput, emailInput, msgInput, submit]) control.disabled = true;
+    }
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (state.offline_reason) return;
       submit.disabled = true;
       void this.controller
         .submitOfflineMessage({

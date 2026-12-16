@@ -7,7 +7,7 @@ import type {
   WidgetPublicState,
   WidgetThemeSettings,
 } from '../widget-global.types';
-import { WidgetApiClient } from './api.client';
+import { WidgetApiClient, WidgetApiError } from './api.client';
 import { reportWidgetError } from './error-reporter.util';
 import { WidgetEventEmitter } from './events.emitter';
 import { getWidgetDictionary, resolveWidgetLocale } from './i18n.service';
@@ -333,6 +333,23 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       onEvent: handleSocketEvent,
     });
 
+  const showOfflineNotice = (err: unknown): boolean => {
+    if (
+      !(err instanceof WidgetApiError) ||
+      (err.code !== 'workspace_suspended' && err.code !== 'quota_exceeded')
+    )
+      return false;
+    socketClient.disconnect();
+    clearProactiveTimers();
+    setState({
+      is_online: false,
+      offline_reason: err.code,
+      error_message: null,
+      proactive_banner: null,
+    });
+    return true;
+  };
+
   const sendViaTransport = async (
     content: string,
     attachmentIds: string[],
@@ -371,10 +388,21 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
             }
           | { ok: false; error: { code: string; message: string } };
 
+        if (
+          ack &&
+          !ack.ok &&
+          (ack.error.code === 'workspace_suspended' || ack.error.code === 'quota_exceeded')
+        ) {
+          throw new WidgetApiError({
+            ...ack.error,
+            status: ack.error.code === 'quota_exceeded' ? 402 : 403,
+          });
+        }
         if (ack && ack.ok && ack.data) {
           return ack.data;
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof WidgetApiError) throw err;
         // Fall back cleanly to REST below
       }
     }
@@ -383,7 +411,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
   };
 
   const flushOutbox = async (): Promise<void> => {
-    if (!state.ready) return;
+    if (!state.ready || state.offline_reason) return;
     const queued = queueService.list();
     for (const item of queued) {
       try {
@@ -405,7 +433,8 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
         if (wasNoTicket) {
           emitter.emit('ticket_created', res.ticket);
         }
-      } catch {
+      } catch (err) {
+        showOfflineNotice(err);
         setState({
           messages: state.messages.map((m) =>
             m.client_message_id === item.client_message_id
@@ -495,6 +524,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       setState({
         ready: true,
         is_online: session.channel.is_online,
+        offline_reason: session.channel.offline_reason ?? null,
         channel_name: session.channel.name,
         contact_name: session.contact.name,
         contact_email: session.contact.email,
@@ -509,17 +539,19 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
         error_message: null,
       });
 
-      socketClient.connect(session.session_token);
+      if (!state.offline_reason) socketClient.connect(session.session_token);
       emitter.emit('ready', {
         ticket_id: state.ticket_id,
         is_online: state.is_online,
       });
 
+      if (state.offline_reason) return;
       if (pendingOutbox.length > 0) {
         void flushOutbox();
       }
       scheduleProactiveEvaluation();
     } catch (err) {
+      if (showOfflineNotice(err)) return;
       const message = err instanceof Error ? err.message : dict.errorGeneric;
       setState({ error_message: message });
       emitter.emit('error', err);
@@ -529,7 +561,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
 
   const sendMessage = async (content: string, attachmentIds: string[] = []): Promise<void> => {
     const trimmed = content.trim();
-    if (!trimmed) return;
+    if (!trimmed || state.offline_reason) return;
 
     const clientMessageId = generateUuidV4();
     const nowIso = new Date().toISOString();
@@ -590,6 +622,14 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
         emitter.emit('ticket_created', res.ticket);
       }
     } catch (err) {
+      if (showOfflineNotice(err)) {
+        queueService.remove(clientMessageId);
+        setState({
+          prefill: trimmed,
+          messages: state.messages.filter((m) => m.client_message_id !== clientMessageId),
+        });
+        return;
+      }
       const dict = getWidgetDictionary(state.locale);
       setState({
         messages: state.messages.map((m) =>
@@ -619,6 +659,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     website?: string;
   }): Promise<boolean> => {
     try {
+      if (state.offline_reason) return false;
       const res = await apiClient.submitOfflineMessage(payload);
       setState({
         offline_submitted: true,
@@ -636,6 +677,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       }
       return true;
     } catch (err) {
+      if (showOfflineNotice(err)) return false;
       const dict = getWidgetDictionary(state.locale);
       setState({ error_message: dict.errorGeneric });
       emitter.emit('error', err);
@@ -679,6 +721,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       });
       return true;
     } catch (err) {
+      if (showOfflineNotice(err)) return false;
       const dict = getWidgetDictionary(state.locale);
       setState({ error_message: dict.errorGeneric });
       emitter.emit('error', err);
@@ -698,6 +741,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       setState({ csat_submitted: true, error_message: null });
       return true;
     } catch (err) {
+      if (showOfflineNotice(err)) return false;
       const dict = getWidgetDictionary(state.locale);
       setState({ error_message: dict.errorGeneric });
       emitter.emit('error', err);
@@ -822,6 +866,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
       kb_suggestions: [],
       typing_actor_name: null,
       offline_submitted: false,
+      offline_reason: null,
       error_message: null,
     });
   };
