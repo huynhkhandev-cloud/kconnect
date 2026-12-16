@@ -2,6 +2,9 @@ import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/com
 import type { ApiTokenScope, Permission, UserRole } from '@kconnect/shared';
 import type { AuthenticatedUser } from './auth-user.types';
 
+export const WIDGET_SESSION_KEY = 'kconnect:allow_widget_session';
+export const AllowWidgetSession = (): MethodDecorator => SetMetadata(WIDGET_SESSION_KEY, true);
+
 export const IS_PUBLIC_KEY = 'kconnect:is_public';
 export const ROLES_KEY = 'kconnect:roles';
 export const PERMISSIONS_KEY = 'kconnect:permissions';

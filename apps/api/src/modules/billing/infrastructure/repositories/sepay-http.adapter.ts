@@ -34,23 +34,30 @@ export class SepayHttpAdapter implements SepayApiClientPort {
   async fetchTransactions(params: {
     accountNumber?: string;
     sinceDate: Date;
+    untilDate?: Date;
     limit?: number;
   }): Promise<SepayWebhookPayload[]> {
     const token = this.config.get('SEPAY_API_TOKEN');
     if (!token) {
-      return [];
+      throw new Error('Missing SePay reconciliation token');
     }
 
     const baseUrl = this.config.get('SEPAY_API_BASE_URL').replace(/\/+$/, '');
     const url = new URL(`${baseUrl}/transactions/list`);
-    url.searchParams.set('transaction_date_min', params.sinceDate.toISOString().slice(0, 10));
-    url.searchParams.set('limit', String(params.limit ?? 100));
+    const until = params.untilDate ?? new Date();
+    const format = (date: Date) =>
+      new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+    const limit = params.limit ?? 5000;
+    url.searchParams.set('transaction_date_min', format(params.sinceDate));
+    url.searchParams.set('transaction_date_max', format(until));
+    url.searchParams.set('limit', String(limit));
     if (params.accountNumber) {
       url.searchParams.set('account_number', params.accountNumber);
     }
 
     const response = await fetch(url.toString(), {
       method: 'GET',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
@@ -62,26 +69,42 @@ export class SepayHttpAdapter implements SepayApiClientPort {
         { status: response.status },
         'SePay reconciliation API returned non-200 response',
       );
-      return [];
+      throw new Error(`SePay reconciliation failed with HTTP ${response.status}`);
     }
 
     const body = (await response.json()) as { transactions?: SepayUserApiTransaction[] };
-    const rows = Array.isArray(body.transactions) ? body.transactions : [];
+    if (!Array.isArray(body.transactions)) {
+      throw new Error('SePay reconciliation response has no transaction list');
+    }
+    const rows = body.transactions;
+    // The v1 list is newest-first and caps results. Split full windows, keeping
+    // their shared boundary so transactions in the same second cannot be lost.
+    if (rows.length >= limit) {
+      const from = Math.floor(params.sinceDate.getTime() / 1000);
+      const to = Math.floor(until.getTime() / 1000);
+      if (to - from < 2) throw new Error('SePay result limit reached within one second');
+      const middle = new Date(Math.floor((from + to) / 2) * 1000);
+      const older = await this.fetchTransactions({ ...params, untilDate: middle });
+      const newer = await this.fetchTransactions({
+        ...params,
+        sinceDate: middle,
+        untilDate: until,
+      });
+      return [...new Map([...older, ...newer].map((row) => [row.id, row])).values()];
+    }
     const normalized: SepayWebhookPayload[] = [];
 
     for (const row of rows) {
       const amountIn = Number(row.amount_in ?? 0);
       const amountOut = Number(row.amount_out ?? 0);
       const isIn = amountIn > 0;
-      const transferAmount = Math.trunc(isIn ? amountIn : amountOut);
-      if (transferAmount <= 0) continue;
+      const transferAmount = isIn ? amountIn : amountOut;
 
       const parsed = sepayWebhookPayloadSchema.safeParse({
         id: Number(row.id),
         gateway: row.bank_brand_name ?? row.gateway ?? this.config.get('SEPAY_BANK_CODE'),
-        transactionDate: row.transaction_date ?? row.transactionDate ?? new Date().toISOString(),
-        accountNumber:
-          row.account_number ?? row.accountNumber ?? this.config.get('SEPAY_ACCOUNT_NUMBER'),
+        transactionDate: row.transaction_date ?? row.transactionDate,
+        accountNumber: row.account_number ?? row.accountNumber ?? params.accountNumber,
         subAccount: row.sub_account ?? null,
         code: row.code ?? null,
         content: row.transaction_content ?? row.content ?? '',
@@ -92,11 +115,10 @@ export class SepayHttpAdapter implements SepayApiClientPort {
         referenceCode: row.reference_number ?? null,
       });
 
-      if (parsed.success) {
-        normalized.push(parsed.data);
-      }
+      if (!parsed.success) throw new Error('Invalid SePay transaction in reconciliation window');
+      normalized.push(parsed.data);
     }
 
-    return normalized;
+    return normalized.sort((a, b) => a.id - b.id);
   }
 }

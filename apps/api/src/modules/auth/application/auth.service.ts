@@ -4,6 +4,7 @@ import type {
   AcceptInviteRequest,
   ForgotPasswordRequest,
   LoginRequest,
+  PlatformRole,
   LogoutRequest,
   RefreshRequest,
   ResetPasswordRequest,
@@ -240,7 +241,16 @@ export class AuthService {
     await this.usersService.recordLoginSuccess(user.id, now, upgradedHash);
 
     const familyId = generateOpaqueToken(16);
-    const issued = await this.issueTokenPair(user, familyId, now, ctx);
+    const issued = await this.issueTokenPair(
+      user,
+      familyId,
+      now,
+      ctx,
+      undefined,
+      user.twoFactor.isEnabled ? user.platformRole : null,
+    );
+
+    if (issued.workspaceId) await this.tenantLookup?.recordWorkspaceLogin(issued.workspaceId, now);
 
     await this.emitAudit({
       actorType: 'user',
@@ -289,7 +299,16 @@ export class AuthService {
     await this.usersService.recordLoginSuccess(user.id, now);
 
     const familyId = generateOpaqueToken(16);
-    const issued = await this.issueTokenPair(user, familyId, now, ctx);
+    const issued = await this.issueTokenPair(
+      user,
+      familyId,
+      now,
+      ctx,
+      undefined,
+      user.twoFactor.isEnabled ? user.platformRole : null,
+    );
+
+    if (issued.workspaceId) await this.tenantLookup?.recordWorkspaceLogin(issued.workspaceId, now);
 
     await this.emitAudit({
       actorType: 'user',
@@ -388,6 +407,8 @@ export class AuthService {
   ): Promise<{ disabled: true }> {
     const now = new Date();
     const user = await this.usersService.getUserById(actor.id);
+    if (user.platformRole)
+      throw new AppError('forbidden', 'Platform staff must use two-factor authentication');
     if (!user.twoFactor.isEnabled) {
       throw new AppError('business_rule_violated', 'Two-factor authentication is not enabled');
     }
@@ -487,7 +508,19 @@ export class AuthService {
       throw new AppError('unauthenticated', 'Account is not active');
     }
 
-    return this.issueTokenPair(user, record.familyId, now, ctx, record.workspaceId ?? undefined);
+    if (user.sessionVersion !== record.sessionVersion) {
+      await this.refreshTokens.revokeFamily(record.familyId, now);
+      throw new AppError('unauthenticated', 'Session revoked');
+    }
+    return this.issueTokenPair(
+      user,
+      record.familyId,
+      now,
+      ctx,
+      record.workspaceId ?? undefined,
+      record.platformRole,
+      record.expiresAt,
+    );
   }
 
   async switchWorkspace(
@@ -513,10 +546,24 @@ export class AuthService {
     }
 
     const now = new Date();
+    const active = actor.platformRole
+      ? await this.refreshTokens.findActiveFamily(actor.id, actor.sid, now)
+      : null;
+    if (actor.platformRole && !active) throw new AppError('unauthenticated', 'Session expired');
     await this.refreshTokens.revokeFamily(actor.sid, now);
     const nextFamilyId = generateOpaqueToken(16);
 
-    const issued = await this.issueTokenPair(user, nextFamilyId, now, ctx, membership.workspaceId);
+    const issued = await this.issueTokenPair(
+      user,
+      nextFamilyId,
+      now,
+      ctx,
+      membership.workspaceId,
+      active?.platformRole,
+      active?.expiresAt,
+    );
+
+    if (issued.workspaceId) await this.tenantLookup.recordWorkspaceLogin(issued.workspaceId, now);
 
     await this.emitAudit({
       actorType: 'user',
@@ -780,7 +827,8 @@ export class AuthService {
     const user = await this.usersService.getUserById(actor.id);
     const requireAdmin2fa = this.appSettings ? await this.appSettings.isAdmin2faRequired() : false;
     const twoFactorSetupRequired =
-      requireAdmin2fa && user.role === 'admin' && !user.twoFactor.isEnabled;
+      (Boolean(user.platformRole) || (requireAdmin2fa && user.role === 'admin')) &&
+      !user.twoFactor.isEnabled;
     return { user, actor, twoFactorSetupRequired };
   }
 
@@ -789,15 +837,35 @@ export class AuthService {
     await this.refreshTokens.revokeAllForUser(event.userId, new Date());
   }
 
+  async hasPlatformSession(actor: AuthenticatedUser): Promise<boolean> {
+    if (!actor.platformRole) return false;
+    const record = await this.refreshTokens.findActiveFamily(actor.id, actor.sid, new Date());
+    return record?.platformRole === actor.platformRole;
+  }
+
+  async revokePlatformSessions(userId: string): Promise<void> {
+    await this.refreshTokens.revokeAllForUser(userId, new Date());
+  }
+
   private async issueTokenPair(
     user: UserEntity,
     familyId: string,
     now: Date,
     ctx: RequestAuditContext,
     explicitWorkspaceId?: string,
+    verifiedRole?: PlatformRole | null,
+    previousExpiry?: Date,
   ): Promise<IssuedAuthTokens> {
-    const accessTtl = this.config.get('JWT_ACCESS_TTL_SECONDS');
+    const configuredTtl = this.config.get('JWT_ACCESS_TTL_SECONDS');
     const refreshTtlDays = this.config.get('REFRESH_TOKEN_TTL_DAYS');
+    const platformRole =
+      user.twoFactor.isEnabled && verifiedRole === user.platformRole ? user.platformRole : null;
+    const expiresAt = user.platformRole
+      ? new Date(Math.min(previousExpiry?.getTime() ?? Infinity, now.getTime() + 8 * 3600_000))
+      : new Date(now.getTime() + refreshTtlDays * 24 * 3600_000);
+    const accessTtl = user.platformRole
+      ? Math.min(configuredTtl, 600, Math.ceil((expiresAt.getTime() - now.getTime()) / 1000))
+      : configuredTtl;
 
     let workspaceId: string | undefined;
     let workspaceRole: WorkspaceRole | undefined;
@@ -830,7 +898,9 @@ export class AuthService {
       workspaceId: workspaceId ?? null,
       familyId,
       tokenHash,
-      expiresAt: new Date(now.getTime() + refreshTtlDays * 24 * 60 * 60 * 1000),
+      expiresAt,
+      sessionVersion: user.sessionVersion,
+      platformRole,
       userAgent: ctx.userAgent ?? null,
       ip: ctx.ip ?? null,
     });
@@ -839,9 +909,10 @@ export class AuthService {
       userId: user.id,
       role: user.role,
       sid: familyId,
+      sessionVersion: user.sessionVersion,
       workspaceId,
       workspaceRole,
-      platformRole: user.platformRole ?? undefined,
+      platformRole: platformRole ?? undefined,
       secret: this.config.get('JWT_ACCESS_SECRET'),
       ttlSeconds: accessTtl,
     });

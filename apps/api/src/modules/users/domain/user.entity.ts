@@ -19,6 +19,7 @@ export interface UpdateUserTwoFactorInput {
 }
 
 export interface UserEntity {
+  sessionVersion?: string;
   id: string;
   email: string;
   passwordHash: string | null;
@@ -64,6 +65,7 @@ export interface CreateUserRecordInput {
 }
 
 export interface UpdateUserRecordInput {
+  sessionVersion?: string;
   fullName?: string;
   avatarUrl?: string | null;
   role?: UserRole;

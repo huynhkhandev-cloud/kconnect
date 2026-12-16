@@ -1,3 +1,4 @@
+import type { WorkspacesService } from '../../workspaces';
 import { ATTACHMENT_ORPHAN_TTL_MS } from '@kconnect/shared';
 import type { AppConfigService } from '../../../common/config/app-config.service';
 import type { StoragePort } from '../../../common/storage/storage.port';
@@ -64,7 +65,12 @@ describe('FR-TKT-006 / T1.7.4 AttachmentHousekeepingJob', () => {
       get: (key: string) => (key === 'ENABLE_SCHEDULED_JOBS' ? false : 'test'),
     } as unknown as AppConfigService;
 
-    const job = new AttachmentHousekeepingJob(attachments, jobLocks, storage, config);
+    const workspaces = {
+      forEachJobWorkspace: jest.fn((_reason: string, work: (id: string) => Promise<void>) =>
+        work(''),
+      ),
+    } as unknown as WorkspacesService;
+    const job = new AttachmentHousekeepingJob(attachments, jobLocks, storage, config, workspaces);
     return { job, deletedPaths, softDeletedIds, isReleased: () => released };
   }
 

@@ -1,3 +1,8 @@
+import {
+  PLATFORM_POLICY,
+  type PlatformPolicyPort,
+  type PlatformPolicy,
+} from '../../../common/config/platform-policy.port';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
@@ -59,6 +64,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 export interface InvoicePaymentDetails {
   invoice: ReturnType<typeof presentInvoice>;
+  payment_references?: string[];
   sepay_enabled: boolean;
   qr_url: string | null;
   bank_details: {
@@ -153,6 +159,7 @@ export class SubscriptionBillingService {
     @Optional()
     @Inject(MAIL_PORT)
     private readonly mailPort?: MailPort,
+    @Optional() @Inject(PLATFORM_POLICY) private readonly platformPolicy?: PlatformPolicyPort,
   ) {}
 
   setClock(fn: () => Date): void {
@@ -167,11 +174,35 @@ export class SubscriptionBillingService {
     return explicit ?? TenantContext.requireWorkspaceId();
   }
 
-  private buildPaymentDetails(invoice: InvoiceEntity): InvoicePaymentDetails {
-    const sepayEnabled = this.config.get('SEPAY_ENABLED');
+  private checkoutEnabled(policy?: PlatformPolicy): boolean {
+    return this.config.get('SEPAY_ENABLED') && (policy?.feature_sepay_checkout ?? true);
+  }
+
+  private async checkoutPolicy() {
+    const policy = await this.platformPolicy?.policy();
+    if (!this.checkoutEnabled(policy)) {
+      throw new AppError('service_unavailable', 'SePay checkout is temporarily disabled');
+    }
+    return policy;
+  }
+
+  private invoiceTotals(amount: number, balance: number, policy?: PlatformPolicy) {
+    const rate = policy?.vat_rate ?? 0;
+    const inclusive = policy?.vat_mode !== 'exclusive';
+    const taxTotal = Math.round((amount * rate) / (inclusive ? 100 + rate : 100));
+    const subtotal = inclusive ? amount - taxTotal : amount;
+    const creditApplied = Math.min(Math.max(0, balance), subtotal + taxTotal);
+    return { subtotal, taxTotal, creditApplied, totalDue: subtotal + taxTotal - creditApplied };
+  }
+
+  private buildPaymentDetails(
+    invoice: InvoiceEntity,
+    policy?: PlatformPolicy,
+  ): InvoicePaymentDetails {
+    const sepayEnabled = this.checkoutEnabled(policy);
     const primaryAccount = this.config.get('SEPAY_ACCOUNT_NUMBER').split(',')[0]?.trim() ?? '';
     const bankCode = this.config.get('SEPAY_BANK_CODE');
-    const accountName = this.config.get('SEPAY_ACCOUNT_NAME');
+    const accountName = policy?.receiving_account_name ?? this.config.get('SEPAY_ACCOUNT_NAME');
     const amountDue = invoice.amountRemaining;
 
     const qrUrl =
@@ -250,7 +281,7 @@ export class SubscriptionBillingService {
       },
       credit_balance: workspace.creditBalance,
       billing_profile: workspace.billingProfile,
-      sepay_enabled: this.config.get('SEPAY_ENABLED'),
+      sepay_enabled: this.checkoutEnabled(await this.platformPolicy?.policy()),
     };
   }
 
@@ -261,6 +292,10 @@ export class SubscriptionBillingService {
     const workspaceId = this.resolveWorkspaceId(workspaceIdInput);
     await this.entitlementService.ensureFreeSubscriptionForWorkspace(workspaceId);
 
+    const policy = await this.platformPolicy?.policy();
+    if (policy?.trial_plan_code && policy.trial_plan_code !== planCode) {
+      throw new AppError('validation_failed', 'Trial is unavailable for the selected plan');
+    }
     const [sub, targetPlan] = await Promise.all([
       this.catalogRepo.findSubscriptionByWorkspaceId(workspaceId),
       this.catalogRepo.findPlanByCode(planCode),
@@ -287,7 +322,7 @@ export class SubscriptionBillingService {
     }
 
     const now = this.clock();
-    const trialDays = targetPlan.trialDays > 0 ? targetPlan.trialDays : 14;
+    const trialDays = policy?.trial_days ?? (targetPlan.trialDays > 0 ? targetPlan.trialDays : 14);
     const trialEndsAt = new Date(now.getTime() + trialDays * DAY_MS);
 
     const updated = await this.catalogRepo.updateSubscription(sub.id, {
@@ -302,7 +337,7 @@ export class SubscriptionBillingService {
       trialUsed: true,
     });
 
-    await this.workspaceRepo.updateWorkspace(workspaceId, {
+    await this.workspaceRepo.syncSubscription(workspaceId, {
       status: 'trialing',
       planId: targetPlan.id,
       subscriptionId: sub.id,
@@ -354,6 +389,7 @@ export class SubscriptionBillingService {
     input: CheckoutRequest,
     actorUserId: string,
   ): Promise<InvoicePaymentDetails> {
+    const policy = await this.checkoutPolicy();
     const workspaceId = this.resolveWorkspaceId(workspaceIdInput);
     await this.entitlementService.ensureFreeSubscriptionForWorkspace(workspaceId);
 
@@ -398,7 +434,7 @@ export class SubscriptionBillingService {
     let kind: 'subscription' | 'upgrade' = 'subscription';
     let periodStart: Date;
     let periodEnd: Date;
-    let subtotal = targetPrice.amount;
+    let amount = targetPrice.amount;
     let discountTotal = 0;
     const lines: InvoiceLineItem[] = [];
 
@@ -413,7 +449,7 @@ export class SubscriptionBillingService {
       kind = 'upgrade';
       periodStart = now;
       periodEnd = addBillingInterval(now, input.interval);
-      subtotal = proration.amountDueVnd;
+      amount = proration.amountDueVnd;
       discountTotal = proration.creditVnd;
       lines.push({
         description: `Upgrade to ${targetPlan.name} (${input.interval})`,
@@ -453,8 +489,11 @@ export class SubscriptionBillingService {
     }
 
     // Automatically apply workspace credit_balance before QR generation (docs/19 §4)
-    const creditApplied = Math.min(Math.max(0, workspace.creditBalance), subtotal);
-    const totalDue = Math.max(0, subtotal - creditApplied);
+    const { subtotal, taxTotal, creditApplied, totalDue } = this.invoiceTotals(
+      amount,
+      workspace.creditBalance,
+      policy,
+    );
     if (creditApplied > 0) {
       await this.workspaceRepo.adjustCreditBalance(workspaceId, -creditApplied);
       lines.push({
@@ -484,7 +523,7 @@ export class SubscriptionBillingService {
       subtotal,
       discountTotal,
       creditApplied,
-      taxTotal: 0,
+      taxTotal,
       total: totalDue,
       status: totalDue === 0 ? 'paid' : 'open',
       paymentCode,
@@ -528,7 +567,7 @@ export class SubscriptionBillingService {
     }
 
     const freshInvoice = (await this.invoicingRepo.findInvoiceById(invoice.id)) ?? invoice;
-    return this.buildPaymentDetails(freshInvoice);
+    return this.buildPaymentDetails(freshInvoice, policy);
   }
 
   /**
@@ -539,6 +578,7 @@ export class SubscriptionBillingService {
     input: PurchaseAddOnRequest,
     actorUserId: string,
   ): Promise<InvoicePaymentDetails> {
+    const policy = await this.checkoutPolicy();
     const workspaceId = this.resolveWorkspaceId(workspaceIdInput);
     await this.entitlementService.ensureFreeSubscriptionForWorkspace(workspaceId);
 
@@ -555,9 +595,12 @@ export class SubscriptionBillingService {
     }
 
     const now = this.clock();
-    const subtotal = pack.priceAmount * input.quantity;
-    const creditApplied = Math.min(Math.max(0, workspace.creditBalance), subtotal);
-    const totalDue = Math.max(0, subtotal - creditApplied);
+    const amount = pack.priceAmount * input.quantity;
+    const { subtotal, taxTotal, creditApplied, totalDue } = this.invoiceTotals(
+      amount,
+      workspace.creditBalance,
+      policy,
+    );
     if (creditApplied > 0) {
       await this.workspaceRepo.adjustCreditBalance(workspaceId, -creditApplied);
     }
@@ -582,12 +625,13 @@ export class SubscriptionBillingService {
           description: `${pack.name} x${input.quantity} (+${pack.quantity * input.quantity} ${pack.bucketKey})`,
           quantity: input.quantity,
           unit_amount: pack.priceAmount,
-          amount: subtotal,
+          amount,
           ref_type: 'add_on_pack',
           ref_id: pack.id,
         },
       ],
       subtotal,
+      taxTotal,
       creditApplied,
       total: totalDue,
       status: totalDue === 0 ? 'paid' : 'open',
@@ -610,7 +654,7 @@ export class SubscriptionBillingService {
     }
 
     const fresh = (await this.invoicingRepo.findInvoiceById(invoice.id)) ?? invoice;
-    return this.buildPaymentDetails(fresh);
+    return this.buildPaymentDetails(fresh, policy);
   }
 
   /**
@@ -792,7 +836,22 @@ export class SubscriptionBillingService {
     if (!invoice) {
       throw new AppError('not_found', 'Invoice not found');
     }
-    return this.buildPaymentDetails(invoice);
+    const details = this.buildPaymentDetails(invoice, await this.platformPolicy?.policy());
+    if (invoice.status !== 'paid') return details;
+
+    const payments = await this.invoicingRepo.listPaymentsByInvoice(invoice.id);
+    const references = await Promise.all(
+      payments.map(async (payment) => {
+        if (payment.workspaceId !== workspaceId || !payment.transactionId) return null;
+        const transaction = await this.invoicingRepo.findTransactionById(payment.transactionId);
+        if (transaction?.workspaceId !== workspaceId || transaction.invoiceId !== invoice.id) {
+          return null;
+        }
+        return transaction.referenceCode?.trim() || String(transaction.sepayId);
+      }),
+    );
+    details.payment_references = references.filter((value): value is string => value !== null);
+    return details;
   }
 
   async getWorkspaceInvoiceStatus(workspaceIdInput: string | undefined, invoiceId: string) {
@@ -897,7 +956,7 @@ export class SubscriptionBillingService {
       lastInvoiceId: claimed.id,
     });
 
-    await this.workspaceRepo.updateWorkspace(workspaceId, {
+    await this.workspaceRepo.syncSubscription(workspaceId, {
       status: 'active',
       planId: targetPlan.id,
       subscriptionId: sub.id,
@@ -983,8 +1042,10 @@ export class SubscriptionBillingService {
         }
 
         const planById = new Map(allPlans.map((p) => [p.id, p]));
-        const renewalLeadDays = this.config.get('BILLING_RENEWAL_LEAD_DAYS');
-        const graceDays = this.config.get('BILLING_GRACE_DAYS');
+        const policy = await this.platformPolicy?.policy();
+        const renewalLeadDays =
+          policy?.renewal_lead_days ?? this.config.get('BILLING_RENEWAL_LEAD_DAYS');
+        const graceDays = policy?.grace_days ?? this.config.get('BILLING_GRACE_DAYS');
 
         for (const sub of subscriptions) {
           const currentPlan = planById.get(sub.planId);
@@ -1076,7 +1137,8 @@ export class SubscriptionBillingService {
               status: 'past_due',
               graceEndsAt,
             });
-            await this.workspaceRepo.updateWorkspace(sub.workspaceId, { status: 'past_due' });
+            await this.workspaceRepo.syncSubscription(sub.workspaceId, { status: 'past_due' });
+            this.emitEntitlementsChanged(sub.workspaceId, 'past_due');
             await this.catalogRepo.recordSubscriptionEvent({
               workspaceId: sub.workspaceId,
               subscriptionId: sub.id,
@@ -1142,7 +1204,7 @@ export class SubscriptionBillingService {
       dunningStep: 0,
     });
 
-    await this.workspaceRepo.updateWorkspace(sub.workspaceId, {
+    await this.workspaceRepo.syncSubscription(sub.workspaceId, {
       status: 'active',
       planId: defaultPlan.id,
       subscriptionId: sub.id,
@@ -1203,13 +1265,17 @@ export class SubscriptionBillingService {
     }
 
     const periodEnd = addBillingInterval(periodStart, sub.interval);
-    const creditApplied = Math.min(Math.max(0, workspace.creditBalance), price.amount);
-    const totalDue = Math.max(0, price.amount - creditApplied);
+    const policy = await this.platformPolicy?.policy();
+    const { subtotal, taxTotal, creditApplied, totalDue } = this.invoiceTotals(
+      price.amount,
+      workspace.creditBalance,
+      policy,
+    );
     if (creditApplied > 0) {
       await this.workspaceRepo.adjustCreditBalance(sub.workspaceId, -creditApplied);
     }
 
-    const graceDays = this.config.get('BILLING_GRACE_DAYS');
+    const graceDays = policy?.grace_days ?? this.config.get('BILLING_GRACE_DAYS');
     const expiresAt = computeGraceEndDate(periodStart, graceDays);
     const paymentCode = generatePaymentCode(this.config.get('PAYMENT_CODE_PREFIX'));
 
@@ -1232,7 +1298,8 @@ export class SubscriptionBillingService {
           ref_id: price.id,
         },
       ],
-      subtotal: price.amount,
+      subtotal,
+      taxTotal,
       creditApplied,
       total: totalDue,
       status: totalDue === 0 ? 'paid' : 'open',
@@ -1257,6 +1324,53 @@ export class SubscriptionBillingService {
     }
 
     return invoice;
+  }
+
+  async assignPlanForWorkspace(
+    sub: SubscriptionEntity,
+    plan: PlanEntity,
+    interval: BillingInterval,
+    actorUserId: string,
+    reason: string,
+  ) {
+    const now = this.clock();
+    if (plan.isDefaultPlan) {
+      await this.downgradeSubscriptionToFree(sub, plan, now, reason);
+      return;
+    }
+    const price = await this.catalogRepo.findActivePrice(plan.id, interval);
+    const end = addBillingInterval(now, interval);
+    await this.catalogRepo.updateSubscription(sub.id, {
+      planId: plan.id,
+      planVersion: plan.planVersion,
+      priceId: price?.id ?? null,
+      interval,
+      status: 'active',
+      currentPeriodStart: now,
+      currentPeriodEnd: end,
+      trialEndsAt: null,
+      cancelAtPeriodEnd: false,
+      cancelledAt: null,
+      pendingChange: null,
+      graceEndsAt: null,
+      dunningStep: 0,
+    });
+    await this.workspaceRepo.syncSubscription(sub.workspaceId, {
+      planId: plan.id,
+      subscriptionId: sub.id,
+      status: 'active',
+    });
+    await this.resourceLock.restoreLockedResources(sub.workspaceId);
+    await this.resourceLock.lockOverLimitResources(sub.workspaceId, plan.entitlements);
+    await this.provisionPlanBucketsForPeriod(sub.workspaceId, plan, plan.planVersion, now, end);
+    await this.catalogRepo.recordSubscriptionEvent({
+      workspaceId: sub.workspaceId,
+      subscriptionId: sub.id,
+      type: 'plan_migrated',
+      actorUserId,
+      reason,
+      metadata: { from_plan_id: sub.planId, to_plan_id: plan.id },
+    });
   }
 
   private async provisionPlanBucketsForPeriod(

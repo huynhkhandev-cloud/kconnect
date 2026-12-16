@@ -25,5 +25,6 @@ export interface StoragePort {
   delete(relativePath: string): Promise<void>;
   url(attachmentId: string): string;
   getDiskUsagePercent(): Promise<number | null>;
+  purgeWorkspaceFiles?(): Promise<void>;
   listStoredFiles?(): Promise<StoredFileEntry[]>;
 }

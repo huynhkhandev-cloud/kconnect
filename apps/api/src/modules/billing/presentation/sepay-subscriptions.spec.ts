@@ -1,8 +1,10 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types, type Connection } from 'mongoose';
+import { io } from 'socket.io-client';
 import request from 'supertest';
 import { up as runBillingCatalogSeedMigration } from '../../../../migrations/202612150016-billing-catalog-seed.migration';
 import {
@@ -11,6 +13,7 @@ import {
 } from '../../../../test/helpers/mongo-replset.util';
 import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
+import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT } from '../../../common/mail/mail.port';
 import { AuthService } from '../../auth';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
@@ -151,7 +154,7 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
 
     app = mod.createNestApplication();
     configureApplication(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
     connection = app.get<Connection>(getConnectionToken());
     await connection.asPromise();
@@ -205,6 +208,7 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
       accountNumber: receivingAccount,
       code: details.invoice.payment_code,
       content: `CHUYEN KHOAN ${details.invoice.payment_code}`,
+      referenceCode: 'FT900001',
       transferType: 'in',
       transferAmount: 299_000,
     };
@@ -235,9 +239,120 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
       .expect(200);
     expect((statusRes.body as ApiSuccess<{ status: string }>).data.status).toBe('paid');
 
+    const receipt = await request(httpServer())
+      .get(`/api/v1/billing/invoices/${details.invoice.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(200);
+    const paidDetails = (receipt.body as ApiSuccess<InvoicePaymentDetails>).data;
+    expect(paidDetails.payment_references).toEqual(['FT900001']);
+
+    const another = await createOwnerWorkspace('other-receipts');
+    await request(httpServer())
+      .get(`/api/v1/billing/invoices/${details.invoice.id}`)
+      .set('Authorization', `Bearer ${another.token}`)
+      .expect(404);
+
     const ent = await entitlementService.get(owner.workspace.id);
     expect(ent.planCode).toBe('starter');
     expect(ent.values.seats).toBe(5);
+
+    const usage = await entitlementService.usage(owner.workspace.id);
+    const tickets = usage.meters.find((meter) => meter.bucket_key === 'tickets');
+    expect(tickets).toMatchObject({
+      granted: 500,
+      resets_at: ent.currentPeriodEnd?.toISOString(),
+    });
+    expect(tickets?.buckets).toHaveLength(1);
+    const consume = (amount: number) =>
+      entitlementService.consume('tickets', amount, {
+        workspaceId: owner.workspace.id,
+        idempotencyKey: 'upgrade-' + amount,
+        refType: 'ticket',
+        refId: owner.workspace.id,
+      });
+    await expect(consume(500)).resolves.toMatchObject({ used: 500, granted: 500 });
+    await expect(consume(1)).rejects.toMatchObject({ code: 'quota_exceeded' });
+  });
+
+  it('notifies only the paying workspace of a paid invoice and updated entitlements', async () => {
+    const owner = await createOwnerWorkspace('pay-live');
+    const other = await createOwnerWorkspace('pay-isolated');
+    const checkout = await billingService.checkout(
+      owner.workspace.id,
+      { plan_code: 'starter', interval: 'month' },
+      owner.user.id,
+    );
+    const endpoint = (await app.getUrl()) + '/agent';
+    const clients = [owner, other].map(({ token }) =>
+      io(endpoint, {
+        auth: { token },
+        transports: ['websocket'],
+        autoConnect: false,
+        reconnection: false,
+        forceNew: true,
+      }),
+    );
+    const paid = [jest.fn(), jest.fn()];
+    const changed = [jest.fn(), jest.fn()];
+    try {
+      await Promise.all(
+        clients.map(
+          (socket, index) =>
+            new Promise<void>((resolve, reject) => {
+              socket.once('connect', () => resolve());
+              socket.once('connect_error', reject);
+              socket.on('billing.invoice_paid', paid[index]!);
+              socket.on('entitlements.updated', changed[index]!);
+              socket.connect();
+            }),
+        ),
+      );
+      await postSignedWebhook({
+        id: 901_801,
+        gateway: 'Vietcombank',
+        transactionDate: '2026-12-15 10:00:00',
+        accountNumber: receivingAccount,
+        code: checkout.invoice.payment_code,
+        content: checkout.invoice.payment_code,
+        transferType: 'in',
+        transferAmount: checkout.invoice.total,
+      }).expect(200);
+
+      // A marker over each connection establishes that earlier events were delivered.
+      const events = app.get(EventEmitter2);
+      await Promise.all(
+        clients.map(
+          (socket, index) =>
+            new Promise<void>((resolve, reject) => {
+              const workspaceId = [owner, other][index]!.workspace.id;
+              const marker = 'marker-' + workspaceId;
+              const timeout = setTimeout(() => reject(new Error('Missing billing update')), 5_000);
+              socket.on('billing.invoice_paid', (payload: { invoice_id: string }) => {
+                if (payload.invoice_id !== marker) return;
+                clearTimeout(timeout);
+                resolve();
+              });
+              events.emit(DOMAIN_EVENTS.INVOICE_PAID, { workspaceId, invoiceId: marker });
+            }),
+        ),
+      );
+      expect(paid[0]).toHaveBeenCalledWith({
+        workspace_id: owner.workspace.id,
+        invoice_id: checkout.invoice.id,
+      });
+      expect(paid[1]!.mock.calls).toEqual([
+        [
+          {
+            workspace_id: other.workspace.id,
+            invoice_id: 'marker-' + other.workspace.id,
+          },
+        ],
+      ]);
+      expect(changed[0]).toHaveBeenCalledWith({ workspace_id: owner.workspace.id });
+      expect(changed[1]).not.toHaveBeenCalled();
+    } finally {
+      for (const socket of clients) socket.disconnect();
+    }
   });
 
   it('T-PAY-03..07: handles partial + remainder, overpayment -> credit_balance, late expired, wrong account, out & unknown code', async () => {
@@ -432,9 +547,153 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
     expect(pollRes).toEqual({ fetched: 2, newlyIngested: 1, duplicates: 1 });
     expect((await entitlementService.get(owner.workspace.id)).planCode).toBe('starter');
 
-    const report = await sepayService.getDailyReconciliationReport(new Date());
+    const usage = await entitlementService.usage(owner.workspace.id);
+    const tickets = usage.meters.find((meter) => meter.bucket_key === 'tickets');
+    expect(tickets?.granted).toBe(1500);
+    expect(tickets?.buckets.map((bucket) => bucket.source)).toEqual(['plan', 'addon']);
+
+    const report = await sepayService.getDailyReconciliationReport(
+      new Date('2026-12-15T00:00:00Z'),
+    );
     expect(report.bank_inflow_count).toBeGreaterThan(0);
     expect(report.matched_invoice_count).toBeGreaterThan(0);
+  });
+
+  it('accounts for concurrent partial transfers, duplicate credits and the Vietnam midnight boundary', async () => {
+    const owner = await createOwnerWorkspace('sepay-daily');
+    const { invoice } = await billingService.checkout(
+      owner.workspace.id,
+      { plan_code: 'starter', interval: 'month' },
+      owner.user.id,
+    );
+    const send = (id: number, transferAmount: number, transactionDate: string) =>
+      postSignedWebhook({
+        id,
+        gateway: 'Vietcombank',
+        transactionDate,
+        accountNumber: receivingAccount,
+        code: invoice.payment_code,
+        content: invoice.payment_code,
+        transferType: 'in',
+        transferAmount,
+      }).expect(200);
+
+    const day = new Date('2026-10-17T17:00:00Z');
+    await send(910_001, 50_000, '2026-10-17 23:59:59');
+    await Promise.all([
+      send(910_002, 150_000, '2026-10-18 00:00:00'),
+      send(910_003, 150_000, '2026-10-18 00:00:00'),
+    ]);
+    await send(910_004, 12_000, '2026-10-18 00:01:00');
+    const workspace = await workspaceRepo.findWorkspaceById(owner.workspace.id);
+    expect(workspace?.creditBalance).toBe(63_000);
+    expect(await invoicingRepo.listPaymentsByInvoice(invoice.id)).toHaveLength(3);
+    expect(
+      await sepayService.getDailyReconciliationReport(new Date(day.getTime() - 1)),
+    ).toMatchObject({
+      matched_invoice_total: 50_000,
+      discrepancy_vnd: 0,
+    });
+    expect(await sepayService.getDailyReconciliationReport(day)).toMatchObject({
+      date: '2026-10-18',
+      bank_inflow_total: 312_000,
+      matched_invoice_total: 249_000,
+      overpaid_credited_total: 63_000,
+      discrepancy_vnd: 0,
+    });
+  });
+
+  it('persists one report per bank day and alerts on an unaccounted transfer', async () => {
+    const now = new Date('2026-10-20T17:30:00Z');
+    const date = '2026-10-20';
+    const statements = connection.collection('sepay_daily_reports');
+    const tx = await sepayService.processTransaction(
+      {
+        id: 910_006,
+        gateway: 'Vietcombank',
+        accountNumber: receivingAccount,
+        transactionDate: date + ' 12:00:00',
+        content: 'UNKNOWN',
+        transferType: 'in',
+        transferAmount: 40_000,
+      },
+      'webhook',
+      true,
+    );
+    await sepayService.runDailyReport(now);
+    expect(await statements.findOne({ date })).toMatchObject({
+      unmatched_tx_total: 40_000,
+      discrepancy_vnd: 0,
+    });
+    // Simulate a legacy inconsistency with no matching payment row.
+    await invoicingRepo.updateTransactionStatus(tx.transaction_id, { status: 'matched' });
+    const alert = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await sepayService.runDailyReport(now);
+      await sepayService.runDailyReport(now);
+      expect(await statements.countDocuments({ date })).toBe(1);
+      expect(await statements.findOne({ date })).toMatchObject({ discrepancy_vnd: 40_000 });
+      expect(
+        alert.mock.calls.filter(([, message]) => message === 'SePay bank reconciliation mismatch'),
+      ).toHaveLength(1);
+    } finally {
+      alert.mockRestore();
+    }
+  });
+
+  it('rolls back a failed payment write and safely retries the stored transaction', async () => {
+    const owner = await createOwnerWorkspace('sepay-retry');
+    const { invoice } = await billingService.checkout(
+      owner.workspace.id,
+      { plan_code: 'starter', interval: 'month' },
+      owner.user.id,
+    );
+    const payment = {
+      id: 910_005,
+      gateway: 'Vietcombank',
+      transactionDate: '2026-10-19 10:00:00',
+      accountNumber: receivingAccount,
+      code: invoice.payment_code,
+      content: invoice.payment_code,
+      transferType: 'in' as const,
+      transferAmount: 299_000,
+    };
+    const insert = jest.spyOn(invoicingRepo, 'createPayment');
+    insert.mockRejectedValueOnce(new Error('payment insert failed'));
+    try {
+      await expect(sepayService.processTransaction(payment, 'webhook', true)).rejects.toThrow(
+        'payment insert failed',
+      );
+      expect(await invoicingRepo.findInvoiceById(invoice.id)).toMatchObject({
+        amountPaid: 0,
+        status: 'open',
+      });
+      await sepayService.processTransaction(payment, 'poller', true);
+      expect(await invoicingRepo.listPaymentsByInvoice(invoice.id)).toHaveLength(1);
+      expect((await entitlementService.get(owner.workspace.id)).planCode).toBe('starter');
+    } finally {
+      insert.mockRestore();
+    }
+  });
+
+  it('retries a failed SePay window from the last successful cursor', async () => {
+    const start = new Date('2027-01-15T03:00:00.000Z');
+    const tenMinutes = 10 * 60_000;
+    pollerMock.fetchTransactions.mockResolvedValueOnce([]);
+    await sepayService.pollSepayTransactions(start);
+    const saved = await connection
+      .collection('platform_settings')
+      .findOne({ key: 'sepay_poll_cursor' });
+    expect(saved?.value).toEqual(start);
+    pollerMock.fetchTransactions.mockRejectedValueOnce(new Error('SePay unavailable'));
+    await expect(
+      sepayService.pollSepayTransactions(new Date(start.getTime() + tenMinutes)),
+    ).rejects.toThrow('SePay unavailable');
+    pollerMock.fetchTransactions.mockResolvedValueOnce([]);
+    await sepayService.pollSepayTransactions(new Date(start.getTime() + 2 * tenMinutes));
+    expect(pollerMock.fetchTransactions.mock.calls.at(-1)?.[0].sinceDate).toEqual(
+      new Date('2027-01-15T02:00:00.000Z'),
+    );
   });
 
   it('S6.7 lifecycle: downgrade blockers, renewal/dunning/past_due -> auto-downgrade-to-Free lock-not-delete & auto-restore on upgrade', async () => {

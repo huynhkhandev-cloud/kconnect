@@ -88,6 +88,11 @@ export interface DailyReconciliationReport {
 }
 
 export interface InvoicingRepository {
+  runPaymentTransaction<T>(work: () => Promise<T>): Promise<T>;
+  readPollCursor(): Promise<Date | null>;
+  savePollCursor(value: Date): Promise<void>;
+  saveDailyReport(report: DailyReconciliationReport): Promise<boolean>;
+  countStaleUnmatched(before: Date): Promise<number>;
   nextInvoiceNumber(now: Date): Promise<string>;
   createInvoice(input: CreateInvoiceInput): Promise<InvoiceEntity>;
   findInvoiceById(id: string): Promise<InvoiceEntity | null>;
@@ -101,6 +106,12 @@ export interface InvoicingRepository {
     limit?: number;
   }): Promise<InvoiceEntity[]>;
   expireOverdueOpenInvoices(now: Date): Promise<number>;
+  recordInvoiceCredit(
+    id: string,
+    amount: number,
+    previous: number,
+    full: boolean,
+  ): Promise<InvoiceEntity | null>;
   voidInvoice(id: string, reason: string, now: Date): Promise<InvoiceEntity | null>;
   extendInvoiceExpiry(id: string, newExpiresAt: Date): Promise<InvoiceEntity | null>;
   regeneratePaymentCode(id: string, newCode: string): Promise<InvoiceEntity | null>;
@@ -109,6 +120,7 @@ export interface InvoicingRepository {
     amount: number;
     now: Date;
     maxLateDays: number;
+    method?: PaymentMethod;
   }): Promise<AtomicInvoicePaymentResult>;
   claimPaidInvoiceForSubscriptionApplication(
     invoiceId: string,
@@ -141,6 +153,7 @@ export interface InvoicingRepository {
       workspaceId?: string | null;
       matchedBy?: 'auto' | 'admin' | null;
       matchedAt?: Date | null;
+      creditedAmount?: number;
       note?: string | null;
     },
   ): Promise<PaymentTransactionEntity | null>;
@@ -165,6 +178,7 @@ export interface SepayApiClientPort {
   fetchTransactions(params: {
     accountNumber?: string;
     sinceDate: Date;
+    untilDate?: Date;
     limit?: number;
   }): Promise<SepayWebhookPayload[]>;
 }

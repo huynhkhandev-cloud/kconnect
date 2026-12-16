@@ -52,12 +52,18 @@ import {
 } from './infrastructure/schemas/usage-event.schema';
 import { BillingPlansController } from './presentation/billing-plans.controller';
 import { BillingSubscriptionsController } from './presentation/billing-subscriptions.controller';
+import {
+  PollCursorSchema,
+  DailyReportSchema,
+} from './infrastructure/schemas/reconciliation.schema';
 import { SepayWebhookController } from './presentation/sepay-webhook.controller';
 
 @Global()
 @Module({
   imports: [
     MongooseModule.forFeature([
+      { name: 'SepayPollCursor', schema: PollCursorSchema },
+      { name: 'SepayDailyReport', schema: DailyReportSchema },
       { name: FeatureSchemaModel.name, schema: FeatureSchema },
       { name: PlanSchemaModel.name, schema: PlanSchema },
       { name: PlanPriceSchemaModel.name, schema: PlanPriceSchema },

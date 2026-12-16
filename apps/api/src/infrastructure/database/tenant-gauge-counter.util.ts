@@ -44,7 +44,8 @@ const GAUGE_SPECS: Record<string, GaugeCollectionSpec> = {
   storage_mb: {
     collection: 'attachments',
     baseFilter: { deleted_at: null },
-    sumFieldBytesToMb: 'size',
+    alwaysStrictWorkspace: true,
+    sumFieldBytesToMb: 'size_bytes',
   },
   social_channel_accounts: {
     collection: 'channels',
@@ -99,11 +100,16 @@ export async function measureWorkspaceGaugeFromDb(
     const agg = await col
       .aggregate<{ totalBytes: number }>([
         { $match: filter },
-        { $group: { _id: null, totalBytes: { $sum: `$${spec.sumFieldBytesToMb}` } } },
+        {
+          $group: {
+            _id: null,
+            totalBytes: { $sum: { $ifNull: ['$' + spec.sumFieldBytesToMb, '$size'] } },
+          },
+        },
       ])
       .toArray();
     const totalBytes = agg[0]?.totalBytes ?? 0;
-    return Number((totalBytes / (1024 * 1024)).toFixed(2));
+    return totalBytes / (1024 * 1024);
   }
 
   return col.countDocuments(filter);

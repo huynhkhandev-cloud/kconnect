@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type { AuthMeResponse } from '@kconnect/shared';
 import request from 'supertest';
 import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
@@ -12,7 +13,8 @@ import {
   startTestMongoReplSet,
   type TestMongoContext,
 } from '../../../../test/helpers/mongo-replset.util';
-import { PasswordHasherService } from '../../auth';
+import { encryptSecret } from '../../../common/security/encryption.util';
+import { generateTotpCode, generateTotpSecret, PasswordHasherService } from '../../auth';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
 import { WorkspacesService } from '../application/workspaces.service';
 import {
@@ -97,7 +99,7 @@ describe('S6.2 Workspace & Membership Model, Auth Switch, Invitations & Status G
     const owner = await userRepo.create({
       email: 'founder@saas.test',
       fullName: 'Founder User',
-      role: 'admin',
+      role: 'agent',
       status: 'active',
       passwordHash,
       platformRole: 'super_admin',
@@ -116,10 +118,15 @@ describe('S6.2 Workspace & Membership Model, Auth Switch, Invitations & Status G
     // Set default back to wsA
     await userRepo.update(owner.id, { defaultWorkspaceId: wsA.id });
 
+    const secret = generateTotpSecret();
+    await userRepo.updateTwoFactor(owner.id, {
+      isEnabled: true,
+      secretEncrypted: encryptSecret(secret, encryptionKey),
+    });
     // Login -> JWT carries wid=wsA, wrole=owner, pr=super_admin
     const loginRes = await request(httpServer)
       .post('/api/v1/auth/login')
-      .send({ email: 'founder@saas.test', password })
+      .send({ email: 'founder@saas.test', password, totp_code: generateTotpCode(secret) })
       .expect(200);
 
     const loginData = (loginRes.body as { data: { access_token: string; refresh_token: string } })
@@ -161,6 +168,19 @@ describe('S6.2 Workspace & Membership Model, Auth Switch, Invitations & Status G
       .set('Authorization', `Bearer ${switchData.access_token}`)
       .expect(200);
     expect((curB.body as { data: { slug: string } }).data.slug).toBe('beta-studio');
+
+    // Workspace privileges override the user's legacy role in the shell.
+    const me = await request(httpServer)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${switchData.access_token}`)
+      .expect(200);
+    const session = (me.body as { data: AuthMeResponse }).data;
+    expect(session.user).toMatchObject({
+      role: 'admin',
+      active_workspace_id: wsB.id,
+      workspace_role: 'owner',
+    });
+    expect(session.permissions).toContain('settings:write');
 
     // Refresh keeps workspace B
     const refreshRes = await request(httpServer)

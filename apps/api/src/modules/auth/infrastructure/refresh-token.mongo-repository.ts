@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model, Types, trusted } from 'mongoose';
 import { isValidObjectId } from '../../../infrastructure/database/object-id.util';
 import type { CreateRefreshTokenInput, RefreshTokenEntity } from '../domain/refresh-token.entity';
 import type { RefreshTokenRepository } from '../domain/refresh-token.repository';
@@ -12,7 +12,9 @@ function mapRefreshToken(doc: HydratedRefreshTokenDocument): RefreshTokenEntity 
     userId: doc.user_id.toHexString(),
     workspaceId: doc.workspace_id ? doc.workspace_id.toHexString() : null,
     familyId: doc.family_id,
+    platformRole: doc.platform_role ?? null,
     tokenHash: doc.token_hash,
+    sessionVersion: doc.session_version,
     expiresAt: doc.expires_at,
     usedAt: doc.used_at ?? null,
     revokedAt: doc.revoked_at ?? null,
@@ -39,7 +41,9 @@ export class RefreshTokenMongoRepository implements RefreshTokenRepository {
           ? new Types.ObjectId(input.workspaceId)
           : null,
       family_id: input.familyId,
+      platform_role: input.platformRole ?? null,
       token_hash: input.tokenHash,
+      session_version: input.sessionVersion,
       expires_at: input.expiresAt,
       used_at: null,
       revoked_at: null,
@@ -47,6 +51,24 @@ export class RefreshTokenMongoRepository implements RefreshTokenRepository {
       ip: input.ip ?? null,
     });
     return mapRefreshToken(doc);
+  }
+
+  async findActiveFamily(
+    userId: string,
+    familyId: string,
+    now: Date,
+  ): Promise<RefreshTokenEntity | null> {
+    if (!isValidObjectId(userId)) return null;
+    const doc = await this.model
+      .findOne({
+        user_id: new Types.ObjectId(userId),
+        family_id: familyId,
+        revoked_at: null,
+        used_at: null,
+        expires_at: trusted({ $gt: now }),
+      })
+      .exec();
+    return doc ? mapRefreshToken(doc) : null;
   }
 
   async findByTokenHash(tokenHash: string): Promise<RefreshTokenEntity | null> {

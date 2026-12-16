@@ -92,6 +92,7 @@ export const envSchema = z
     PAYMENT_CODE_PREFIX: z.string().min(2).max(6).default('KC'),
     INVOICE_EXPIRY_HOURS: z.coerce.number().int().min(1).max(720).default(72),
     SEPAY_IP_ALLOWLIST: optionalNonEmptyString,
+    PLATFORM_ADMIN_IP_ALLOWLIST: optionalNonEmptyString,
     BILLING_GRACE_DAYS: z.coerce.number().int().min(1).max(60).default(7),
     BILLING_RENEWAL_LEAD_DAYS: z.coerce.number().int().min(1).max(30).default(7),
     LLM_BASE_URL: optionalNonEmptyString,

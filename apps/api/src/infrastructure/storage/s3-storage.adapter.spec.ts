@@ -1,3 +1,4 @@
+import { TenantContext } from '../../common/tenancy/tenant-context.util';
 import type { AppConfigService } from '../../common/config/app-config.service';
 import { S3StorageAdapter, signS3Request } from './s3-storage.adapter';
 
@@ -63,6 +64,33 @@ describe('T4.9.3 S3StorageAdapter (AWS SigV4 & multi-instance shared object stor
     );
   });
 
+  it('purges only keys below the exact workspace prefix and rejects untrusted listing entries', async () => {
+    const workspaceId = '0123456789abcdef01234567';
+    const prefix = 'uploads/' + workspaceId + '/';
+    const listing = (key: string) =>
+      new Response(
+        '<ListBucketResult><IsTruncated>false</IsTruncated><KeyCount>1</KeyCount><Contents><Key>' +
+          encodeURIComponent(key) +
+          '</Key></Contents></ListBucketResult>',
+      );
+    const fetcher = jest
+      .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+      .mockResolvedValueOnce(listing(prefix + '2026/11/orphan.png'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(listing('uploads/other/2026/11/orphan.png'));
+    const adapter = new S3StorageAdapter(createStubConfig(), fetcher);
+    await run();
+    const query = new URL(fetcher.mock.calls[0]?.[0] as string).searchParams;
+    expect(query.get('prefix')).toBe(prefix);
+    expect(query.get('list-type')).toBe('2');
+    expect(fetcher.mock.calls[1]?.[1]?.method).toBe('DELETE');
+    await expect(run()).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    function run() {
+      return TenantContext.run({ workspaceId, source: 'job' }, () => adapter.purgeWorkspaceFiles());
+    }
+  });
+
   it('uploads from Instance A and downloads/deletes from Instance B via shared S3 bucket', async () => {
     const bucketObjects = new Map<string, Buffer>();
     const sharedFetch = jest.fn((input: string | URL | Request, init?: RequestInit) => {
@@ -98,6 +126,19 @@ describe('T4.9.3 S3StorageAdapter (AWS SigV4 & multi-instance shared object stor
     });
     expect(saved.driver).toBe('s3');
     expect(saved.relativePath).toMatch(/^\d{4}\/\d{2}\/.+\.txt$/);
+
+    const workspaceId = '0123456789abcdef01234567';
+    const tenantFile = await TenantContext.run({ workspaceId, source: 'http' }, () =>
+      instanceA.put({
+        extension: 'txt',
+        data: Buffer.from('scoped upload'),
+        now: new Date('2026-03-15T00:00:00Z'),
+      }),
+    );
+    expect(tenantFile.relativePath).toBe(workspaceId + '/2026/03/' + tenantFile.storedName);
+    expect(await readStreamToString(await instanceB.get(tenantFile.relativePath))).toBe(
+      'scoped upload',
+    );
 
     // Instance B reads object uploaded by Instance A
     const stream = await instanceB.get(saved.relativePath);

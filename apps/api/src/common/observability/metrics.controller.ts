@@ -1,5 +1,6 @@
+import { AUTH_USER_LOOKUP, type AuthUserLookupPort } from '../auth/auth-user-lookup.port';
 import { timingSafeEqual } from 'node:crypto';
-import { Controller, Get, Headers, HttpStatus, Res } from '@nestjs/common';
+import { Controller, Inject, Get, Headers, HttpStatus, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { Public } from '../auth/auth.decorator';
 import { verifyAccessToken } from '../auth/jwt-token.util';
@@ -19,6 +20,7 @@ export class MetricsController {
   constructor(
     private readonly metrics: MetricsService,
     private readonly config: AppConfigService,
+    @Inject(AUTH_USER_LOOKUP) private readonly users: AuthUserLookupPort,
   ) {}
 
   /**
@@ -27,7 +29,10 @@ export class MetricsController {
    */
   @Public()
   @Get('metrics')
-  getMetrics(@Headers('authorization') authHeader: string | undefined, @Res() res: Response): void {
+  async getMetrics(
+    @Headers('authorization') authHeader: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
     const configuredToken = this.config.get('METRICS_BEARER_TOKEN');
     const token = authHeader?.startsWith('Bearer ')
       ? authHeader.slice('Bearer '.length).trim()
@@ -39,8 +44,10 @@ export class MetricsController {
     } else if (token) {
       try {
         const claims = verifyAccessToken(token, this.config.get('JWT_ACCESS_SECRET'));
-        if (claims.role === 'admin') {
-          authorized = true;
+        if (claims.role === 'admin' && !claims.sm) {
+          const user = await this.users.findAuthSnapshotById(claims.sub);
+          authorized =
+            user?.status === 'active' && user.role === 'admin' && user.sessionVersion === claims.sv;
         }
       } catch {
         authorized = false;

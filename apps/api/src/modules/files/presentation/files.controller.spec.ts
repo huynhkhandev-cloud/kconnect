@@ -20,7 +20,10 @@ import {
   startTestMongoReplSet,
   type TestMongoContext,
 } from '../../../../test/helpers/mongo-replset.util';
-import { PasswordHasherService } from '../../auth';
+import { Types } from 'mongoose';
+import { WorkspacesService } from '../../workspaces';
+import { EntitlementService } from '../../billing';
+import { AuthService, PasswordHasherService } from '../../auth';
 import { MessagesService, TicketsService } from '../../tickets';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
 import { AttachmentHousekeepingJob } from '../application/attachment-housekeeping.job';
@@ -367,6 +370,91 @@ describe('FR-TKT-006 / E2E-09 & T1.7.1..T1.7.5 Attachments upload/download secur
       .get(`/api/v1/files/${pdfData.id}`)
       .set('Authorization', `Bearer ${agentAToken}`)
       .expect(404);
+  });
+
+  it('isolates user and widget attachments across two memberships and measures actual stored bytes', async () => {
+    const users = app.get<UserRepository>(USER_REPOSITORY);
+    const owner = await users.findByEmail('admin@files.test');
+    if (!owner) throw new Error('Missing owner fixture');
+    const session = async (slug: string) => {
+      const { workspace } = await app
+        .get(WorkspacesService)
+        .createWorkspaceWithOwner({ name: slug, slug, ownerUserId: owner.id });
+      await app.get(EntitlementService).ensureFreeSubscriptionForWorkspace(workspace.id);
+      const issued = await app.get(AuthService).issueSessionForUser(owner, {}, workspace.id);
+      return { id: workspace.id, header: 'Bearer ' + issued.accessToken };
+    };
+    const a = await session('attachment-alpha');
+    const b = await session('attachment-beta');
+    const route = '/api/v1/files';
+    const bytes = Buffer.concat([PDF_BYTES, Buffer.alloc(24000)]);
+    const upload = await request(server())
+      .post(route)
+      .set('Authorization', a.header)
+      .attach('file', bytes, 'alpha.pdf')
+      .expect(201);
+    const attachment = (upload.body as ApiSuccess<AttachmentResponse>).data;
+    const row = await mongoCtx.connection
+      .collection('attachments')
+      .findOne({ _id: new Types.ObjectId(attachment.id) });
+    expect(row?.workspace_id).toEqual(new Types.ObjectId(a.id));
+    expect(row?.storage_path).toMatch(new RegExp('^' + a.id + '/[0-9]{4}/[0-9]{2}/'));
+    const path = route + '/' + attachment.id;
+    await request(server()).get(path).set('Authorization', b.header).expect(404);
+    await request(server()).delete(path).set('Authorization', b.header).expect(404);
+    await request(server()).get(path).set('Authorization', a.header).expect(200);
+    const usage = async (id: string) =>
+      (await app.get(EntitlementService).usage(id)).gauges.find((g) => g.feature === 'storage_mb')
+        ?.current;
+    expect(await usage(a.id)).toBeCloseTo(bytes.length / 1048576, 7);
+    expect(await usage(b.id)).toBe(0);
+    const channel = await mongoCtx.connection
+      .collection('channels')
+      .findOne({ _id: new Types.ObjectId(channelId) });
+    const widgetChannel = new Types.ObjectId();
+    await mongoCtx.connection.collection('channels').insertOne({
+      ...channel,
+      _id: widgetChannel,
+      workspace_id: new Types.ObjectId(b.id),
+      public_token: 'file_beta_public',
+    });
+    const widget = signWidgetSessionToken(
+      { contactId: contact1Id, channelId: widgetChannel.toString(), visitorId: 'beta-files' },
+      jwtSecret,
+    );
+    const widgetResult = await request(server())
+      .post(route)
+      .set('x-widget-session', widget)
+      .attach('file', bytes, 'widget.pdf')
+      .expect(201);
+    const widgetPath = route + '/' + (widgetResult.body as ApiSuccess<AttachmentResponse>).data.id;
+    await request(server()).get(widgetPath).set('x-widget-session', widget).expect(200);
+    await request(server()).get(widgetPath).set('Authorization', a.header).expect(404);
+    await request(server()).get(widgetPath).set('Authorization', b.header).expect(200);
+    await request(server()).delete(path).set('Authorization', a.header).expect(200);
+    expect(await usage(a.id)).toBe(0);
+    await request(server()).delete(widgetPath).set('Authorization', b.header).expect(200);
+    expect(await usage(b.id)).toBe(0);
+    await mongoCtx.connection
+      .collection('subscriptions')
+      .updateOne(
+        { workspace_id: new Types.ObjectId(a.id) },
+        { $set: { entitlement_overrides: { storage_mb: 1 } } },
+      );
+    app.get(EntitlementService).invalidateCache(a.id);
+    const largePdf = Buffer.concat([PDF_BYTES, Buffer.alloc(600 * 1024)]);
+    const attach = () =>
+      request(server())
+        .post(route)
+        .set('Authorization', a.header)
+        .attach('file', largePdf, 'quota.pdf');
+    const results = await Promise.all([attach(), attach()]);
+    expect(results.map((result) => result.status).sort()).toEqual([201, 402]);
+    expect(await usage(a.id)).toBeCloseTo(largePdf.length / 1048576, 7);
+    const saved = await mongoCtx.connection
+      .collection('workspaces')
+      .findOne({ slug: 'attachment-alpha' });
+    expect(saved?.storage_bytes).toBe(largePdf.length);
   });
 
   it('cleans up stale unattached uploads via AttachmentHousekeepingJob with Mongo lock', async () => {

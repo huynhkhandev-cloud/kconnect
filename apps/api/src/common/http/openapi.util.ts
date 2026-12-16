@@ -16,12 +16,14 @@ export interface OpenApiRouteDefinition {
   tags: string[];
   summary: string;
   security?: Array<Record<string, string[]>>;
+  parameters?: Array<Record<string, unknown>>;
   requestBody?: z.ZodType;
   responses: Record<
     number,
     {
       description: string;
       schema?: z.ZodType;
+      contentType?: string;
     }
   >;
 }
@@ -106,7 +108,7 @@ export function buildOpenApiDocument(extraRoutes: OpenApiRouteDefinition[] = [])
         ...(responseDef.schema
           ? {
               content: {
-                'application/json': {
+                [responseDef.contentType ?? 'application/json']: {
                   schema: toOpenApiSchema(responseDef.schema),
                 },
               },
@@ -118,6 +120,7 @@ export function buildOpenApiDocument(extraRoutes: OpenApiRouteDefinition[] = [])
     pathItem[route.method] = {
       tags: route.tags,
       summary: route.summary,
+      ...(route.parameters?.length ? { parameters: route.parameters } : {}),
       ...(route.security ? { security: route.security } : {}),
       ...(route.requestBody
         ? {

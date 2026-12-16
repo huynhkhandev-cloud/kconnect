@@ -4,6 +4,7 @@ import type { AttachmentEntity } from './attachment.entity';
 export const ATTACHMENT_REPOSITORY = Symbol('ATTACHMENT_REPOSITORY');
 
 export interface CreateAttachmentData {
+  storageLimitMb?: number;
   ticketId?: string | null;
   messageId?: string | null;
   originalName: string;

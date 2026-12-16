@@ -9,7 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { AppError } from '../errors/app-error.util';
 import { TENANT_LOOKUP_PORT, type TenantLookupPort } from './tenant-lookup.port';
 import { TenantContext } from './tenant-context.util';
-import { SKIP_TENANT_GUARD_KEY } from './workspace-capability.decorator';
+import { OPTIONAL_WORKSPACE_KEY, SKIP_TENANT_GUARD_KEY } from './workspace-capability.decorator';
 
 interface TenantRequest extends Request {
   user?: AuthenticatedUser;
@@ -69,7 +69,7 @@ export class TenantGuard implements CanActivate {
 
     // Legacy single-tenant mode: allow requests without `wid` claim
     if (!workspaceId) {
-      if (isMultiTenant) {
+      if (isMultiTenant && !this.reflector.get(OPTIONAL_WORKSPACE_KEY, context.getHandler())) {
         throw new AppError(
           'tenant_context_missing',
           'Active workspace selection is required for this endpoint',

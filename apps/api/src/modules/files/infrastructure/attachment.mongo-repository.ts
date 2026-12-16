@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { AppError } from '../../../common/errors/app-error.util';
+import { WORKSPACE_REPOSITORY, type WorkspaceRepository } from '../../workspaces';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import { AppConfigService } from '../../../common/config/app-config.service';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { AttachmentUploaderType } from '@kconnect/shared';
 import { Model, Types, trusted } from 'mongoose';
@@ -34,25 +38,66 @@ export class AttachmentMongoRepository implements AttachmentRepository {
   constructor(
     @InjectModel(Attachment.name)
     private readonly model: Model<AttachmentDocument>,
+    private readonly config: AppConfigService,
+    @Inject(WORKSPACE_REPOSITORY) private readonly workspaces: WorkspaceRepository,
   ) {}
 
-  async create(data: CreateAttachmentData): Promise<AttachmentEntity> {
-    const created = await this.model.create({
-      ticket_id: data.ticketId ? new Types.ObjectId(data.ticketId) : null,
-      message_id: data.messageId ? new Types.ObjectId(data.messageId) : null,
-      original_name: data.originalName,
-      stored_name: data.storedName,
-      mime_type: data.mimeType,
-      size_bytes: data.sizeBytes,
-      storage_driver: data.storageDriver,
-      storage_path: data.storagePath,
-      sha256: data.sha256,
-      uploaded_by_type: data.uploadedByType,
-      uploaded_by_id: new Types.ObjectId(data.uploadedById),
-      is_scanned: data.isScanned ?? false,
-      deleted_at: null,
+  private scope() {
+    if (TenantContext.isPlatformScopeActive()) return {};
+    const id = TenantContext.get()?.workspaceId;
+    if (!id && this.config.get('FEATURE_MULTI_TENANT')) TenantContext.requireWorkspaceId();
+    return { workspace_id: id ? new Types.ObjectId(id) : null };
+  }
+
+  private changeUsage<T>(work: () => Promise<T>, upload?: CreateAttachmentData): Promise<T> {
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (!workspaceId) return work();
+    // Touch the same workspace row in every transaction. Mongo retries concurrent
+    // writers against a fresh snapshot, including files uploaded before counters existed.
+    return this.model.db.transaction(async () => {
+      const result = await work();
+      if (!result) return result;
+      const [row] = await this.model
+        .aggregate<{ bytes: number }>([
+          { $match: { workspace_id: new Types.ObjectId(workspaceId), deleted_at: null } },
+          { $group: { _id: null, bytes: { $sum: { $ifNull: ['$size_bytes', '$size'] } } } },
+        ])
+        .exec();
+      const bytes = row?.bytes ?? 0;
+      const limit = upload?.storageLimitMb;
+      if (upload && limit !== undefined && bytes > limit * 1048576) {
+        throw new AppError('limit_reached', 'Workspace storage capacity exceeded', {
+          feature: 'storage_mb',
+          limit,
+          current: (bytes - upload.sizeBytes) / 1048576,
+          upgrade_url: '/settings/billing',
+        });
+      }
+      await this.workspaces.setStorageBytes(workspaceId, bytes, Boolean(upload));
+      return result;
     });
-    return toEntity(created.toObject<AttachmentLean>());
+  }
+
+  create(data: CreateAttachmentData): Promise<AttachmentEntity> {
+    return this.changeUsage(async () => {
+      const created = await this.model.create({
+        ...this.scope(),
+        ticket_id: data.ticketId ? new Types.ObjectId(data.ticketId) : null,
+        message_id: data.messageId ? new Types.ObjectId(data.messageId) : null,
+        original_name: data.originalName,
+        stored_name: data.storedName,
+        mime_type: data.mimeType,
+        size_bytes: data.sizeBytes,
+        storage_driver: data.storageDriver,
+        storage_path: data.storagePath,
+        sha256: data.sha256,
+        uploaded_by_type: data.uploadedByType,
+        uploaded_by_id: new Types.ObjectId(data.uploadedById),
+        is_scanned: data.isScanned ?? false,
+        deleted_at: null,
+      });
+      return toEntity(created.toObject<AttachmentLean>());
+    }, data);
   }
 
   async findById(id: string): Promise<AttachmentEntity | null> {
@@ -60,7 +105,7 @@ export class AttachmentMongoRepository implements AttachmentRepository {
       return null;
     }
     const doc = await this.model
-      .findOne({ _id: new Types.ObjectId(id), deleted_at: null })
+      .findOne({ ...this.scope(), _id: new Types.ObjectId(id), deleted_at: null })
       .lean<AttachmentLean>()
       .exec();
     return doc ? toEntity(doc) : null;
@@ -74,7 +119,7 @@ export class AttachmentMongoRepository implements AttachmentRepository {
       return [];
     }
     const docs = await this.model
-      .find({ _id: trusted({ $in: validIds }), deleted_at: null })
+      .find({ ...this.scope(), _id: trusted({ $in: validIds }), deleted_at: null })
       .lean<AttachmentLean[]>()
       .exec();
     return docs.map(toEntity);
@@ -82,7 +127,7 @@ export class AttachmentMongoRepository implements AttachmentRepository {
 
   async existsByStoragePath(storagePath: string): Promise<boolean> {
     const doc = await this.model
-      .findOne({ storage_path: storagePath, deleted_at: null })
+      .findOne({ ...this.scope(), storage_path: storagePath, deleted_at: null })
       .select({ _id: 1 })
       .lean<{ _id: Types.ObjectId }>()
       .exec();
@@ -101,6 +146,7 @@ export class AttachmentMongoRepository implements AttachmentRepository {
       .aggregate<{ total: number }>([
         {
           $match: {
+            ...this.scope(),
             uploaded_by_type: uploaderType,
             uploaded_by_id: new Types.ObjectId(uploaderId),
             deleted_at: null,
@@ -126,7 +172,7 @@ export class AttachmentMongoRepository implements AttachmentRepository {
     }
     const res = await this.model
       .updateMany(
-        { _id: trusted({ $in: validIds }), deleted_at: null },
+        { ...this.scope(), _id: trusted({ $in: validIds }), deleted_at: null },
         {
           $set: {
             ticket_id: new Types.ObjectId(ticketId),
@@ -141,6 +187,7 @@ export class AttachmentMongoRepository implements AttachmentRepository {
   async findUnattachedOlderThan(cutoff: Date, limit: number): Promise<AttachmentEntity[]> {
     const docs = await this.model
       .find({
+        ...this.scope(),
         deleted_at: null,
         message_id: null,
         created_at: trusted({ $lt: cutoff }),
@@ -156,9 +203,14 @@ export class AttachmentMongoRepository implements AttachmentRepository {
     if (!Types.ObjectId.isValid(id)) {
       return false;
     }
-    const res = await this.model
-      .updateOne({ _id: new Types.ObjectId(id), deleted_at: null }, { $set: { deleted_at: now } })
-      .exec();
-    return res.modifiedCount > 0;
+    return this.changeUsage(async () => {
+      const res = await this.model
+        .updateOne(
+          { ...this.scope(), _id: new Types.ObjectId(id), deleted_at: null },
+          { $set: { deleted_at: now } },
+        )
+        .exec();
+      return res.modifiedCount > 0;
+    });
   }
 }

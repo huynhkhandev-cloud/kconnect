@@ -189,6 +189,7 @@ export class FilesService implements AttachmentLinkerPort {
       );
     }
 
+    let storageLimitMb: number | undefined;
     if (this.entitlements) {
       const resolved = await this.entitlements.get();
       if (resolved.enforced) {
@@ -208,7 +209,9 @@ export class FilesService implements AttachmentLinkerPort {
             );
           }
         }
-        const deltaMb = Number((file.buffer.byteLength / (1024 * 1024)).toFixed(4));
+        const limit = resolved.values.storage_mb;
+        if (typeof limit === 'number' && limit >= 0) storageLimitMb = limit;
+        const deltaMb = file.buffer.byteLength / (1024 * 1024);
         await this.entitlements.assertWithinLimit('storage_mb', { delta: deltaMb });
       }
     }
@@ -237,6 +240,7 @@ export class FilesService implements AttachmentLinkerPort {
 
     try {
       return await this.attachments.create({
+        storageLimitMb,
         originalName: validated.sanitizedOriginalName,
         storedName: stored.storedName,
         mimeType: validated.detectedMime,

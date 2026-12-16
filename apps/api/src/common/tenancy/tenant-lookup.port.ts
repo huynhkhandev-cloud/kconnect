@@ -16,6 +16,7 @@ export interface TenantLookupPort {
     workspaceId: string,
     userId: string,
   ): Promise<ResolvedTenantMembership | null>;
+  recordWorkspaceLogin(workspaceId: string, now: Date): Promise<void>;
   findWorkspaceStatus(workspaceId: string): Promise<WorkspaceStatus | null>;
   findDefaultMembershipForUser(userId: string): Promise<ResolvedTenantMembership | null>;
 }

@@ -5,6 +5,7 @@ export function mapChannelDocToEntity(doc: HydratedChannelDocument): ChannelEnti
   const settings = doc.widget_settings;
   return {
     id: doc._id.toHexString(),
+    workspaceId: doc.workspace_id?.toHexString(),
     name: doc.name,
     type: doc.type,
     publicToken: doc.public_token,

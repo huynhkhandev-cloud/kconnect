@@ -74,6 +74,9 @@ export class PaymentTransactionSchemaModel {
   @Prop({ type: Date, default: null })
   matched_at!: Date | null;
 
+  @Prop({ type: Number, min: 0 })
+  credited_amount?: number;
+
   @Prop({ type: String, default: null })
   note!: string | null;
 
@@ -91,3 +94,4 @@ export class PaymentTransactionSchemaModel {
 export const PaymentTransactionSchema = SchemaFactory.createForClass(PaymentTransactionSchemaModel);
 PaymentTransactionSchema.index({ status: 1, received_at: -1 });
 PaymentTransactionSchema.index({ transfer_amount: 1, transaction_date: -1 });
+PaymentTransactionSchema.index({ transfer_type: 1, transaction_date: 1 });

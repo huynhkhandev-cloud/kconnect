@@ -10,6 +10,8 @@ export type WorkspaceCapability =
   | 'platform';
 
 export const WORKSPACE_CAPABILITY_KEY = 'workspace_capability';
+export const OPTIONAL_WORKSPACE_KEY = 'optional_workspace';
+export const OptionalWorkspace = () => SetMetadata(OPTIONAL_WORKSPACE_KEY, true);
 export const SKIP_TENANT_GUARD_KEY = 'skip_tenant_guard';
 
 /**

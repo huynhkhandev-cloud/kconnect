@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Logger } from 'nestjs-pino';
 import { AppConfigService } from './common/config/app-config.service';
+import { platformRoutes } from './modules/platform-admin/presentation/platform-openapi.util';
 import { mountOpenApiDocs } from './common/http/openapi.util';
 import { configureAppSecurity } from './common/security/security.config';
 
@@ -14,5 +15,5 @@ export function configureApplication(app: INestApplication): void {
   app.enableShutdownHooks();
 
   configureAppSecurity(app, config);
-  mountOpenApiDocs(app, { enabled: !config.isProduction });
+  mountOpenApiDocs(app, { enabled: !config.isProduction, extraRoutes: platformRoutes });
 }

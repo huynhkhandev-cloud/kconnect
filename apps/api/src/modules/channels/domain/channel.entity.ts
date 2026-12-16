@@ -15,6 +15,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
 };
 
 export interface ChannelEntity {
+  workspaceId?: string;
   id: string;
   name: string;
   type: ChannelType;

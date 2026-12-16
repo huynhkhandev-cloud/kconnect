@@ -43,11 +43,13 @@ const hmacSecret = args.secret ?? process.env.SEPAY_WEBHOOK_SECRET ?? '';
 const accountNumber = args.account ?? process.env.SEPAY_ACCOUNT_NUMBER ?? '0123499999';
 const bankCode = args.bank ?? process.env.SEPAY_BANK_CODE ?? 'Vietcombank';
 const txId = args.id ? Number(args.id) : Math.floor(Date.now() / 100);
+// The bank's timestamp is a local wall-clock value in Vietnam (UTC+7).
+const transactionTime = new Date(Date.now() + 7 * 60 * 60 * 1000);
 
 const payload = {
   id: txId,
   gateway: bankCode,
-  transactionDate: new Date().toISOString().replace('T', ' ').slice(0, 19),
+  transactionDate: transactionTime.toISOString().replace('T', ' ').slice(0, 19),
   accountNumber,
   subAccount: null,
   code,

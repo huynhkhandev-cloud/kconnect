@@ -7,6 +7,7 @@ export interface AuthUserSnapshot {
   id: string;
   role: UserRole;
   status: UserStatus;
+  sessionVersion?: string;
   teamMemberships: UserTeamMembership[];
 }
 

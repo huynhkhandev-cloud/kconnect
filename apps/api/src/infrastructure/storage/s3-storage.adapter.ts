@@ -1,4 +1,8 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import {
+  createStoragePath,
+  workspaceStoragePrefix,
+} from '../../common/storage/workspace-storage.util';
+import { createHash, createHmac } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '../../common/config/app-config.service';
@@ -10,8 +14,6 @@ import type {
 } from '../../common/storage/storage.port';
 
 export const S3_FETCH_IMPL = Symbol('S3_FETCH_IMPL');
-
-const SAFE_EXTENSION_RE = /^[a-z0-9]{1,10}$/;
 
 function sha256Hex(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
@@ -45,6 +47,7 @@ export function signS3Request(params: {
   accessKeyId: string;
   secretAccessKey: string;
   forcePathStyle: boolean;
+  query?: Record<string, string>;
   body?: Buffer;
   now?: Date;
 }): SignedS3Request {
@@ -68,6 +71,16 @@ export function signS3Request(params: {
     targetUrl = `${endpointUrl.protocol}//${host}${canonicalUri}`;
   }
 
+  const encode = (value: string) =>
+    encodeURIComponent(value).replace(
+      /[!'()*]/g,
+      (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+    );
+  const query = Object.entries(params.query ?? {})
+    .map(([key, value]) => encode(key) + '=' + encode(value))
+    .sort()
+    .join('&');
+  if (query) targetUrl += '?' + query;
   const payloadHash = sha256Hex(params.body ?? Buffer.alloc(0));
   const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
   const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
@@ -75,7 +88,7 @@ export function signS3Request(params: {
   const canonicalRequest = [
     params.method,
     canonicalUri,
-    '',
+    query,
     canonicalHeaders,
     signedHeaders,
     payloadHash,
@@ -173,16 +186,7 @@ export class S3StorageAdapter implements StoragePort {
   }
 
   async put(input: PutStorageFileInput): Promise<StoredFileDescriptor> {
-    const cleanExt = input.extension.replace(/^\./, '').toLowerCase();
-    if (!SAFE_EXTENSION_RE.test(cleanExt)) {
-      throw new AppError('invalid_file_type', 'Invalid file extension');
-    }
-
-    const now = input.now ?? new Date();
-    const year = String(now.getUTCFullYear());
-    const month = String(now.getUTCMonth() + 1).padStart(2, '0');
-    const storedName = `${randomUUID()}.${cleanExt}`;
-    const relativePath = `${year}/${month}/${storedName}`;
+    const { relativePath, storedName } = createStoragePath(input);
 
     const cfg = this.getS3Settings();
     const signed = signS3Request({
@@ -195,7 +199,7 @@ export class S3StorageAdapter implements StoragePort {
       secretAccessKey: cfg.secretAccessKey,
       forcePathStyle: cfg.forcePathStyle,
       body: input.data,
-      now,
+      now: input.now ?? new Date(),
     });
 
     const res = await this.fetchImpl(signed.url, {
@@ -269,6 +273,47 @@ export class S3StorageAdapter implements StoragePort {
 
     if (!res.ok && res.status !== 404) {
       throw new AppError('service_unavailable', `S3 delete failed with HTTP ${res.status}`);
+    }
+  }
+
+  async purgeWorkspaceFiles() {
+    const cfg = this.getS3Settings();
+    const prefix = cfg.keyPrefix + workspaceStoragePrefix();
+    // Re-list the first page after each batch. Deleted keys cannot invalidate a continuation token.
+    for (;;) {
+      const signed = signS3Request({
+        ...cfg,
+        method: 'GET',
+        objectKey: '',
+        query: {
+          'list-type': '2',
+          'max-keys': '200',
+          'encoding-type': 'url',
+          prefix,
+        },
+      });
+      const response = await this.fetchImpl(signed.url, { method: 'GET', headers: signed.headers });
+      if (!response.ok) throw new AppError('service_unavailable', 'S3 listing failed');
+      const xml = await response.text();
+      const keys = Array.from(xml.matchAll(/<Key>([^<]+)<\/Key>/g), (match) =>
+        decodeURIComponent(match[1]!),
+      );
+      const more = xml.match(/<IsTruncated>(true|false)<\/IsTruncated>/)?.[1];
+      const expected = Number(xml.match(/<KeyCount>(\d+)<\/KeyCount>/)?.[1]);
+      if (
+        !more ||
+        expected !== keys.length ||
+        (more === 'true' && keys.length === 0) ||
+        keys.some((key) => !key.startsWith(prefix))
+      ) {
+        throw new AppError('service_unavailable', 'Unexpected S3 workspace listing');
+      }
+      for (let i = 0; i < keys.length; i += 10) {
+        await Promise.all(
+          keys.slice(i, i + 10).map((key) => this.delete(key.slice(cfg.keyPrefix.length))),
+        );
+      }
+      if (more === 'false') return;
     }
   }
 

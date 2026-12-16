@@ -16,12 +16,32 @@ export interface SeatLimitCheckerPort {
   assertSeatAvailable(workspaceId: string, delta?: number): Promise<void>;
 }
 
+export interface WorkspaceFilter {
+  q?: string;
+  ownerId?: string;
+  status?: WorkspaceEntity['status'];
+  ids?: string[];
+  page: number;
+  limit: number;
+}
+
 export interface WorkspaceRepository {
+  listWorkspaces(filter: WorkspaceFilter): Promise<{ items: WorkspaceEntity[]; total: number }>;
   createWorkspace(input: CreateWorkspaceRecordInput): Promise<WorkspaceEntity>;
   findWorkspaceById(id: string): Promise<WorkspaceEntity | null>;
   findWorkspaceBySlug(slug: string): Promise<WorkspaceEntity | null>;
   countWorkspacesOwnedByUser(userId: string): Promise<number>;
   updateWorkspace(id: string, patch: UpdateWorkspaceRecordInput): Promise<WorkspaceEntity | null>;
+  recordWorkspaceLogin(id: string, now: Date): Promise<void>;
+  dueForPurge(now: Date): AsyncIterable<string>;
+  beginPurge(id: string, now: Date): Promise<boolean>;
+  finishPurge(id: string, now: Date): Promise<boolean>;
+  inactiveWorkspaces(cutoff: Date, warningBefore: Date): AsyncIterable<WorkspaceEntity>;
+  setStorageBytes(id: string, bytes: number, uploading: boolean): Promise<void>;
+  syncSubscription(
+    id: string,
+    patch: { status: 'active' | 'trialing' | 'past_due'; planId?: string; subscriptionId?: string },
+  ): Promise<void>;
   adjustCreditBalance(workspaceId: string, delta: number): Promise<WorkspaceEntity | null>;
 
   createMember(input: CreateWorkspaceMemberInput): Promise<WorkspaceMemberEntity>;

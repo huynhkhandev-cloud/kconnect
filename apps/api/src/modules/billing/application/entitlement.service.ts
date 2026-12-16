@@ -49,7 +49,7 @@ import {
 } from '../domain/plan-validation.util';
 
 const ENTITLEMENT_CACHE_TTL_MS = 60_000;
-const UPGRADE_URL = '/settings/billing/plans';
+const UPGRADE_URL = '/settings/billing#plans';
 
 interface CacheEntry {
   value: ResolvedEntitlements;
@@ -298,13 +298,17 @@ export class EntitlementService implements EntitlementServicePort, SeatLimitChec
     // Ensure the current period plan bucket exists before atomic consume
     const period = this.resolveCurrentBucketPeriod(resolved, now);
     const planGrant = Math.max(0, resolveNumericLimit(meterValue));
-    await this.bucketRepo.ensurePlanBucket({
-      workspaceId,
-      bucketKey,
-      granted: planGrant,
-      periodStart: period.periodStart,
-      periodEnd: period.periodEnd,
-    });
+    // An early renewal has already provisioned the next period. Keep spending
+    // the current bucket until that period actually starts.
+    if (period.periodStart <= now) {
+      await this.bucketRepo.ensurePlanBucket({
+        workspaceId,
+        bucketKey,
+        granted: planGrant,
+        periodStart: period.periodStart,
+        periodEnd: period.periodEnd,
+      });
+    }
 
     const outcome = await this.bucketRepo.consumeAtomically({
       workspaceId,
@@ -451,7 +455,9 @@ export class EntitlementService implements EntitlementServicePort, SeatLimitChec
       const bucketGranted = matching.reduce((sum, b) => sum + b.granted, 0);
       const bucketUsed = matching.reduce((sum, b) => sum + b.used, 0);
       const planLimit = resolveNumericLimit(val);
-      const granted = unlimited ? -1 : matching.length > 0 ? bucketGranted : planLimit;
+      const planBucket = matching.find((b) => b.source === 'plan');
+      const pendingGrant = !planBucket && period.periodStart <= now ? planLimit : 0;
+      const granted = unlimited ? -1 : bucketGranted + pendingGrant;
       const remaining = unlimited ? -1 : Math.max(0, granted - bucketUsed);
       const percent = unlimited
         ? null
@@ -460,7 +466,6 @@ export class EntitlementService implements EntitlementServicePort, SeatLimitChec
             ? 100
             : 0
           : Math.min(100, Math.round((bucketUsed / granted) * 100));
-      const planBucket = matching.find((b) => b.source === 'plan');
       const resetsAt = planBucket?.periodEnd ?? period.periodEnd;
 
       return {

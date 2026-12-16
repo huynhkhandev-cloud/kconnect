@@ -1,3 +1,7 @@
+import {
+  PLATFORM_POLICY,
+  type PlatformPolicyPort,
+} from '../../../common/config/platform-policy.port';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
@@ -66,10 +70,16 @@ export class EmailChannelAdapter implements ChannelAdapter<
     @Optional()
     @Inject(ENTITLEMENT_SERVICE)
     private readonly entitlements?: EntitlementServicePort,
+    @Optional() @Inject(PLATFORM_POLICY) private readonly platformPolicy?: PlatformPolicyPort,
   ) {}
 
-  private assertEmailChannelEnabled(): void {
-    if (!this.config.get('FEATURE_EMAIL_CHANNEL')) {
+  private async enabled(): Promise<boolean> {
+    const policy = await this.platformPolicy?.policy();
+    return policy?.feature_email_channel ?? this.config.get('FEATURE_EMAIL_CHANNEL');
+  }
+
+  private async assertEmailChannelEnabled(): Promise<void> {
+    if (!(await this.enabled())) {
       throw new AppError('service_unavailable', 'Email channel feature is currently disabled');
     }
   }
@@ -92,7 +102,7 @@ export class EmailChannelAdapter implements ChannelAdapter<
     headers: Record<string, string | undefined>,
     rawBodyForSignature?: string,
   ): Promise<InboundEmailWebhookResponse> {
-    this.assertEmailChannelEnabled();
+    await this.assertEmailChannelEnabled();
 
     const channel = await this.channelsService.findActiveByPublicToken(channelPublicToken);
     if (!channel || channel.type !== 'email') {
@@ -213,7 +223,7 @@ export class EmailChannelAdapter implements ChannelAdapter<
     channelId: string,
     message: ChannelOutboundMessage,
   ): Promise<{ externalId?: string }> {
-    if (!this.config.get('FEATURE_EMAIL_CHANNEL')) {
+    if (!(await this.enabled())) {
       return {};
     }
     if (!message.recipientEmail) {
@@ -280,7 +290,7 @@ export class EmailChannelAdapter implements ChannelAdapter<
   }
 
   async testConnectivity(channelId: string): Promise<ChannelConnectivityResult> {
-    if (!this.config.get('FEATURE_EMAIL_CHANNEL')) {
+    if (!(await this.enabled())) {
       return {
         ok: false,
         channelType: 'email',
@@ -324,7 +334,7 @@ export class EmailChannelAdapter implements ChannelAdapter<
 
   @OnEvent(DOMAIN_EVENTS.MESSAGE_CREATED)
   async handleOutboundAgentReply(event: MessageCreatedEvent): Promise<void> {
-    if (!this.config.get('FEATURE_EMAIL_CHANNEL')) {
+    if (!(await this.enabled())) {
       return;
     }
     if (event.isInternal || (event.senderType !== 'agent' && event.senderType !== 'bot')) {

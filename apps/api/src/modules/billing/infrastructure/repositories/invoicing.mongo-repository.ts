@@ -150,6 +150,10 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     private readonly paymentModel: Model<PaymentDocument>,
     @InjectModel(PaymentTransactionSchemaModel.name)
     private readonly txModel: Model<PaymentTransactionDocument>,
+    @InjectModel('SepayPollCursor')
+    private readonly cursors: Model<{ _id: string; key: string; value: Date }>,
+    @InjectModel('SepayDailyReport')
+    private readonly reports: Model<{ _id: string } & DailyReconciliationReport>,
     @InjectConnection()
     private readonly connection: Connection,
   ) {}
@@ -199,7 +203,7 @@ export class InvoicingMongoRepository implements InvoicingRepository {
       due_at: input.dueAt,
       expires_at: input.expiresAt,
       paid_at: input.paidAt ?? (status === 'paid' ? new Date() : null),
-      applied_to_subscription_at: null,
+      applied_to_subscription_at: input.kind === 'credit_note' ? new Date() : null,
       is_late_payment: false,
       voided_at: null,
       void_reason: null,
@@ -294,6 +298,24 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     return res.modifiedCount;
   }
 
+  async recordInvoiceCredit(id: string, amount: number, previous: number, full: boolean) {
+    const doc = await this.invoiceModel
+      .findOneAndUpdate(
+        {
+          _id: new Types.ObjectId(id),
+          status: 'paid',
+          credited_amount: previous || trusted({ $in: [0, null] }),
+        },
+        trusted({
+          $inc: { credited_amount: amount },
+          ...(full ? { $set: { status: 'refunded' } } : {}),
+        }),
+        { returnDocument: 'after' },
+      )
+      .exec();
+    return doc ? toInvoiceEntity(doc) : null;
+  }
+
   async voidInvoice(id: string, reason: string, now: Date): Promise<InvoiceEntity | null> {
     if (!Types.ObjectId.isValid(id)) return null;
     const doc = await this.invoiceModel
@@ -339,6 +361,7 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     amount: number;
     now: Date;
     maxLateDays: number;
+    method?: PaymentMethod;
   }): Promise<AtomicInvoicePaymentResult> {
     if (!Types.ObjectId.isValid(params.invoiceId)) {
       return { outcome: 'not_found', invoice: null, overpaidDelta: 0, isLatePayment: false };
@@ -383,63 +406,39 @@ export class InvoicingMongoRepository implements InvoicingRepository {
 
     const addAmount = Math.trunc(params.amount);
 
-    // Atomic increment while status is still open/expired
-    const incremented = await this.invoiceModel
+    // All related amounts and the terminal status change in one conditional write.
+    // A concurrent writer causes a transaction retry, never a stale finalization.
+    const newPaid = existing.amount_paid + addAmount;
+    const isPaid = newPaid >= existing.total;
+    const overpaid = Math.max(0, newPaid - existing.total);
+    const finalized = await this.invoiceModel
       .findOneAndUpdate(
         {
           _id: oid,
-          status: trusted({ $in: ['open', 'expired'] }),
+          status: existing.status,
+          amount_paid: existing.amount_paid,
+          expires_at: existing.expires_at,
         },
-        trusted({ $inc: { amount_paid: addAmount } }),
-        { returnDocument: 'after' },
-      )
-      .exec();
-
-    if (!incremented) {
-      const fresh = await this.invoiceModel.findById(oid).exec();
-      if (fresh?.status === 'paid') {
-        return {
-          outcome: 'already_paid',
-          invoice: toInvoiceEntity(fresh),
-          overpaidDelta: addAmount,
-          isLatePayment: false,
-        };
-      }
-      return {
-        outcome: 'void_or_too_old',
-        invoice: fresh ? toInvoiceEntity(fresh) : null,
-        overpaidDelta: 0,
-        isLatePayment: false,
-      };
-    }
-
-    const newPaid = incremented.amount_paid;
-    const isNowPaid = newPaid >= incremented.total;
-    const newRemaining = Math.max(0, incremented.total - newPaid);
-    const prevOverpaid = incremented.overpaid_amount;
-    const newOverpaid = Math.max(0, newPaid - incremented.total);
-    const overpaidDelta = Math.max(0, newOverpaid - prevOverpaid);
-
-    const finalized = await this.invoiceModel
-      .findByIdAndUpdate(
-        oid,
         trusted({
           $set: {
-            amount_remaining: newRemaining,
-            overpaid_amount: newOverpaid,
-            status: isNowPaid ? 'paid' : 'open',
-            ...(isNowPaid && !incremented.paid_at ? { paid_at: params.now } : {}),
+            amount_paid: newPaid,
+            amount_remaining: Math.max(0, existing.total - newPaid),
+            overpaid_amount: overpaid,
+            status: isPaid ? 'paid' : 'open',
+            ...(isPaid ? { paid_at: params.now } : {}),
+            ...(params.method ? { payment_method: params.method } : {}),
             ...(isExpired ? { is_late_payment: true } : {}),
           },
         }),
         { returnDocument: 'after' },
       )
       .exec();
+    if (!finalized) return this.applyPaymentToInvoiceAtomically(params);
 
     return {
-      outcome: isNowPaid ? 'paid' : 'partial',
-      invoice: finalized ? toInvoiceEntity(finalized) : toInvoiceEntity(incremented),
-      overpaidDelta,
+      outcome: isPaid ? 'paid' : 'partial',
+      invoice: toInvoiceEntity(finalized),
+      overpaidDelta: Math.max(0, overpaid - existing.overpaid_amount),
       isLatePayment: isExpired,
     };
   }
@@ -564,6 +563,7 @@ export class InvoicingMongoRepository implements InvoicingRepository {
       workspaceId?: string | null;
       matchedBy?: 'auto' | 'admin' | null;
       matchedAt?: Date | null;
+      creditedAmount?: number;
       note?: string | null;
     },
   ): Promise<PaymentTransactionEntity | null> {
@@ -577,6 +577,7 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     }
     if (patch.matchedBy !== undefined) set.matched_by = patch.matchedBy;
     if (patch.matchedAt !== undefined) set.matched_at = patch.matchedAt;
+    if (patch.creditedAmount !== undefined) set.credited_amount = patch.creditedAmount;
     if (patch.note !== undefined) set.note = patch.note;
 
     const doc = await this.txModel
@@ -609,46 +610,121 @@ export class InvoicingMongoRepository implements InvoicingRepository {
     return docs.map(toPaymentTxEntity);
   }
 
-  async getDailyReconciliationReport(date: Date): Promise<DailyReconciliationReport> {
-    const dayStart = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0, 0),
+  runPaymentTransaction<T>(work: () => Promise<T>): Promise<T> {
+    return this.connection.transaction(work);
+  }
+
+  async readPollCursor(): Promise<Date | null> {
+    const cursor = await this.cursors.findOne({ _id: 'sepay_poll_cursor' });
+    return cursor?.value ?? null;
+  }
+
+  async savePollCursor(value: Date): Promise<void> {
+    await this.cursors.updateOne(
+      { _id: 'sepay_poll_cursor' },
+      { $max: { value }, $setOnInsert: { key: 'sepay_poll_cursor' } },
+      { upsert: true },
     );
-    const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+  }
 
-    const [txs, paidInvoices] = await Promise.all([
-      this.txModel
-        .find({
-          transfer_type: 'in',
-          received_at: trusted({ $gte: dayStart, $lt: dayEnd }),
-          status: trusted({ $ne: 'ignored' }),
-        })
-        .exec(),
-      this.invoiceModel
-        .find({
-          status: 'paid',
-          paid_at: trusted({ $gte: dayStart, $lt: dayEnd }),
-          payment_method: 'sepay_bank_transfer',
-        })
-        .exec(),
-    ]);
+  async countStaleUnmatched(before: Date): Promise<number> {
+    return this.txModel
+      .countDocuments({
+        status: 'unmatched',
+        received_at: trusted({ $lt: before }),
+      })
+      .exec();
+  }
 
-    const bankInflowTotal = txs.reduce((sum, tx) => sum + tx.transfer_amount, 0);
-    const unmatched = txs.filter((tx) => tx.status === 'unmatched' || tx.status === 'error');
-    const unmatchedTotal = unmatched.reduce((sum, tx) => sum + tx.transfer_amount, 0);
-    const matchedInvoiceTotal = paidInvoices.reduce((sum, inv) => sum + inv.total, 0);
-    const overpaidCreditedTotal = paidInvoices.reduce((sum, inv) => sum + inv.overpaid_amount, 0);
+  async saveDailyReport(report: DailyReconciliationReport): Promise<boolean> {
+    const result = await this.reports.updateOne(
+      { _id: report.date },
+      { $set: report },
+      { upsert: true },
+    );
+    return result.upsertedCount + result.modifiedCount > 0;
+  }
 
-    const accountedTotal = matchedInvoiceTotal + overpaidCreditedTotal + unmatchedTotal;
-    return {
-      date: dayStart.toISOString().slice(0, 10),
-      bank_inflow_total: bankInflowTotal,
-      bank_inflow_count: txs.length,
-      matched_invoice_total: matchedInvoiceTotal,
-      matched_invoice_count: paidInvoices.length,
-      unmatched_tx_count: unmatched.length,
-      unmatched_tx_total: unmatchedTotal,
-      overpaid_credited_total: overpaidCreditedTotal,
-      discrepancy_vnd: bankInflowTotal - accountedTotal,
+  async getDailyReconciliationReport(date: Date): Promise<DailyReconciliationReport> {
+    // SePay timestamps refer to the Vietnamese banking day, including late webhooks.
+    const offset = 7 * 60 * 60 * 1000;
+    const dateKey = new Date(date.getTime() + offset).toISOString().slice(0, 10);
+    const start = new Date(dateKey + 'T00:00:00+07:00');
+    const end = new Date(start.getTime() + DAY_MS);
+    const transactions = await this.txModel
+      .find({
+        transfer_type: 'in',
+        transaction_date: trusted({ $gte: start, $lt: end }),
+        status: trusted({ $ne: 'ignored' }),
+      })
+      .select('_id transfer_amount credited_amount status invoice_id')
+      .lean()
+      .exec();
+    const payments = await this.paymentModel
+      .find({
+        transaction_id: trusted({ $in: transactions.map((tx) => tx._id) }),
+        direction: 'in',
+      })
+      .select('invoice_id transaction_id amount')
+      .lean()
+      .exec();
+
+    // Old transfers predate credited_amount. Only the concluding transfer of
+    // each invoice carries its overpayment, even when instalments span days.
+    const legacy = transactions.filter(
+      (tx) =>
+        tx.credited_amount == null && tx.invoice_id && ['matched', 'error'].includes(tx.status),
+    );
+    const invoices = legacy.length
+      ? await this.invoiceModel
+          .find({ _id: trusted({ $in: legacy.map((tx) => tx.invoice_id) }) })
+          .select('overpaid_amount')
+          .lean()
+          .exec()
+      : [];
+    const excess = new Map(
+      invoices.map((invoice) => [String(invoice._id), invoice.overpaid_amount]),
+    );
+    const collected = new Map<string, number>();
+    for (const payment of payments) {
+      const id = String(payment.transaction_id);
+      collected.set(id, (collected.get(id) ?? 0) + payment.amount);
+    }
+
+    const report: DailyReconciliationReport = {
+      date: dateKey,
+      bank_inflow_total: 0,
+      bank_inflow_count: transactions.length,
+      matched_invoice_total: 0,
+      matched_invoice_count: new Set(payments.map((p) => String(p.invoice_id))).size,
+      unmatched_tx_count: 0,
+      unmatched_tx_total: 0,
+      overpaid_credited_total: 0,
+      discrepancy_vnd: 0,
     };
+    for (const tx of transactions) {
+      report.bank_inflow_total += tx.transfer_amount;
+      if (tx.status === 'unmatched' || tx.status === 'received') {
+        report.unmatched_tx_count++;
+        report.unmatched_tx_total += tx.transfer_amount;
+        continue;
+      }
+      const previousCredit =
+        tx.status === 'duplicate'
+          ? tx.transfer_amount
+          : tx.status === 'partially_matched'
+            ? 0
+            : (excess.get(String(tx.invoice_id)) ?? 0);
+      const credit = tx.credited_amount ?? previousCredit;
+      const paid = collected.get(String(tx._id)) ?? 0;
+      report.matched_invoice_total += Math.max(0, paid - credit);
+      report.overpaid_credited_total += credit;
+    }
+    report.discrepancy_vnd =
+      report.bank_inflow_total -
+      report.matched_invoice_total -
+      report.overpaid_credited_total -
+      report.unmatched_tx_total;
+    return report;
   }
 }

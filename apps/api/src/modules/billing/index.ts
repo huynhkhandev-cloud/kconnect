@@ -19,7 +19,11 @@ export {
   type BillingLifecycleTickResult,
   type InvoicePaymentDetails,
 } from './application/subscription-billing.service';
-export { SepayPaymentService } from './application/sepay-payment.service';
+export {
+  SepayPaymentService,
+  type PaymentResolution,
+  type PaymentSettlement,
+} from './application/sepay-payment.service';
 export {
   INVOICING_REPOSITORY,
   PLAN_RESOURCE_LOCK_PORT,

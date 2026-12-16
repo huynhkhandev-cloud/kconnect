@@ -66,6 +66,7 @@ export class UsersService implements AuthUserLookupPort {
       role: user.role,
       status: user.status,
       teamMemberships: memberships,
+      sessionVersion: user.sessionVersion,
     };
   }
 

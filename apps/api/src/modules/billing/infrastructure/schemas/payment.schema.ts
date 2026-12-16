@@ -21,7 +21,7 @@ export class PaymentSchemaModel {
   @Prop({ type: Types.ObjectId, required: true, index: true })
   invoice_id!: Types.ObjectId;
 
-  @Prop({ type: Types.ObjectId, default: null })
+  @Prop({ type: Types.ObjectId, default: null, index: true })
   transaction_id!: Types.ObjectId | null;
 
   @Prop({ type: Number, required: true, min: 0 })

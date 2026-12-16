@@ -30,6 +30,7 @@ export function mapUserDocumentToEntity(doc: HydratedUserDocument): UserEntity {
     lockedUntil: doc.locked_until ?? null,
     lastLoginAt: doc.last_login_at ?? null,
     lastSeenAt: doc.last_seen_at ?? null,
+    sessionVersion: doc.session_version,
     platformRole: doc.platform_role ?? null,
     defaultWorkspaceId: doc.default_workspace_id ? doc.default_workspace_id.toHexString() : null,
     emailVerifiedAt: doc.email_verified_at ?? null,

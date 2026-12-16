@@ -118,6 +118,9 @@ export class InvoiceSchemaModel {
   @Prop({ type: Number, required: true, default: 0 })
   amount_paid!: number;
 
+  @Prop({ type: Number, default: 0, min: 0 })
+  credited_amount!: number;
+
   @Prop({ type: Number, required: true, default: 0 })
   amount_remaining!: number;
 

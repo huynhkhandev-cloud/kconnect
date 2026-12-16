@@ -21,6 +21,9 @@ export class TwoFactorDocument {
 export class UserDocument {
   _id!: Types.ObjectId;
 
+  @Prop({ type: String })
+  session_version?: string;
+
   @Prop({ type: String, required: true, trim: true, lowercase: true })
   email!: string;
 

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { AppModule } from '../../app.module';
 import { configureApplication } from '../../bootstrap.util';
 import { Public } from '../auth/auth.decorator';
+import { PLATFORM_POLICY } from '../config/platform-policy.port';
 import { AppConfigService } from '../config/app-config.service';
 import { AppError } from '../errors/app-error.util';
 import { ZodValidationPipe } from '../http/zod-validation.pipe';
@@ -47,6 +48,7 @@ function setTestEnv(overrides: Record<string, string> = {}): () => void {
     RATE_LIMIT_GENERAL_PER_MIN: '3',
     LOG_LEVEL: 'silent',
     TRUST_PROXY: 'true',
+    ENABLE_SCHEDULED_JOBS: 'false',
     ...overrides,
   };
 
@@ -123,6 +125,8 @@ describe('NFR-OBS-002 / T0.4.5 & T0.4.6 SystemController, security headers, and 
         imports: [AppModule],
         controllers: [TestProbeController],
       })
+        .overrideProvider(PLATFORM_POLICY)
+        .useValue({ policy: () => Promise.resolve({ maintenance_mode: false }) })
         .overrideProvider(READINESS_PROBE)
         .useValue({
           check: () =>

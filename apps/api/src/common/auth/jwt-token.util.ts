@@ -61,6 +61,7 @@ export function signAccessToken(params: {
   workspaceId?: string;
   workspaceRole?: WorkspaceRole;
   platformRole?: PlatformRole;
+  sessionVersion?: string;
   impersonatedBy?: string;
   supportSessionId?: string;
   supportMode?: 'read_only' | 'elevated';
@@ -71,6 +72,7 @@ export function signAccessToken(params: {
   };
   if (params.workspaceId) payload.wid = params.workspaceId;
   if (params.workspaceRole) payload.wrole = params.workspaceRole;
+  if (params.sessionVersion) payload.sv = params.sessionVersion;
   if (params.platformRole) payload.pr = params.platformRole;
   if (params.impersonatedBy) payload.impersonated_by = params.impersonatedBy;
   if (params.supportSessionId) payload.sm = params.supportSessionId;

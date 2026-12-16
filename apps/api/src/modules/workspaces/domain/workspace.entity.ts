@@ -24,6 +24,12 @@ export interface WorkspaceEntity {
   suspendedAt: Date | null;
   deletedAt: Date | null;
   purgeAfter: Date | null;
+  lastLoginAt: Date | null;
+  archivedAt: Date | null;
+  inactivityWarningAt: Date | null;
+  inactivityReminderAt: Date | null;
+  inactivityResetAt: Date | null;
+  purgeStartedAt: Date | null;
   settingsVersion: number;
   createdAt: Date;
   updatedAt: Date;
@@ -83,6 +89,10 @@ export interface UpdateWorkspaceRecordInput {
   suspendedAt?: Date | null;
   deletedAt?: Date | null;
   purgeAfter?: Date | null;
+  archivedAt?: Date | null;
+  inactivityWarningAt?: Date | null;
+  inactivityReminderAt?: Date | null;
+  inactivityResetAt?: Date | null;
 }
 
 export interface CreateWorkspaceMemberInput {

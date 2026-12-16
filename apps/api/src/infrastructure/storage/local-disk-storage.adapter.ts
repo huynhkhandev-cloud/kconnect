@@ -1,6 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import {
+  createStoragePath,
+  workspaceStoragePrefix,
+} from '../../common/storage/workspace-storage.util';
 import { createReadStream } from 'node:fs';
-import { access, mkdir, readdir, stat, statfs, unlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, rm, readdir, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { dirname, extname, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Injectable } from '@nestjs/common';
@@ -11,8 +14,6 @@ import type {
   StoragePort,
   StoredFileDescriptor,
 } from '../../common/storage/storage.port';
-
-const SAFE_EXTENSION_RE = /^[a-z0-9]{1,10}$/;
 
 @Injectable()
 export class LocalDiskStorageAdapter implements StoragePort {
@@ -56,16 +57,7 @@ export class LocalDiskStorageAdapter implements StoragePort {
   }
 
   async put(input: PutStorageFileInput): Promise<StoredFileDescriptor> {
-    const cleanExt = input.extension.replace(/^\./, '').toLowerCase();
-    if (!SAFE_EXTENSION_RE.test(cleanExt)) {
-      throw new AppError('invalid_file_type', 'Invalid file extension');
-    }
-
-    const now = input.now ?? new Date();
-    const year = String(now.getUTCFullYear());
-    const month = String(now.getUTCMonth() + 1).padStart(2, '0');
-    const storedName = `${randomUUID()}.${cleanExt}`;
-    const relativePath = `${year}/${month}/${storedName}`;
+    const { relativePath, storedName } = createStoragePath(input);
     const targetPath = this.resolveSafePath(relativePath);
 
     await mkdir(dirname(targetPath), { recursive: true });
@@ -98,6 +90,11 @@ export class LocalDiskStorageAdapter implements StoragePort {
         throw err;
       }
     }
+  }
+
+  async purgeWorkspaceFiles() {
+    const prefix = workspaceStoragePrefix();
+    await rm(this.resolveSafePath(prefix), { recursive: true, force: true });
   }
 
   url(attachmentId: string): string {

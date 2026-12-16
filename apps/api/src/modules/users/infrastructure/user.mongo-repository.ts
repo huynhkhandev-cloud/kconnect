@@ -159,6 +159,7 @@ export class UserMongoRepository implements UserRepository {
     if (patch.timeZone !== undefined) updateDoc.time_zone = patch.timeZone;
     if (patch.failedLoginCount !== undefined) updateDoc.failed_login_count = patch.failedLoginCount;
     if (patch.lockedUntil !== undefined) updateDoc.locked_until = patch.lockedUntil;
+    if (patch.sessionVersion !== undefined) updateDoc.session_version = patch.sessionVersion;
     if (patch.platformRole !== undefined) updateDoc.platform_role = patch.platformRole;
     if (patch.defaultWorkspaceId !== undefined) {
       updateDoc.default_workspace_id =

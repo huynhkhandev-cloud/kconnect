@@ -1,8 +1,12 @@
+import type { PlatformRole } from '@kconnect/shared';
+
 export interface RefreshTokenEntity {
   id: string;
   userId: string;
   workspaceId: string | null;
   familyId: string;
+  platformRole?: PlatformRole | null;
+  sessionVersion?: string;
   tokenHash: string;
   expiresAt: Date;
   usedAt: Date | null;
@@ -18,6 +22,8 @@ export interface CreateRefreshTokenInput {
   userId: string;
   workspaceId?: string | null;
   familyId: string;
+  platformRole?: PlatformRole | null;
+  sessionVersion?: string;
   tokenHash: string;
   expiresAt: Date;
   userAgent?: string | null;

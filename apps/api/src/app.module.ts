@@ -27,6 +27,7 @@ import { AiClassificationModule } from './modules/ai-classification';
 import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
 import { AutomationModule } from './modules/automation';
+import { MaintenanceGuard, PlatformModule } from './modules/platform-admin';
 import { BillingModule } from './modules/billing';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
@@ -63,6 +64,7 @@ import { WorkspacesModule } from './modules/workspaces';
     UsersModule,
     WorkspacesModule,
     BillingModule,
+    PlatformModule,
     TeamsModule,
     ChannelsModule,
     ContactsModule,
@@ -114,6 +116,10 @@ import { WorkspacesModule } from './modules/workspaces';
     {
       provide: APP_GUARD,
       useClass: AuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: MaintenanceGuard,
     },
     {
       provide: APP_GUARD,

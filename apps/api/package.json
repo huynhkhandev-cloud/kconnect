@@ -22,6 +22,7 @@
     "db:migrate:down": "migrate-mongo down -f migrate-mongo-config.cjs",
     "db:migrate:status": "migrate-mongo status -f migrate-mongo-config.cjs",
     "db:migrate:create": "node scripts/create-migration.mjs",
+    "admin:grant": "ENABLE_SCHEDULED_JOBS=false ts-node --skipProject --transpile-only --compiler-options '{\"module\":\"CommonJS\",\"target\":\"ES2023\",\"esModuleInterop\":true,\"experimentalDecorators\":true,\"emitDecoratorMetadata\":true,\"ignoreDeprecations\":\"6.0\"}' scripts/admin-grant.ts",
     "seed": "ts-node --skipProject --transpile-only --compiler-options '{\"module\":\"CommonJS\",\"esModuleInterop\":true,\"ignoreDeprecations\":\"6.0\"}' scripts/seed.ts"
   },
   "dependencies": {
@@ -35,6 +36,7 @@
     "@nestjs/platform-socket.io": "^12.6.3",
     "@nestjs/throttler": "^6.8.0",
     "@nestjs/websockets": "^12.6.3",
+    "fflate": "^0.8.4",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "migrate-mongo": "^14.0.7",

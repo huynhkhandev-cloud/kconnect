@@ -41,11 +41,13 @@ sequenceDiagram
 | `SEPAY_QR_BASE_URL` | Default `https://qr.sepay.vn/img` (verified) |
 | `PAYMENT_CODE_PREFIX` | Prefix configured in SePay's "payment code" option, default `KC` |
 | `INVOICE_EXPIRY_HOURS` | Default `72` |
-| `SEPAY_IP_ALLOWLIST` | Optional comma list of allowed source IPs |
+| `SEPAY_IP_ALLOWLIST` | Optional comma-separated list of [SePay source IPs](https://developer.sepay.vn/vi/dia-chi-ip), including IPv6 |
 
 Secrets live in env files only ([12-development.md](12-development.md)); `.env.example` has placeholders. A separate sandbox account/webhook is used for staging; production keys never reach staging.
 
-SePay dashboard setup (documented step list in the runbook): link the bank account → create a webhook → URL `https://<api-domain>/webhooks/sepay`, event "money in", auth type **API Key**, "only send when content contains a payment code" ON, payment-code prefix `KC` → test with SePay's "send sample" tool.
+SePay offers separate [authentication methods](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc). Select API Key for a direct webhook. If the sender also signs requests, configure `SEPAY_WEBHOOK_SECRET` and supply `X-SePay-Timestamp` in seconds and `X-SePay-Signature` as `sha256=<hex>`. Both checks must then pass.
+
+SePay dashboard setup (documented step list in the runbook): link the bank account → create a webhook → URL `https://<api-domain>/api/v1/webhooks/sepay`, event "money in", auth type **API Key**, "only send when content contains a payment code" ON, payment-code prefix `KC` → test with SePay's "send sample" tool.
 
 ## 3. Payment code
 
@@ -78,7 +80,7 @@ Indexes: `{payment_code:1}` unique; `{number:1}` unique; `{workspace_id:1, creat
   source: 'webhook'|'poller'|'manual_import',
   auth_ok: boolean,
   status: 'received'|'matched'|'partially_matched'|'unmatched'|'ignored'|'duplicate'|'error',
-  invoice_id?, workspace_id?, matched_by: 'auto'|'admin', matched_at?, note?,
+  invoice_id?, workspace_id?, matched_by: 'auto'|'admin', matched_at?, credited_amount?, note?,
   raw: object (sanitized, ≤16 KB), received_at, created_at, version }
 ```
 Indexes: `{sepay_id:1}` unique; `{status:1, received_at:-1}`; `{invoice_id:1}`; `{transfer_amount:1, transaction_date:-1}`. Retention: 24 months; payer account numbers inside `content` are masked in the admin UI.
@@ -91,7 +93,7 @@ Overpayments and admin credits; applied automatically to the next invoice before
 
 ## 5. Webhook endpoint
 
-`POST /webhooks/sepay` — public route (no JWT, no CSRF), excluded from the response envelope's pagination but returns SePay's expected body `{"success": true}` on every **accepted** call **[verify exact body/status expected]**.
+`POST /webhooks/sepay` — public route (no JWT, no CSRF), excluded from the response envelope's pagination but returns SePay's expected body `{"success": true}` on every **accepted** call with HTTP 200 within 30 seconds. SePay also accepts 201. See [webhook delivery](https://developer.sepay.vn/vi/sepay-webhooks/tich-hop-webhook).
 
 ### 5.1 Security checks (in order)
 
@@ -129,7 +131,7 @@ Overpayments and admin credits; applied automatically to the next invoice before
 
 ## 6. Fallback reconciliation (poller)
 
-Webhooks can be missed (downtime, SePay retries exhausted). `SepayPollerJob` (every 10 min, single-runner lock) calls SePay's transactions API with `SEPAY_API_TOKEN` for the window `[last_cursor − 1 h, now]` **[verify endpoint/params]** and feeds each item through the same pipeline (`source='poller'`); the unique `sepay_id` makes it idempotent. A cursor is stored in `platform_settings`. Alert if the poller finds transactions that the webhook never delivered (indicates webhook trouble).
+Webhooks can be missed (downtime, SePay retries exhausted). `SepayPollerJob` (every 10 min, single-runner lock) calls SePay's transactions API with `SEPAY_API_TOKEN` for the window `[last_cursor − 1 h, now]` using `account_number`, `transaction_date_min`, `transaction_date_max` and `limit` on the [SePay v1 list endpoint](https://developer.sepay.vn/vi/sepay-api/v1/api-giao-dich) and feeds each item through the same pipeline (`source='poller'`); the unique `sepay_id` makes it idempotent. A cursor is stored in `platform_settings`. Alert if the poller finds transactions that the webhook never delivered (indicates webhook trouble).
 
 ## 7. Admin tooling (see [20](20-platform-admin.md) §3)
 
@@ -140,7 +142,7 @@ Webhooks can be missed (downtime, SePay retries exhausted). `SepayPollerJob` (ev
 
 ## 8. QR and payment page
 
-QR image URL (built server-side, never from client input) **[verify parameter names]**:
+QR image URL (built server-side, never from client input) uses the [VietQR image parameters](https://developer.sepay.vn/vi/tien-ich-khac/tao-qr-code).
 
 ```
 https://qr.sepay.vn/img?acc={SEPAY_ACCOUNT_NUMBER}&bank={SEPAY_BANK_CODE}&amount={total_remaining}&des={payment_code}
@@ -160,6 +162,8 @@ Payment page (`/settings/billing/invoices/:id/pay`) shows: QR, bank name, accoun
 | Poller | Missing webhook recovered; duplicates ignored (T-PAY-09) |
 | E2E | Simulated SePay sender script posts to staging; dashboard QR page turns green (E2E-09) |
 | Security | No secrets in logs; timing-safe compare; oversized body; malformed JSON |
+
+[SePay Test Mode](https://developer.sepay.vn/vi/sepay-webhooks/test-mode/so-sanh-voi-live) uses isolated sample transactions. Configure its own webhook, account and API credentials in staging, create a simulated incoming transfer for the invoice code, and check the delivery history, invoice, subscription and daily reconciliation. The local simulator exercises KConnect independently of that provider test.
 
 A development helper `npm run sepay:simulate -- --code KCXXXXXXXX --amount 299000` posts a signed fake webhook to the local API.
 

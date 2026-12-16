@@ -100,6 +100,9 @@ export class WidgetSettingsDocument {
   versionKey: 'version',
 })
 export class ChannelDocument {
+  @Prop({ type: Types.ObjectId, default: null })
+  workspace_id!: Types.ObjectId | null;
+
   _id!: Types.ObjectId;
 
   @Prop({ type: String, required: true, trim: true })

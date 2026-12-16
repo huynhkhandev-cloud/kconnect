@@ -1,3 +1,4 @@
+import { PLATFORM_ROLES, type PlatformRole } from '@kconnect/shared';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
@@ -9,6 +10,9 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 export class RefreshTokenDocument {
   _id!: Types.ObjectId;
 
+  @Prop({ type: String })
+  session_version?: string;
+
   @Prop({ type: MongooseSchema.Types.ObjectId, required: true, ref: 'users' })
   user_id!: Types.ObjectId;
 
@@ -17,6 +21,9 @@ export class RefreshTokenDocument {
 
   @Prop({ type: String, required: true })
   family_id!: string;
+
+  @Prop({ type: String, enum: PLATFORM_ROLES, default: null })
+  platform_role!: PlatformRole | null;
 
   @Prop({ type: String, required: true })
   token_hash!: string;

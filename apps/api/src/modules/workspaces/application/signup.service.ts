@@ -1,3 +1,7 @@
+import {
+  PLATFORM_POLICY,
+  type PlatformPolicyPort,
+} from '../../../common/config/platform-policy.port';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
@@ -58,6 +62,7 @@ export interface PlatformSignupPolicy {
   signupMode: 'open' | 'invite_only' | 'closed';
   maxFreeWorkspacesPerUser: number;
   extraReservedSlugs?: string[];
+  blockDisposableEmail?: boolean;
 }
 
 export interface PlatformSignupPolicyPort {
@@ -104,11 +109,22 @@ export class SignupService {
     @Optional()
     @Inject(ENTITLEMENT_SERVICE)
     private readonly entitlements?: EntitlementServicePort,
+    @Optional() @Inject(PLATFORM_POLICY) private readonly platformPolicy?: PlatformPolicyPort,
   ) {}
 
   private async resolvePolicy(): Promise<PlatformSignupPolicy> {
     if (this.policyPort) {
       return this.policyPort.getSignupPolicy();
+    }
+    if (this.platformPolicy) {
+      const policy = await this.platformPolicy.policy();
+      return {
+        signupEnabled: policy.feature_signup,
+        signupMode: policy.signup_mode,
+        maxFreeWorkspacesPerUser: policy.max_free_workspaces_per_user,
+        extraReservedSlugs: policy.reserved_slugs,
+        blockDisposableEmail: policy.block_disposable_email,
+      };
     }
     return {
       signupEnabled: this.config.get('FEATURE_SIGNUP'),
@@ -152,7 +168,7 @@ export class SignupService {
 
     // Anti-abuse: disposable email domain check
     const email = normalizeEmail(input.email);
-    if (isDisposableEmail(email)) {
+    if (policy.blockDisposableEmail !== false && isDisposableEmail(email)) {
       throw new AppError(
         'business_rule_violated',
         'Disposable email addresses are not permitted; please use a work or personal email',
@@ -210,66 +226,71 @@ export class SignupService {
     let defaultTeamId: string | null = null;
     let defaultChannelId: string | null = null;
 
-    if (this.teams) {
-      const team = await this.teams.create({
-        name: `${workspace.name} Support`.slice(0, 80),
-        description: 'Default support team created during onboarding',
-        assignmentStrategy: 'round_robin',
-        isStickyAssignment: true,
-        noAgentBehavior: 'queue',
-        fallbackTeamId: null,
-        fallbackAfterMinutes: 5,
-        allowAfterHoursAssignment: false,
-        agentUnavailablePolicy: 'keep',
-        queueNotifyAfterMinutes: 5,
-        businessHoursId: null,
-      });
-      await this.teams.addMember(team.id, user.id, 'lead');
-      defaultTeamId = team.id;
-    }
+    await TenantContext.run(
+      { workspaceId: workspace.id, actorUserId: user.id, workspaceRole: 'owner', source: 'system' },
+      async () => {
+        if (this.teams) {
+          const team = await this.teams.create({
+            name: `${workspace.name} Support`.slice(0, 80),
+            description: 'Default support team created during onboarding',
+            assignmentStrategy: 'round_robin',
+            isStickyAssignment: true,
+            noAgentBehavior: 'queue',
+            fallbackTeamId: null,
+            fallbackAfterMinutes: 5,
+            allowAfterHoursAssignment: false,
+            agentUnavailablePolicy: 'keep',
+            queueNotifyAfterMinutes: 5,
+            businessHoursId: null,
+          });
+          await this.teams.addMember(team.id, user.id, 'lead');
+          defaultTeamId = team.id;
+        }
 
-    if (this.channels) {
-      const rawIdentitySecret = generateOpaqueToken(24);
-      const channel = await this.channels.create({
-        name: `${workspace.name} Live Chat`.slice(0, 80),
-        type: 'web_chat',
-        publicToken: `ch_pub_${generateOpaqueToken(16)}`,
-        identitySecretEncrypted: encryptSecret(
-          rawIdentitySecret,
-          this.config.get('APP_ENCRYPTION_KEY'),
-        ),
-        allowedOrigins: [],
-        isIdentityVerificationRequired: false,
-        requiresConsent: false,
-        defaultTeamId,
-        businessHoursId: null,
-        widgetSettings: {
-          ...DEFAULT_WIDGET_SETTINGS,
-          locale_default: workspace.locale,
-        },
-        config: {},
-        isActive: true,
-      });
-      defaultChannelId = channel.id;
-    }
+        if (this.channels) {
+          const rawIdentitySecret = generateOpaqueToken(24);
+          const channel = await this.channels.create({
+            name: `${workspace.name} Live Chat`.slice(0, 80),
+            type: 'web_chat',
+            publicToken: `ch_pub_${generateOpaqueToken(16)}`,
+            identitySecretEncrypted: encryptSecret(
+              rawIdentitySecret,
+              this.config.get('APP_ENCRYPTION_KEY'),
+            ),
+            allowedOrigins: [],
+            isIdentityVerificationRequired: false,
+            requiresConsent: false,
+            defaultTeamId,
+            businessHoursId: null,
+            widgetSettings: {
+              ...DEFAULT_WIDGET_SETTINGS,
+              locale_default: workspace.locale,
+            },
+            config: {},
+            isActive: true,
+          });
+          defaultChannelId = channel.id;
+        }
 
-    if (this.cannedResponses) {
-      try {
-        await this.cannedResponses.create({
-          shortcut: `hi-${workspace.slug.slice(0, 12)}`,
-          title: 'Welcome greeting',
-          content:
-            'Xin chào {{contact.name}}, cảm ơn bạn đã liên hệ! Mình có thể hỗ trợ gì cho bạn?',
-          scope: 'global',
-          teamId: null,
-          ownerId: user.id,
-          ownerKey: `global:${workspace.id}`,
-          isActive: true,
-        });
-      } catch {
-        // Non-fatal if shortcut collides in single-tenant test DB
-      }
-    }
+        if (this.cannedResponses) {
+          try {
+            await this.cannedResponses.create({
+              shortcut: `hi-${workspace.slug.slice(0, 12)}`,
+              title: 'Welcome greeting',
+              content:
+                'Xin chào {{contact.name}}, cảm ơn bạn đã liên hệ! Mình có thể hỗ trợ gì cho bạn?',
+              scope: 'global',
+              teamId: null,
+              ownerId: user.id,
+              ownerKey: `global:${workspace.id}`,
+              isActive: true,
+            });
+          } catch {
+            // Non-fatal if shortcut collides in single-tenant test DB
+          }
+        }
+      },
+    );
 
     // Issue email verification token & send email
     const rawVerifyToken = generateOpaqueToken(32);

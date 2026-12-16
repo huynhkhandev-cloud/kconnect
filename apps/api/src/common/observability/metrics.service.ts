@@ -41,6 +41,15 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  getHttpServerErrorRate(): number {
+    if (!this.latencyCount) return 0;
+    let errors = 0;
+    for (const [key, count] of this.httpCounts) {
+      if (key.endsWith(':5xx')) errors += count;
+    }
+    return errors / this.latencyCount;
+  }
+
   setActiveSocketCount(count: number): void {
     this.activeSockets = Math.max(0, count);
   }

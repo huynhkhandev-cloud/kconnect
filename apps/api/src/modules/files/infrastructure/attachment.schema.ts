@@ -11,6 +11,9 @@ export type AttachmentDocument = HydratedDocument<Attachment>;
 })
 export class Attachment {
   @Prop({ type: Types.ObjectId, default: null })
+  workspace_id!: Types.ObjectId | null;
+
+  @Prop({ type: Types.ObjectId, default: null })
   ticket_id!: Types.ObjectId | null;
 
   @Prop({ type: Types.ObjectId, default: null })
@@ -55,6 +58,7 @@ export class Attachment {
 
 export const AttachmentSchema = SchemaFactory.createForClass(Attachment);
 
+AttachmentSchema.index({ workspace_id: 1, deleted_at: 1, size_bytes: 1 });
 AttachmentSchema.index({ ticket_id: 1 }, { name: 'idx_attachments_ticket_id' });
 AttachmentSchema.index({ message_id: 1 }, { name: 'idx_attachments_message_id' });
 AttachmentSchema.index(

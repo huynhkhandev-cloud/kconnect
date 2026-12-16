@@ -35,6 +35,7 @@ export interface AccessTokenClaims {
   wid?: string;
   wrole?: WorkspaceRole;
   pr?: PlatformRole;
+  sv?: string;
   impersonated_by?: string;
   sm?: string;
   sm_mode?: 'read_only' | 'elevated';

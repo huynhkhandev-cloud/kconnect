@@ -5,7 +5,8 @@ import type { Request } from 'express';
 import { AppConfigService } from '../config/app-config.service';
 import { AppError } from '../errors/app-error.util';
 import { isApiToken, type AuthenticatedApiToken } from './api-token-lookup.port';
-import { IS_PUBLIC_KEY } from './auth.decorator';
+import { verifyWidgetSessionToken, type WidgetSessionClaims } from './widget-session-token.util';
+import { IS_PUBLIC_KEY, WIDGET_SESSION_KEY } from './auth.decorator';
 import type { AuthenticatedUser } from './auth-user.types';
 import { AUTH_USER_LOOKUP, type AuthUserLookupPort } from './auth-user-lookup.port';
 import { verifyAccessToken } from './jwt-token.util';
@@ -13,6 +14,7 @@ import { getPermissionsForRole } from './permission-matrix.constants';
 
 interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
+  widgetSession?: WidgetSessionClaims;
   apiToken?: AuthenticatedApiToken;
 }
 
@@ -66,6 +68,18 @@ export class AuthGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const authHeader = request.headers.authorization;
+    const widgetToken = request.headers['x-widget-session'];
+    if (
+      !authHeader &&
+      typeof widgetToken === 'string' &&
+      this.reflector.get<boolean>(WIDGET_SESSION_KEY, context.getHandler())
+    ) {
+      request.widgetSession = verifyWidgetSessionToken(
+        widgetToken.trim(),
+        this.config.get('JWT_ACCESS_SECRET'),
+      );
+      return true;
+    }
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       throw new AppError('unauthenticated', 'Authentication required');
     }
@@ -122,6 +136,8 @@ export class AuthGuard implements CanActivate {
     if (snapshot.status === 'disabled') {
       throw new AppError('account_disabled', 'Account has been disabled');
     }
+    if (snapshot.sessionVersion !== claims.sv)
+      throw new AppError('unauthenticated', 'Session revoked');
     if (snapshot.status !== 'active') {
       throw new AppError('unauthenticated', 'Account is not active');
     }

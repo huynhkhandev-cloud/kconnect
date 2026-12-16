@@ -13,7 +13,7 @@ import type {
   WorkspaceInvitationEntity,
   WorkspaceMemberEntity,
 } from '../domain/workspace.entity';
-import type { WorkspaceRepository } from '../domain/workspace.repository';
+import type { WorkspaceFilter, WorkspaceRepository } from '../domain/workspace.repository';
 import { HydratedWorkspaceDocument, WorkspaceDocument } from './schemas/workspace.schema';
 import {
   HydratedWorkspaceInvitationDocument,
@@ -56,6 +56,12 @@ function mapWorkspace(doc: HydratedWorkspaceDocument): WorkspaceEntity {
     suspendedAt: doc.suspended_at ?? null,
     deletedAt: doc.deleted_at ?? null,
     purgeAfter: doc.purge_after ?? null,
+    lastLoginAt: doc.last_login_at ?? null,
+    archivedAt: doc.archived_at ?? null,
+    inactivityWarningAt: doc.inactivity_warning_at ?? null,
+    inactivityReminderAt: doc.inactivity_reminder_at ?? null,
+    inactivityResetAt: doc.inactivity_reset_at ?? null,
+    purgeStartedAt: doc.purge_started_at ?? null,
     settingsVersion: doc.settings_version ?? 1,
     createdAt: doc.created_at,
     updatedAt: doc.updated_at,
@@ -134,6 +140,29 @@ export class WorkspaceMongoRepository implements WorkspaceRepository {
     }
   }
 
+  async listWorkspaces(filter: WorkspaceFilter) {
+    const query: Record<string, unknown> = {};
+    if (filter.status) query.status = filter.status;
+    if (filter.ids) query._id = trusted({ $in: filter.ids.map((id) => new Types.ObjectId(id)) });
+    if (filter.q) {
+      const pattern = new RegExp(filter.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const matches: Record<string, unknown>[] = [{ name: pattern }, { slug: pattern }];
+      if (filter.ownerId) matches.push({ owner_user_id: new Types.ObjectId(filter.ownerId) });
+      if (isValidObjectId(filter.q)) matches.push({ _id: new Types.ObjectId(filter.q) });
+      query.$or = trusted(matches);
+    }
+    const [rows, total] = await Promise.all([
+      this.workspaceModel
+        .find(query)
+        .sort({ created_at: -1, _id: -1 })
+        .skip((filter.page - 1) * filter.limit)
+        .limit(filter.limit)
+        .exec(),
+      this.workspaceModel.countDocuments(query).exec(),
+    ]);
+    return { items: rows.map(mapWorkspace), total };
+  }
+
   async findWorkspaceById(id: string): Promise<WorkspaceEntity | null> {
     if (!isValidObjectId(id)) {
       return null;
@@ -186,15 +215,119 @@ export class WorkspaceMongoRepository implements WorkspaceRepository {
     if (patch.suspendedAt !== undefined) $set.suspended_at = patch.suspendedAt;
     if (patch.deletedAt !== undefined) $set.deleted_at = patch.deletedAt;
     if (patch.purgeAfter !== undefined) $set.purge_after = patch.purgeAfter;
+    if (patch.archivedAt !== undefined) $set.archived_at = patch.archivedAt;
+    if (patch.inactivityWarningAt !== undefined)
+      $set.inactivity_warning_at = patch.inactivityWarningAt;
+    if (patch.inactivityReminderAt !== undefined)
+      $set.inactivity_reminder_at = patch.inactivityReminderAt;
+    if (patch.inactivityResetAt !== undefined) $set.inactivity_reset_at = patch.inactivityResetAt;
 
     const doc = await this.workspaceModel
       .findOneAndUpdate(
-        { _id: new Types.ObjectId(id) },
+        { _id: new Types.ObjectId(id), purge_started_at: null },
         { $set, $inc: { settings_version: 1 } },
         { returnDocument: 'after' },
       )
       .exec();
     return doc ? mapWorkspace(doc) : null;
+  }
+
+  async recordWorkspaceLogin(id: string, now: Date) {
+    await this.workspaceModel.updateOne(
+      { _id: new Types.ObjectId(id), status: trusted({ $ne: 'deleted' }) },
+      {
+        $max: { last_login_at: now },
+        $set: { inactivity_warning_at: null, inactivity_reminder_at: null },
+      },
+    );
+  }
+
+  async *dueForPurge(now: Date) {
+    const cursor = this.workspaceModel
+      .find({ status: 'deleted', purge_after: trusted({ $lte: now }) })
+      .select('_id')
+      .cursor({ batchSize: 100 });
+    for await (const row of cursor) yield row._id.toHexString();
+  }
+
+  async beginPurge(id: string, now: Date) {
+    const result = await this.workspaceModel.updateOne(
+      { _id: new Types.ObjectId(id), status: 'deleted', purge_after: trusted({ $lte: now }) },
+      { $set: { purge_started_at: now } },
+    );
+    return result.matchedCount === 1;
+  }
+
+  async finishPurge(id: string, now: Date) {
+    const result = await this.workspaceModel.deleteOne({
+      _id: new Types.ObjectId(id),
+      status: 'deleted',
+      purge_after: trusted({ $lte: now }),
+      purge_started_at: now,
+    });
+    return result.deletedCount === 1;
+  }
+
+  async *inactiveWorkspaces(cutoff: Date, warningBefore: Date) {
+    const cursor = this.workspaceModel
+      .find({
+        status: 'active',
+        created_at: trusted({ $lte: cutoff }),
+        $and: [
+          'last_login_at',
+          'inactivity_reset_at',
+          'inactivity_warning_at',
+          'inactivity_reminder_at',
+        ].map((key) => ({
+          $or: [
+            { [key]: null },
+            {
+              [key]: trusted({
+                $lte:
+                  key === 'last_login_at' || key === 'inactivity_reset_at' ? cutoff : warningBefore,
+              }),
+            },
+          ],
+        })),
+      })
+      .cursor({ batchSize: 100 });
+    for await (const ws of cursor) yield mapWorkspace(ws);
+  }
+
+  async setStorageBytes(id: string, bytes: number, uploading: boolean) {
+    const result = await this.workspaceModel.updateOne(
+      {
+        _id: new Types.ObjectId(id),
+        ...(uploading ? { status: trusted({ $nin: ['deleted', 'suspended'] }) } : {}),
+      },
+      { $set: { storage_bytes: bytes }, $inc: { version: 1 } },
+    );
+    if (!result.matchedCount) throw new AppError('workspace_not_found', 'Workspace unavailable');
+  }
+
+  async syncSubscription(
+    id: string,
+    patch: { status: 'active' | 'trialing' | 'past_due'; planId?: string; subscriptionId?: string },
+  ) {
+    // A payment may arrive after suspension or a deletion request.
+    await this.workspaceModel.updateOne(
+      { _id: new Types.ObjectId(id) },
+      [
+        {
+          $set: {
+            status: {
+              $cond: [{ $in: ['$status', ['suspended', 'deleted']] }, '$status', patch.status],
+            },
+            settings_version: { $add: [{ $ifNull: ['$settings_version', 0] }, 1] },
+            ...(patch.planId ? { plan_id: new Types.ObjectId(patch.planId) } : {}),
+            ...(patch.subscriptionId
+              ? { subscription_id: new Types.ObjectId(patch.subscriptionId) }
+              : {}),
+          },
+        },
+      ],
+      { updatePipeline: true },
+    );
   }
 
   async adjustCreditBalance(workspaceId: string, delta: number): Promise<WorkspaceEntity | null> {

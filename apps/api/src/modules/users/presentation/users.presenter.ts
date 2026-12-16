@@ -52,6 +52,8 @@ export function presentAuthUserSummary(
   }
   if (workspaceContext?.workspaceRole) {
     summary.workspace_role = workspaceContext.workspaceRole;
+    summary.role =
+      workspaceContext.workspaceRole === 'owner' ? 'admin' : workspaceContext.workspaceRole;
   }
   if (user.emailVerifiedAt !== null) {
     summary.email_verified = true;

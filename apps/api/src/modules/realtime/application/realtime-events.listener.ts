@@ -7,6 +7,7 @@ import {
 import {
   DOMAIN_EVENTS,
   type ContactUpdatedEvent,
+  type EntitlementsChangedEvent,
   type MessageCreatedEvent,
   type MessageUpdatedEvent,
   type RoutingNoAgentAvailableEvent,
@@ -17,7 +18,15 @@ import {
   type UserPresenceChangedEvent,
   type UserSessionsRevokedEvent,
 } from '../../../common/events/domain-events.constants';
-import { BOARD_ROOM, contactRoom, teamRoom, ticketRoom, userRoom } from '../domain/rooms.util';
+import {
+  BOARD_ROOM,
+  billingRoom,
+  contactRoom,
+  entitlementRoom,
+  teamRoom,
+  ticketRoom,
+  userRoom,
+} from '../domain/rooms.util';
 import { REALTIME_EMITTER, type RealtimeEmitterPort } from '../domain/realtime-emitter.port';
 
 export interface NotificationRealtimePayload {
@@ -37,6 +46,21 @@ export class RealtimeEventsListener {
     @Inject(TEAM_MEMBERSHIP_LOOKUP)
     private readonly teamLookup: TeamMembershipLookupPort,
   ) {}
+
+  @OnEvent(DOMAIN_EVENTS.INVOICE_PAID)
+  handleInvoicePaid(event: { workspaceId: string; invoiceId: string }): void {
+    this.emitter.emitToAgentRooms([billingRoom(event.workspaceId)], 'billing.invoice_paid', {
+      workspace_id: event.workspaceId,
+      invoice_id: event.invoiceId,
+    });
+  }
+
+  @OnEvent(DOMAIN_EVENTS.ENTITLEMENTS_CHANGED)
+  handleEntitlementsChanged(event: EntitlementsChangedEvent): void {
+    this.emitter.emitToAgentRooms([entitlementRoom(event.workspaceId)], 'entitlements.updated', {
+      workspace_id: event.workspaceId,
+    });
+  }
 
   @OnEvent(DOMAIN_EVENTS.TICKET_CREATED)
   @OnEvent(DOMAIN_EVENTS.TICKET_UPDATED)

@@ -1,3 +1,4 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -13,6 +14,11 @@ import type {
 import type { ChannelRepository } from '../domain/channel.repository';
 import { mapChannelDocToEntity } from './channel.mapper';
 import { ChannelDocument, HydratedChannelDocument } from './schemas/channel.schema';
+
+function channelScope() {
+  const workspaceId = TenantContext.get()?.workspaceId;
+  return workspaceId ? { workspace_id: new Types.ObjectId(workspaceId) } : {};
+}
 
 function isDuplicateKeyError(err: unknown): boolean {
   return (
@@ -33,6 +39,7 @@ export class ChannelMongoRepository implements ChannelRepository {
   async create(input: CreateChannelRecordInput): Promise<ChannelEntity> {
     try {
       const doc = await this.channelModel.create({
+        ...channelScope(),
         name: input.name.trim(),
         type: input.type,
         public_token: input.publicToken,
@@ -60,7 +67,7 @@ export class ChannelMongoRepository implements ChannelRepository {
       return null;
     }
     const doc = await this.channelModel
-      .findOne(applySoftDeleteFilter({ _id: new Types.ObjectId(id) }))
+      .findOne(applySoftDeleteFilter({ ...channelScope(), _id: new Types.ObjectId(id) }))
       .exec();
     return doc ? mapChannelDocToEntity(doc) : null;
   }
@@ -76,7 +83,7 @@ export class ChannelMongoRepository implements ChannelRepository {
   }
 
   async findAll(filter: ListChannelsFilter): Promise<ChannelEntity[]> {
-    const query: Record<string, unknown> = applySoftDeleteFilter({});
+    const query: Record<string, unknown> = applySoftDeleteFilter(channelScope());
     if (filter.type !== undefined) {
       query.type = filter.type;
     }
@@ -113,7 +120,7 @@ export class ChannelMongoRepository implements ChannelRepository {
 
     const doc = await this.channelModel
       .findOneAndUpdate(
-        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        applySoftDeleteFilter({ ...channelScope(), _id: new Types.ObjectId(id) }),
         { $set },
         { returnDocument: 'after' },
       )
@@ -127,7 +134,7 @@ export class ChannelMongoRepository implements ChannelRepository {
     }
     const doc = await this.channelModel
       .findOneAndUpdate(
-        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        applySoftDeleteFilter({ ...channelScope(), _id: new Types.ObjectId(id) }),
         { $set: { public_token: nextPublicToken } },
         { returnDocument: 'after' },
       )
@@ -144,7 +151,7 @@ export class ChannelMongoRepository implements ChannelRepository {
     }
     const doc = await this.channelModel
       .findOneAndUpdate(
-        applySoftDeleteFilter({ _id: new Types.ObjectId(id) }),
+        applySoftDeleteFilter({ ...channelScope(), _id: new Types.ObjectId(id) }),
         { $set: { identity_secret_encrypted: nextIdentitySecretEncrypted } },
         { returnDocument: 'after' },
       )
@@ -157,7 +164,7 @@ export class ChannelMongoRepository implements ChannelRepository {
       return false;
     }
     const res = await this.channelModel
-      .updateOne(applySoftDeleteFilter({ _id: new Types.ObjectId(id) }), {
+      .updateOne(applySoftDeleteFilter({ ...channelScope(), _id: new Types.ObjectId(id) }), {
         $set: { deleted_at: deletedAt, is_active: false },
       })
       .exec();

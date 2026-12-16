@@ -32,7 +32,10 @@ import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { ThrottleProfile } from '../../../common/http/throttle-profile.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import type { RequestWithId } from '../../../common/logging/logging.config';
-import { SkipTenantGuard } from '../../../common/tenancy/workspace-capability.decorator';
+import {
+  OptionalWorkspace,
+  SkipTenantGuard,
+} from '../../../common/tenancy/workspace-capability.decorator';
 import { presentAuthUserSummary, type RequestAuditContext } from '../../users';
 import {
   AuthService,
@@ -202,7 +205,7 @@ export class AuthController {
   }
 
   @Get('me')
-  @SkipTenantGuard()
+  @OptionalWorkspace()
   async me(@CurrentUser() actor: AuthenticatedUser): Promise<AuthMeResponse> {
     const { user, twoFactorSetupRequired } = await this.authService.getMe(actor);
     return {

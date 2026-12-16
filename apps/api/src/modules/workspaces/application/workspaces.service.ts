@@ -1,3 +1,5 @@
+import { PlatformScope } from '../../../common/tenancy/platform-scope.util';
+import { CHANNEL_REPOSITORY, type ChannelRepository } from '../../channels';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
@@ -123,10 +125,44 @@ export class WorkspacesService implements TenantLookupPort {
     private readonly mailPort: MailPort,
     private readonly config: AppConfigService,
     private readonly eventEmitter: EventEmitter2,
+    @Inject(CHANNEL_REPOSITORY) private readonly channels: ChannelRepository,
     @Optional()
     @Inject(SEAT_LIMIT_CHECKER)
     private readonly seatLimitChecker?: SeatLimitCheckerPort,
   ) {}
+
+  async resolveWidgetWorkspace(channelId: string) {
+    const channel = await PlatformScope.run('Resolve signed widget channel', () =>
+      this.channels.findById(channelId),
+    );
+    if (!channel?.isActive) throw new AppError('not_found', 'Channel not found');
+    if (!channel.workspaceId) {
+      if (this.config.get('FEATURE_MULTI_TENANT'))
+        throw new AppError('not_found', 'Channel not found');
+      return null;
+    }
+    const status = await this.findWorkspaceStatus(channel.workspaceId);
+    if (!status || status === 'deleted' || status === 'suspended')
+      throw new AppError('not_found', 'Channel not found');
+    return { workspaceId: channel.workspaceId, workspaceStatus: status, source: 'widget' as const };
+  }
+
+  async forEachJobWorkspace(reason: string, work: (workspaceId: string) => Promise<void>) {
+    await PlatformScope.run(reason, async () => {
+      const limit = 100;
+      for (let page = 1; ; page++) {
+        const { items, total } = await this.repo.listWorkspaces({ page, limit });
+        for (const workspace of items) {
+          if (workspace.status === 'deleted') continue;
+          await TenantContext.run(
+            { workspaceId: workspace.id, workspaceStatus: workspace.status, source: 'job' },
+            () => work(workspace.id),
+          );
+        }
+        if (page * limit >= total) break;
+      }
+    });
+  }
 
   // ---- TenantLookupPort implementation ----
 
@@ -149,6 +185,10 @@ export class WorkspacesService implements TenantLookupPort {
       role: member.role,
       status: member.status,
     };
+  }
+
+  recordWorkspaceLogin(workspaceId: string, now: Date) {
+    return this.repo.recordWorkspaceLogin(workspaceId, now);
   }
 
   async findWorkspaceStatus(workspaceId: string): Promise<WorkspaceStatus | null> {
@@ -191,6 +231,7 @@ export class WorkspacesService implements TenantLookupPort {
     const results: WorkspaceMembershipSummary[] = [];
 
     for (const member of memberships) {
+      if (member.status !== 'active') continue;
       const ws = await this.repo.findWorkspaceById(member.workspaceId);
       if (!ws || ws.status === 'deleted') {
         continue;

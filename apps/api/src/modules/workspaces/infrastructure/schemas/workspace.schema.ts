@@ -62,6 +62,9 @@ export class WorkspaceDocument {
   storage_prefix!: string;
 
   @Prop({ type: Number, default: 0, min: 0 })
+  storage_bytes!: number;
+
+  @Prop({ type: Number, default: 0, min: 0 })
   credit_balance!: number;
 
   @Prop({ type: String, default: null })
@@ -79,6 +82,24 @@ export class WorkspaceDocument {
   @Prop({ type: Number, default: 1, min: 1 })
   settings_version!: number;
 
+  @Prop({ type: Date, default: null })
+  last_login_at!: Date | null;
+
+  @Prop({ type: Date, default: null })
+  archived_at!: Date | null;
+
+  @Prop({ type: Date, default: null })
+  inactivity_warning_at!: Date | null;
+
+  @Prop({ type: Date, default: null })
+  inactivity_reminder_at!: Date | null;
+
+  @Prop({ type: Date, default: null })
+  inactivity_reset_at!: Date | null;
+
+  @Prop({ type: Date, default: null })
+  purge_started_at!: Date | null;
+
   created_at!: Date;
   updated_at!: Date;
   version!: number;
@@ -91,3 +112,6 @@ export const WorkspaceSchema = SchemaFactory.createForClass(WorkspaceDocument);
 WorkspaceSchema.index({ slug: 1 }, { name: 'uq_workspaces_slug', unique: true });
 WorkspaceSchema.index({ status: 1, updated_at: -1 }, { name: 'idx_workspaces_status_updated_at' });
 WorkspaceSchema.index({ owner_user_id: 1 }, { name: 'idx_workspaces_owner_user_id' });
+
+WorkspaceSchema.index({ status: 1, purge_after: 1 });
+WorkspaceSchema.index({ status: 1, last_login_at: 1, created_at: 1 });

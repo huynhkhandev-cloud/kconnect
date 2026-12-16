@@ -8,6 +8,8 @@ import { DatabaseReadinessService } from './database-readiness.service';
 import { DatabaseJobLockAdapter } from './job-lock.adapter';
 
 mongoose.set('sanitizeFilter', true);
+// Share the session across repository calls inside Connection.transaction().
+mongoose.set('transactionAsyncLocalStorage', true);
 
 const dbLogger = new Logger('DatabaseModule');
 

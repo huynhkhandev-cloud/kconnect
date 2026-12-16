@@ -392,13 +392,23 @@ export class UsageBucketMongoRepository implements UsageBucketRepository {
       workspace_id: wsOid,
       $and: trusted([
         { $or: trusted([{ expires_at: null }, { expires_at: trusted({ $gt: now }) }]) },
+        { $or: trusted([{ period_start: null }, { period_start: trusted({ $lte: now }) }]) },
         { $or: trusted([{ period_end: null }, { period_end: trusted({ $gt: now }) }]) },
       ]),
     };
     if (bucketKey) {
       filter.bucket_key = bucketKey;
     }
-    return this.bucketModel.find(filter).exec();
+    // An immediate upgrade can overlap the previous period. Pick its replacement
+    // before looking at remaining units so an exhausted plan never revives the old one.
+    const docs = await this.bucketModel.find(filter).sort({ period_start: -1 }).exec();
+    const selectedPlans = new Set<string>();
+    return docs.filter((doc) => {
+      if (doc.source !== 'plan') return true;
+      if (selectedPlans.has(doc.bucket_key)) return false;
+      selectedPlans.add(doc.bucket_key);
+      return true;
+    });
   }
 
   private async computeBucketTotals(

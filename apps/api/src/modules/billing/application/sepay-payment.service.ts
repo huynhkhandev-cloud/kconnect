@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   Inject,
   Injectable,
@@ -35,13 +36,14 @@ import {
   type InvoicingRepository,
   type SepayApiClientPort,
 } from '../domain/invoicing.repository';
+import type { InvoiceEntity, PaymentTransactionEntity } from '../domain/billing.entity';
 import { SubscriptionBillingService } from './subscription-billing.service';
 
 const RECONCILE_INTERVAL_MS = 2 * 60 * 1000; // every 2 min
 const POLLER_INTERVAL_MS = 10 * 60 * 1000; // every 10 min per docs/19 §6
 const LIFECYCLE_INTERVAL_MS = 60 * 60 * 1000; // hourly
 const MAX_RAW_PAYLOAD_BYTES = 16 * 1024;
-const LOCK_OWNER_ID = `sepay-worker-${process.pid}`;
+const HOUR_MS = 60 * 60 * 1000;
 
 export interface HandleWebhookInput {
   rawBody: string;
@@ -59,6 +61,16 @@ export interface HandleTransactionResult {
   status: string;
   invoice_id: string | null;
 }
+
+export interface PaymentSettlement {
+  result: HandleTransactionResult;
+  invoice?: InvoiceEntity;
+}
+
+export type PaymentResolution =
+  | { action: 'assign'; invoiceId: string }
+  | { action: 'ignore' }
+  | { action: 'credit'; workspaceId: string };
 
 function sanitizeRawPayload(payload: SepayWebhookPayload): Record<string, unknown> {
   const serialized = JSON.stringify(payload);
@@ -90,7 +102,6 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
   private reconcileTimer: NodeJS.Timeout | null = null;
   private pollerTimer: NodeJS.Timeout | null = null;
   private lifecycleTimer: NodeJS.Timeout | null = null;
-  private lastPollCursor: Date | null = null;
   private simulateApplyFailureOnce = false;
 
   constructor(
@@ -124,17 +135,29 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     this.reconcileTimer = setInterval(() => {
-      void this.reconcilePendingPaidInvoices();
+      void this.reconcilePendingPaidInvoices().catch((err: unknown) => {
+        this.logger.error({ err }, 'Payment reconciliation failed');
+      });
     }, RECONCILE_INTERVAL_MS);
     this.reconcileTimer.unref();
 
     this.pollerTimer = setInterval(() => {
-      void this.pollSepayTransactions();
+      if (!this.config.get('SEPAY_ENABLED') || !this.config.get('SEPAY_API_TOKEN')) return;
+      void this.pollSepayTransactions().catch((err: unknown) => {
+        this.logger.error({ err }, 'SePay poll failed, retaining the previous cursor');
+      });
     }, POLLER_INTERVAL_MS);
     this.pollerTimer.unref();
 
     this.lifecycleTimer = setInterval(() => {
-      void this.subscriptionBilling.runBillingLifecycleTick(new Date());
+      if (this.config.get('SEPAY_ENABLED')) {
+        void this.runDailyReport().catch((err: unknown) => {
+          this.logger.error({ err }, 'Daily SePay report failed');
+        });
+      }
+      void this.subscriptionBilling.runBillingLifecycleTick(new Date()).catch((err: unknown) => {
+        this.logger.error({ err }, 'Billing lifecycle job failed');
+      });
     }, LIFECYCLE_INTERVAL_MS);
     this.lifecycleTimer.unref();
   }
@@ -151,12 +174,15 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
   async handleWebhook(input: HandleWebhookInput): Promise<HandleTransactionResult> {
     // 1. Optional IP allow-list
     const allowlistRaw = this.config.get('SEPAY_IP_ALLOWLIST');
-    if (allowlistRaw && input.clientIp) {
+    if (allowlistRaw) {
       const allowedIps = allowlistRaw
         .split(',')
         .map((ip) => ip.trim())
         .filter(Boolean);
-      if (allowedIps.length > 0 && !allowedIps.includes(input.clientIp)) {
+      if (
+        allowedIps.length > 0 &&
+        !allowedIps.includes(input.clientIp?.replace(/^::ffff:/, '') ?? '')
+      ) {
         this.logger.warn(
           { clientIp: input.clientIp },
           'SePay webhook rejected: IP not in allowlist',
@@ -208,12 +234,6 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
       { reason: `HandleSepayTransactionUseCase (${source}) sepay_id=${payload.id}` },
       async () => {
         const now = new Date();
-        const configuredAccounts = this.config
-          .get('SEPAY_ACCOUNT_NUMBER')
-          .split(',')
-          .map((a) => a.trim())
-          .filter(Boolean);
-
         // Step 1: Idempotent insert into `payment_transactions` BEFORE business logic
         const { inserted, transaction } = await this.invoicingRepo.insertTransactionIdempotent({
           sepayId: payload.id,
@@ -235,221 +255,226 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
           receivedAt: now,
         });
 
-        if (!inserted) {
-          return {
-            success: true,
-            duplicate: true,
-            transaction_id: transaction.id,
-            status: transaction.status,
-            invoice_id: transaction.invoiceId,
-          };
+        if (!inserted && transaction.status !== 'received') {
+          return this.result(transaction, true);
         }
 
-        // Step 2: Check receiving account & transfer direction
-        if (
-          configuredAccounts.length > 0 &&
-          !configuredAccounts.includes(payload.accountNumber.trim())
-        ) {
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'ignored',
-            note: 'Receiving account does not match configured SEPAY_ACCOUNT_NUMBER',
-          });
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'ignored',
-            invoice_id: null,
-          };
-        }
-
-        if (payload.transferType !== 'in') {
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'ignored',
-            note: 'Outbound transfer ignored',
-          });
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'ignored',
-            invoice_id: null,
-          };
-        }
-
-        // Step 3: Extract payment code from SePay `code` or normalized bank `content`
-        const prefix = this.config.get('PAYMENT_CODE_PREFIX');
-        const extractedCode = extractPaymentCode(payload.code, payload.content, prefix);
-        if (!extractedCode) {
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'unmatched',
-            note: 'No payment code detected in transaction content',
-          });
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'unmatched',
-            invoice_id: null,
-          };
-        }
-
-        // Step 4: Find invoice by payment_code
-        const invoice = await this.invoicingRepo.findInvoiceByPaymentCode(extractedCode);
-        if (!invoice) {
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'unmatched',
-            note: `No invoice matches payment code ${extractedCode}`,
-          });
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'unmatched',
-            invoice_id: null,
-          };
-        }
-
-        // Step 5: Apply payment atomically to the invoice
-        const applied = await this.invoicingRepo.applyPaymentToInvoiceAtomically({
-          invoiceId: invoice.id,
-          amount: payload.transferAmount,
-          now,
-          maxLateDays: LATE_PAYMENT_MAX_DAYS,
+        const settlement = await this.invoicingRepo.runPaymentTransaction(async () => {
+          const stored = await this.invoicingRepo.findTransactionById(transaction.id);
+          if (!stored) throw new AppError('not_found', 'Transaction not found');
+          if (stored.status !== 'received') return { result: this.result(stored, true) };
+          return this.matchReceived(stored);
         });
-
-        if (applied.outcome === 'already_paid') {
-          // Money received twice for an already-paid invoice -> credit workspace balance + flag duplicate
-          await this.workspaceRepo.adjustCreditBalance(invoice.workspaceId, payload.transferAmount);
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'duplicate',
-            invoiceId: invoice.id,
-            workspaceId: invoice.workspaceId,
-            matchedBy: 'auto',
-            matchedAt: now,
-            note: 'Duplicate payment on already-paid invoice; credited to workspace balance',
-          });
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'duplicate',
-            invoice_id: invoice.id,
-          };
-        }
-
-        if (applied.outcome === 'void_or_too_old' || applied.outcome === 'not_found') {
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'unmatched',
-            invoiceId: invoice.id,
-            workspaceId: invoice.workspaceId,
-            note: `Invoice status '${invoice.status}' cannot accept automatic payment`,
-          });
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'unmatched',
-            invoice_id: invoice.id,
-          };
-        }
-
-        // Step 6: Record tenant payment row + credit any overpayment to workspace credit_balance
-        await this.invoicingRepo.createPayment({
-          workspaceId: invoice.workspaceId,
-          invoiceId: invoice.id,
-          transactionId: transaction.id,
-          amount: payload.transferAmount,
-          direction: 'in',
-          method: 'sepay_bank_transfer',
-          paidAt: now,
-          recordedBy: null,
-          note: applied.isLatePayment ? 'Late payment applied automatically' : null,
-        });
-
-        if (applied.overpaidDelta > 0) {
-          await this.workspaceRepo.adjustCreditBalance(invoice.workspaceId, applied.overpaidDelta);
-        }
-
-        if (applied.outcome === 'partial') {
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'partially_matched',
-            invoiceId: invoice.id,
-            workspaceId: invoice.workspaceId,
-            matchedBy: 'auto',
-            matchedAt: now,
-            note: `Short by ${applied.invoice?.amountRemaining ?? 0} VND`,
-          });
-          await this.notifyOwnerPartialPayment(
-            invoice.workspaceId,
-            invoice.number,
-            invoice.paymentCode,
-            applied.invoice?.amountRemaining ?? 0,
-          );
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'partially_matched',
-            invoice_id: invoice.id,
-          };
-        }
-
-        // Full payment matched!
-        await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-          status: 'matched',
-          invoiceId: invoice.id,
-          workspaceId: invoice.workspaceId,
-          matchedBy: 'auto',
-          matchedAt: now,
-          note: applied.isLatePayment ? 'Late payment matched' : null,
-        });
-
-        // Emit invoice.paid domain event (triggers realtime `billing.invoice_paid` + receipt email)
-        this.events.emit(DOMAIN_EVENTS.INVOICE_PAID, {
-          workspaceId: invoice.workspaceId,
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.number,
-          amount: invoice.total,
-          status: 'paid',
-        } satisfies InvoiceEventPayload);
-
-        // Step 7: Apply subscription activation/renewal/upgrade (if crash happens, PaymentReconcileJob retries!)
-        try {
-          if (this.simulateApplyFailureOnce) {
-            this.simulateApplyFailureOnce = false;
-            throw new Error('Simulated crash between invoice paid and subscription applied');
-          }
-          await this.subscriptionBilling.applySubscriptionPayment(invoice.id);
-        } catch (err) {
-          this.logger.error(
-            { err, invoiceId: invoice.id, transactionId: transaction.id },
-            'Subscription application failed after invoice paid; flagging tx error for PaymentReconcileJob',
-          );
-          await this.invoicingRepo.updateTransactionStatus(transaction.id, {
-            status: 'error',
-            note: 'Subscription activation pending reconciliation retry',
-          });
-          return {
-            success: true,
-            duplicate: false,
-            transaction_id: transaction.id,
-            status: 'error',
-            invoice_id: invoice.id,
-          };
-        }
-
-        await this.notifyOwnerPaymentReceipt(invoice.workspaceId, invoice.number, invoice.total);
-
-        return {
-          success: true,
-          duplicate: false,
-          transaction_id: transaction.id,
-          status: 'matched',
-          invoice_id: invoice.id,
-        };
+        return this.completeSettlement(settlement);
       },
     );
+  }
+
+  private result(tx: PaymentTransactionEntity, duplicate: boolean): HandleTransactionResult {
+    return {
+      success: true,
+      duplicate,
+      transaction_id: tx.id,
+      status: tx.status,
+      invoice_id: tx.invoiceId,
+    };
+  }
+
+  private async record(
+    id: string,
+    change: Parameters<InvoicingRepository['updateTransactionStatus']>[1],
+    invoice?: InvoiceEntity,
+  ): Promise<PaymentSettlement> {
+    const updated = await this.invoicingRepo.updateTransactionStatus(id, change);
+    if (!updated) throw new AppError('not_found', 'Transaction not found');
+    return { result: this.result(updated, false), invoice };
+  }
+
+  private accounts(): string[] {
+    return this.config
+      .get('SEPAY_ACCOUNT_NUMBER')
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean);
+  }
+
+  private async matchReceived(tx: PaymentTransactionEntity): Promise<PaymentSettlement> {
+    if (
+      !tx.authOk ||
+      tx.transferType !== 'in' ||
+      !this.accounts().includes(tx.accountNumber.trim())
+    ) {
+      return this.record(tx.id, {
+        status: 'ignored',
+        note: 'Unauthenticated, outbound or unknown receiving account',
+      });
+    }
+
+    const code = extractPaymentCode(tx.code, tx.content, this.config.get('PAYMENT_CODE_PREFIX'));
+    const invoice = code ? await this.invoicingRepo.findInvoiceByPaymentCode(code) : null;
+    if (!invoice) {
+      return this.record(tx.id, {
+        status: 'unmatched',
+        note: code ? 'No invoice matches payment code ' + code : 'No payment code detected',
+      });
+    }
+    return this.applyTransfer(tx, invoice);
+  }
+
+  /** Called inside the same transaction as the platform audit entry. */
+  async resolveUnmatched(
+    transactionId: string,
+    resolution: PaymentResolution,
+    actorId: string,
+    reason: string,
+  ): Promise<PaymentSettlement> {
+    const tx = await this.invoicingRepo.findTransactionById(transactionId);
+    if (!tx) throw new AppError('not_found', 'Transaction not found');
+    if (!tx.authOk || tx.status !== 'unmatched' || tx.transferType !== 'in') {
+      throw new AppError(
+        'invalid_status_transition',
+        'Only unmatched incoming transfers can be resolved',
+      );
+    }
+    if (resolution.action === 'assign') {
+      const invoice = await this.invoicingRepo.findInvoiceById(resolution.invoiceId);
+      if (!invoice) throw new AppError('not_found', 'Invoice not found');
+      return this.applyTransfer(tx, invoice, { actorId, reason });
+    }
+    const credit = resolution.action === 'credit';
+    if (credit) await this.credit(resolution.workspaceId, tx.transferAmount);
+    return this.record(tx.id, {
+      status: credit ? 'matched' : 'ignored',
+      invoiceId: null,
+      workspaceId: credit ? resolution.workspaceId : null,
+      creditedAmount: credit ? tx.transferAmount : 0,
+      matchedBy: 'admin',
+      matchedAt: new Date(),
+      note: reason,
+    });
+  }
+
+  private async credit(workspaceId: string, amount: number): Promise<void> {
+    const workspace = await this.workspaceRepo.adjustCreditBalance(workspaceId, amount);
+    if (!workspace) throw new AppError('workspace_not_found', 'Workspace not found');
+  }
+
+  private async applyTransfer(
+    tx: PaymentTransactionEntity,
+    invoice: InvoiceEntity,
+    manual?: { actorId: string; reason: string },
+  ): Promise<PaymentSettlement> {
+    const now = new Date();
+    const applied = await this.invoicingRepo.applyPaymentToInvoiceAtomically({
+      invoiceId: invoice.id,
+      amount: tx.transferAmount,
+      now,
+      maxLateDays: LATE_PAYMENT_MAX_DAYS,
+    });
+    const link = { invoiceId: invoice.id, workspaceId: invoice.workspaceId };
+    const matching = {
+      ...link,
+      matchedBy: manual ? ('admin' as const) : ('auto' as const),
+      matchedAt: now,
+      creditedAmount: applied.overpaidDelta,
+    };
+    if (manual && !['partial', 'paid'].includes(applied.outcome)) {
+      throw new AppError('invalid_status_transition', 'Invoice cannot accept this transfer');
+    }
+    if (applied.outcome === 'already_paid') {
+      await this.credit(invoice.workspaceId, tx.transferAmount);
+      return this.record(tx.id, {
+        ...matching,
+        status: 'duplicate',
+        note: 'Additional payment on a paid invoice credited to workspace balance',
+      });
+    }
+    if (!applied.invoice || applied.outcome === 'void_or_too_old') {
+      return this.record(tx.id, {
+        ...link,
+        status: 'unmatched',
+        note: 'Invoice cannot accept payment',
+      });
+    }
+
+    await this.invoicingRepo.createPayment({
+      ...link,
+      transactionId: tx.id,
+      amount: tx.transferAmount,
+      direction: 'in',
+      method: 'sepay_bank_transfer',
+      paidAt: now,
+      recordedBy: manual?.actorId ?? null,
+      note: manual?.reason ?? (applied.isLatePayment ? 'Late payment applied automatically' : null),
+    });
+    if (applied.overpaidDelta > 0) {
+      await this.credit(invoice.workspaceId, applied.overpaidDelta);
+    }
+    const partial = applied.outcome === 'partial';
+    return this.record(
+      tx.id,
+      {
+        ...matching,
+        status: partial ? 'partially_matched' : 'matched',
+        note:
+          manual?.reason ??
+          (partial ? 'Short by ' + applied.invoice.amountRemaining + ' VND' : null),
+      },
+      applied.invoice,
+    );
+  }
+
+  // Side effects must run only once, after Mongo has finished retrying the transaction.
+  async completeSettlement({
+    result,
+    invoice,
+  }: PaymentSettlement): Promise<HandleTransactionResult> {
+    if (!invoice) return result;
+    if (result.status === 'partially_matched') {
+      await this.notifyOwnerPartialPayment(
+        invoice.workspaceId,
+        invoice.number,
+        invoice.paymentCode,
+        invoice.amountRemaining,
+      );
+      return result;
+    }
+
+    try {
+      if (this.simulateApplyFailureOnce) {
+        this.simulateApplyFailureOnce = false;
+        throw new Error('Simulated crash between invoice paid and subscription applied');
+      }
+      await this.subscriptionBilling.applySubscriptionPayment(invoice.id);
+    } catch (err) {
+      this.logger.error(
+        { err, invoiceId: invoice.id, transactionId: result.transaction_id },
+        'Subscription activation pending reconciliation',
+      );
+      await this.invoicingRepo.updateTransactionStatus(result.transaction_id, {
+        status: 'error',
+        note: 'Subscription activation pending reconciliation retry',
+      });
+      return { ...result, status: 'error' };
+    }
+    await this.notifyPaid(invoice);
+    return result;
+  }
+
+  async finishManualPayment(invoice: InvoiceEntity): Promise<void> {
+    const { applied } = await this.subscriptionBilling.applySubscriptionPayment(invoice.id);
+    if (applied) await this.notifyPaid(invoice);
+  }
+
+  private async notifyPaid(invoice: InvoiceEntity): Promise<void> {
+    this.events.emit(DOMAIN_EVENTS.INVOICE_PAID, {
+      workspaceId: invoice.workspaceId,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.number,
+      amount: invoice.total,
+      status: 'paid',
+    } satisfies InvoiceEventPayload);
+    await this.notifyOwnerPaymentReceipt(invoice.workspaceId, invoice.number, invoice.total);
   }
 
   /**
@@ -457,8 +482,9 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
    * was interrupted (`applied_to_subscription_at === null`) and finishes applying them idempotently.
    */
   async reconcilePendingPaidInvoices(): Promise<{ scanned: number; recovered: number }> {
+    const lockOwner = randomUUID();
     const acquired = this.jobLock
-      ? await this.jobLock.acquire('billing:payment_reconcile', LOCK_OWNER_ID, 60_000)
+      ? await this.jobLock.acquire('billing:payment_reconcile', lockOwner, 60_000)
       : true;
     if (!acquired) {
       return { scanned: 0, recovered: 0 };
@@ -468,12 +494,29 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
       return await PlatformScope.run(
         { reason: 'PaymentReconcileJob: recover paid invoices pending subscription activation' },
         async () => {
+          const stale = await this.invoicingRepo.countStaleUnmatched(
+            new Date(Date.now() - HOUR_MS),
+          );
+          if (stale)
+            this.logger.warn({ count: stale }, 'SePay transfers unmatched for over an hour');
+          const received = await this.invoicingRepo.listTransactions({
+            status: 'received',
+            limit: 50,
+          });
+          for (const tx of received) {
+            const settlement = await this.invoicingRepo.runPaymentTransaction(async () => {
+              const stored = await this.invoicingRepo.findTransactionById(tx.id);
+              return stored?.status === 'received' ? this.matchReceived(stored) : null;
+            });
+            if (settlement) await this.completeSettlement(settlement);
+          }
           const pending = await this.invoicingRepo.listPaidUnappliedInvoices(50);
           let recovered = 0;
           for (const inv of pending) {
             const res = await this.subscriptionBilling.applySubscriptionPayment(inv.id);
             if (res.applied) {
               recovered += 1;
+              await this.notifyPaid(inv);
               const errorTxs = await this.invoicingRepo.listTransactions({
                 status: 'error',
                 workspaceId: inv.workspaceId,
@@ -491,7 +534,7 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
       );
     } finally {
       if (this.jobLock) {
-        await this.jobLock.release('billing:payment_reconcile', LOCK_OWNER_ID);
+        await this.jobLock.release('billing:payment_reconcile', lockOwner);
       }
     }
   }
@@ -507,38 +550,35 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
       return { fetched: 0, newlyIngested: 0, duplicates: 0 };
     }
 
+    const lockOwner = randomUUID();
     const acquired = this.jobLock
-      ? await this.jobLock.acquire('billing:sepay_poller', LOCK_OWNER_ID, 90_000, now)
+      ? await this.jobLock.acquire('billing:sepay_poller', lockOwner, 90_000, now)
       : true;
     if (!acquired) {
       return { fetched: 0, newlyIngested: 0, duplicates: 0 };
     }
 
     try {
-      const lookbackMs = 60 * 60 * 1000;
-      const sinceDate = this.lastPollCursor
-        ? new Date(this.lastPollCursor.getTime() - lookbackMs)
-        : new Date(now.getTime() - 24 * 60 * 60 * 1000);
-
-      const primaryAccount = this.config.get('SEPAY_ACCOUNT_NUMBER').split(',')[0]?.trim();
-      const rows = await this.sepayApiClient.fetchTransactions({
-        accountNumber: primaryAccount,
-        sinceDate,
-        limit: 100,
-      });
-
+      const cursor = await this.invoicingRepo.readPollCursor();
+      const sinceDate = new Date(
+        cursor ? cursor.getTime() - HOUR_MS : now.getTime() - 24 * HOUR_MS,
+      );
       let newlyIngested = 0;
       let duplicates = 0;
-      for (const row of rows) {
-        const res = await this.processTransaction(row, 'poller', true);
-        if (res.duplicate) {
-          duplicates += 1;
-        } else {
-          newlyIngested += 1;
+      for (const accountNumber of this.accounts()) {
+        const rows = await this.sepayApiClient.fetchTransactions({
+          accountNumber,
+          sinceDate,
+          untilDate: now,
+          limit: 5000,
+        });
+        for (const row of rows) {
+          const res = await this.processTransaction(row, 'poller', true);
+          if (res.duplicate) duplicates++;
+          else newlyIngested++;
         }
       }
-
-      this.lastPollCursor = now;
+      await this.invoicingRepo.savePollCursor(now);
       if (newlyIngested > 0) {
         this.logger.warn(
           { newlyIngested, duplicates },
@@ -546,11 +586,28 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      return { fetched: rows.length, newlyIngested, duplicates };
+      return { fetched: newlyIngested + duplicates, newlyIngested, duplicates };
     } finally {
       if (this.jobLock) {
-        await this.jobLock.release('billing:sepay_poller', LOCK_OWNER_ID);
+        await this.jobLock.release('billing:sepay_poller', lockOwner);
       }
+    }
+  }
+
+  async runDailyReport(now = new Date()): Promise<void> {
+    const owner = randomUUID();
+    const key = 'platform:sepay_daily_report';
+    if (this.jobLock && !(await this.jobLock.acquire(key, owner, 120_000, now))) return;
+    try {
+      const report = await this.getDailyReconciliationReport(
+        new Date(now.getTime() - 24 * HOUR_MS),
+      );
+      if (await this.invoicingRepo.saveDailyReport(report)) {
+        if (report.discrepancy_vnd) this.logger.error(report, 'SePay bank reconciliation mismatch');
+        else this.logger.log(report, 'SePay daily reconciliation complete');
+      }
+    } finally {
+      await this.jobLock?.release(key, owner);
     }
   }
 

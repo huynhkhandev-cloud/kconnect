@@ -1,3 +1,4 @@
+import { WorkspacesService } from '../../workspaces';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ATTACHMENT_ORPHAN_TTL_MS } from '@kconnect/shared';
@@ -34,6 +35,7 @@ export class AttachmentHousekeepingJob implements OnModuleInit, OnModuleDestroy 
     @Inject(STORAGE_PORT)
     private readonly storage: StoragePort,
     private readonly config: AppConfigService,
+    private readonly workspaces: WorkspacesService,
   ) {}
 
   onModuleInit(): void {
@@ -71,29 +73,36 @@ export class AttachmentHousekeepingJob implements OnModuleInit, OnModuleDestroy 
       const cutoff = new Date(now.getTime() - ATTACHMENT_ORPHAN_TTL_MS);
       let deletedUnattachedCount = 0;
 
-      const staleUnattached = await this.attachments.findUnattachedOlderThan(cutoff, BATCH_LIMIT);
-      for (const record of staleUnattached) {
-        await this.storage.delete(record.storagePath);
-        const softDeleted = await this.attachments.softDelete(record.id, now);
-        if (softDeleted) {
-          deletedUnattachedCount++;
-        }
-      }
-
       let deletedOrphanDiskCount = 0;
-      if (this.storage.listStoredFiles) {
-        const diskFiles = await this.storage.listStoredFiles();
-        for (const entry of diskFiles) {
-          if (entry.mtimeMs >= cutoff.getTime()) {
-            continue;
+      const files = (await this.storage.listStoredFiles?.()) ?? [];
+      const groups = new Map<string, string[]>();
+      for (const entry of files) {
+        if (entry.mtimeMs >= cutoff.getTime()) continue;
+        const prefix = entry.relativePath.split('/')[0] ?? '';
+        const group = /^[0-9a-f]{24}$/i.test(prefix) ? prefix : '';
+        const paths = groups.get(group) ?? [];
+        paths.push(entry.relativePath);
+        groups.set(group, paths);
+      }
+      const clean = async (workspaceId: string) => {
+        const staleUnattached = await this.attachments.findUnattachedOlderThan(cutoff, BATCH_LIMIT);
+        const removed = new Set<string>();
+        for (const record of staleUnattached) {
+          if (await this.attachments.softDelete(record.id, now)) {
+            await this.storage.delete(record.storagePath);
+            removed.add(record.storagePath);
+            deletedUnattachedCount++;
           }
-          const existsInDb = await this.attachments.existsByStoragePath(entry.relativePath);
-          if (!existsInDb) {
-            await this.storage.delete(entry.relativePath);
+        }
+        for (const path of groups.get(workspaceId) ?? []) {
+          if (!removed.has(path) && !(await this.attachments.existsByStoragePath(path))) {
+            await this.storage.delete(path);
             deletedOrphanDiskCount++;
           }
         }
-      }
+      };
+      await this.workspaces.forEachJobWorkspace('Clean up orphan attachments', clean);
+      if (!this.config.get('FEATURE_MULTI_TENANT')) await clean('');
 
       const diskUsagePercent = await this.storage.getDiskUsagePercent();
       const diskAlertTriggered =

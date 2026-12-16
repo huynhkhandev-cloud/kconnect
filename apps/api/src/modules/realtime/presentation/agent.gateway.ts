@@ -27,10 +27,22 @@ import {
 } from '../../../common/auth/team-membership-lookup.port';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
+import {
+  TENANT_LOOKUP_PORT,
+  type TenantLookupPort,
+} from '../../../common/tenancy/tenant-lookup.port';
 import { MessagesService, TicketsService, presentTicketMessage } from '../../tickets';
 import { USER_REPOSITORY, UsersService, type UserRepository } from '../../users';
 import { PresenceService } from '../application/presence.service';
-import { BOARD_ROOM, contactRoom, teamRoom, ticketRoom, userRoom } from '../domain/rooms.util';
+import {
+  BOARD_ROOM,
+  billingRoom,
+  contactRoom,
+  entitlementRoom,
+  teamRoom,
+  ticketRoom,
+  userRoom,
+} from '../domain/rooms.util';
 import { SocketRateLimiter } from '../domain/socket-rate-limiter.util';
 import { SocketRealtimeEmitter } from './socket-realtime.emitter';
 
@@ -97,6 +109,8 @@ export class AgentGateway
     private readonly usersService: UsersService,
     private readonly presenceService: PresenceService,
     private readonly realtimeEmitter: SocketRealtimeEmitter,
+    @Inject(TENANT_LOOKUP_PORT)
+    private readonly tenantLookup: TenantLookupPort,
   ) {}
 
   onModuleDestroy(): void {
@@ -391,16 +405,30 @@ export class AgentGateway
 
     const claims = verifyAccessToken(token, this.config.get('JWT_ACCESS_SECRET'));
     const user = await this.userRepo.findById(claims.sub);
+    if (user && user.sessionVersion !== claims.sv)
+      throw new AppError('unauthenticated', 'Session revoked');
     if (!user || user.status !== 'active') {
       throw new AppError('account_disabled', 'Account is disabled or inactive');
     }
 
     const memberships = await this.teamLookup.findMembershipsByUserId(user.id);
     const initialRooms: string[] = [userRoom(user.id)];
+    let role = user.role;
+    if (claims.wid) {
+      const member = await this.tenantLookup.findActiveMembership(claims.wid, user.id);
+      if (!member || member.status !== 'active' || member.workspaceStatus === 'deleted') {
+        throw new AppError('forbidden', 'Active workspace membership required');
+      }
+      role = member.role === 'owner' ? 'admin' : member.role;
+      initialRooms.push(entitlementRoom(member.workspaceId));
+      if (role === 'admin') {
+        initialRooms.push(billingRoom(member.workspaceId));
+      }
+    }
     for (const m of memberships) {
       initialRooms.push(teamRoom(m.teamId));
     }
-    if (user.role === 'admin' || user.role === 'manager') {
+    if (role === 'admin' || role === 'manager') {
       initialRooms.push(BOARD_ROOM);
     }
 
