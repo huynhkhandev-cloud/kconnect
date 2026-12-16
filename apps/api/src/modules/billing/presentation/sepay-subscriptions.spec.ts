@@ -184,6 +184,40 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
     await mongoCtx?.cleanup();
   });
 
+  it('rejects client-assigned workspace and plan fields without changing either subscription', async () => {
+    const owner = await createOwnerWorkspace('check-fields');
+    const other = await createOwnerWorkspace('check-target');
+    const auth = 'Bearer ' + owner.token;
+    const before = await catalogRepo.findSubscriptionByWorkspaceId(owner.workspace.id);
+    for (const fields of [
+      { workspace_id: other.workspace.id },
+      { plan_id: new Types.ObjectId().toHexString() },
+      { plan_code: 'starter' },
+      { credit_balance: 500000 },
+      { subscription_id: new Types.ObjectId().toHexString() },
+    ]) {
+      await request(httpServer())
+        .patch('/api/v1/workspaces/current')
+        .set('Authorization', auth)
+        .send({ name: 'Blocked rename', ...fields })
+        .expect(400);
+    }
+    await request(httpServer())
+      .post('/api/v1/billing/checkout')
+      .set('Authorization', auth)
+      .send({ plan_code: 'starter', workspace_id: other.workspace.id })
+      .expect(400);
+    expect(await catalogRepo.findSubscriptionByWorkspaceId(owner.workspace.id)).toEqual(before);
+    for (const ws of [owner, other]) {
+      expect((await entitlementService.get(ws.workspace.id)).planCode).toBe('free');
+      const invoices = await request(httpServer())
+        .get('/api/v1/billing/invoices')
+        .set('Authorization', 'Bearer ' + ws.token)
+        .expect(200);
+      expect(invoices.body).toMatchObject({ data: [] });
+    }
+  });
+
   it('T-PAY-01 & T-PAY-02: enforces webhook auth/HMAC/replay and handles 10x concurrent duplicate deliveries idempotently', async () => {
     const owner = await createOwnerWorkspace('sepay-idempotent');
 
@@ -220,6 +254,18 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
       ts: Math.floor(Date.now() / 1000) - 600,
     }).expect(401);
 
+    const signed = signWebhook(webhookBody);
+    await request(httpServer())
+      .post('/api/v1/webhooks/sepay')
+      .set('Authorization', 'Apikey ' + webhookApiKey)
+      .set('X-SePay-Timestamp', signed.ts)
+      .set('X-SePay-Signature', signed.sig)
+      .send({ ...webhookBody, transferAmount: 100 })
+      .expect(401);
+    await postSignedWebhook(webhookBody, { ts: Math.floor(Date.now() / 1000) + 600 }).expect(401);
+    expect(await invoicingRepo.listPaymentsByInvoice(details.invoice.id)).toEqual([]);
+    expect((await entitlementService.get(owner.workspace.id)).planCode).toBe('free');
+
     // T-PAY-02: Same sepay_id posted 10x concurrently -> all 200 {"success":true}, exactly 1 payment!
     const results = await Promise.all(
       Array.from({ length: 10 }, () => postSignedWebhook(webhookBody)),
@@ -251,6 +297,13 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
       .get(`/api/v1/billing/invoices/${details.invoice.id}`)
       .set('Authorization', `Bearer ${another.token}`)
       .expect(404);
+
+    await request(httpServer())
+      .get('/api/v1/billing/invoices/' + details.invoice.id + '/status')
+      .set('Authorization', 'Bearer ' + another.token)
+      .expect(404);
+    await postSignedWebhook(webhookBody).expect(200);
+    expect(await invoicingRepo.listPaymentsByInvoice(details.invoice.id)).toHaveLength(1);
 
     const ent = await entitlementService.get(owner.workspace.id);
     expect(ent.planCode).toBe('starter');

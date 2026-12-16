@@ -51,9 +51,9 @@ export class CustomFieldDefinition {
 export const CustomFieldDefinitionSchema = SchemaFactory.createForClass(CustomFieldDefinition);
 
 CustomFieldDefinitionSchema.index(
-  { entity: 1, key: 1 },
+  { workspace_id: 1, entity: 1, key: 1 },
   {
-    name: 'uq_custom_field_definitions_entity_key',
+    name: 'uq_ws_custom_field_definitions_entity_key',
     unique: true,
     partialFilterExpression: { deleted_at: null },
   },

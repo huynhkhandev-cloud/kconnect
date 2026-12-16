@@ -173,6 +173,34 @@ describe('Workspace enforcement across HTTP, widget and email', () => {
     };
   }
 
+  it('isolates shared shortcuts, their uniqueness and writes across workspaces', async () => {
+    const a = await setup();
+    const b = await setup();
+    const base = '/api/v1/canned-responses';
+    const create = (auth: string, title: string) =>
+      request(server()).post(base).set('Authorization', auth).send({
+        scope: 'global',
+        title,
+        shortcut: 'welcome',
+        content: 'Welcome!',
+      });
+    const created = await create(a.auth, 'First workspace').expect(201);
+    const path = base + '/' + (created.body as { data: { id: string } }).data.id;
+    const list = await request(server()).get(base).set('Authorization', b.auth).expect(200);
+    expect(list.body).toMatchObject({ data: [] });
+    await request(server()).get(path).set('Authorization', b.auth).expect(404);
+    await request(server())
+      .patch(path)
+      .set('Authorization', b.auth)
+      .send({ title: 'Changed' })
+      .expect(404);
+    await request(server()).delete(path).set('Authorization', b.auth).expect(404);
+    const own = await request(server()).get(path).set('Authorization', a.auth).expect(200);
+    expect(own.body).toMatchObject({ data: { title: 'First workspace' } });
+    await create(b.auth, 'Second workspace').expect(201);
+    await create(b.auth, 'Duplicate').expect(409);
+  });
+
   it.each(['active', 'trialing', 'past_due', 'suspended'] as const)(
     'enforces %s across all six capabilities',
     async (status) => {

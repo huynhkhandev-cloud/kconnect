@@ -40,9 +40,9 @@ export class Category {
 export const CategorySchema = SchemaFactory.createForClass(Category);
 
 CategorySchema.index(
-  { parent_id: 1, slug: 1 },
+  { workspace_id: 1, parent_id: 1, slug: 1 },
   {
-    name: 'uq_categories_parent_id_slug',
+    name: 'uq_ws_categories_parent_id_slug',
     unique: true,
     partialFilterExpression: { deleted_at: null },
   },

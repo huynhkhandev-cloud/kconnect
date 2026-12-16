@@ -55,6 +55,12 @@ const dbLogger = new Logger('DatabaseModule');
             'domain_event_outbox',
             'app_settings',
             'business_hours',
+            'categories',
+            'tags',
+            'custom_field_definitions',
+            'canned_responses',
+            'saved_views',
+            'ticket_suggestions',
           ]);
           connection.plugin((schema) => {
             if (scopedCollections.has(schema.get('collection') ?? ''))

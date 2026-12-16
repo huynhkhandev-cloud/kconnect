@@ -31,9 +31,9 @@ export class Tag {
 export const TagSchema = SchemaFactory.createForClass(Tag);
 
 TagSchema.index(
-  { slug: 1 },
+  { workspace_id: 1, slug: 1 },
   {
-    name: 'uq_tags_slug',
+    name: 'uq_ws_tags_slug',
     unique: true,
     partialFilterExpression: { deleted_at: null },
   },

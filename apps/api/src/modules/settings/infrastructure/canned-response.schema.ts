@@ -45,6 +45,6 @@ CannedResponseSchema.index(
   { name: 'idx_canned_responses_scope_team_id' },
 );
 CannedResponseSchema.index(
-  { scope: 1, owner_key: 1, shortcut: 1 },
-  { name: 'uq_canned_responses_scope_owner_shortcut', unique: true },
+  { workspace_id: 1, scope: 1, owner_key: 1, shortcut: 1 },
+  { name: 'uq_ws_canned_responses_scope_owner_shortcut', unique: true },
 );

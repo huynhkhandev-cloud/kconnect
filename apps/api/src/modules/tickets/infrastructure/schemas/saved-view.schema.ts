@@ -35,10 +35,10 @@ export class SavedView {
 export const SavedViewSchema = SchemaFactory.createForClass(SavedView);
 
 SavedViewSchema.index(
-  { scope: 1, owner_id: 1, position: 1 },
-  { name: 'idx_saved_views_scope_owner' },
+  { workspace_id: 1, scope: 1, owner_id: 1, position: 1 },
+  { name: 'idx_ws_saved_views_scope_owner' },
 );
 SavedViewSchema.index(
-  { scope: 1, team_id: 1, position: 1 },
-  { name: 'idx_saved_views_scope_team' },
+  { workspace_id: 1, scope: 1, team_id: 1, position: 1 },
+  { name: 'idx_ws_saved_views_scope_team' },
 );

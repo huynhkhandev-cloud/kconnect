@@ -679,6 +679,14 @@ describe('Platform roles, audited SePay queue and step-up', () => {
         .send(body);
     await patch(chan, { config: { password: 'replace' } }).expect(403);
     await patch('billing/profile', {}).expect(403);
+    await request(server())
+      .post('/api/v1/tickets/' + otherTicket.toHexString() + '/messages')
+      .set('Authorization', elevated)
+      .send({ content: 'Blocked reply' })
+      .expect(404);
+    expect(
+      await db.connection.collection('ticket_messages').countDocuments({ ticket_id: otherTicket }),
+    ).toBe(0);
     await patch('workspaces/current', { billing_profile: { company_name: 'Attempt' } }).expect(403);
     await patch('workspaces/current', { name: 'New support name' }).expect(200);
     await request(server())
