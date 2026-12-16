@@ -7,15 +7,27 @@ import { fileURLToPath } from 'node:url';
 const execute = promisify(execFile);
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 
-export async function runBillingJourney(page) {
+export async function signupFreeWorkspace(page) {
   const slug = 'billing-' + randomBytes(6).toString('hex');
   await page.goto('/signup');
   await page.locator('input[name=workspace_name]').fill(slug);
   await page.locator('input[name=full_name]').fill('Lan Phạm');
   await page.locator('input[name=email]').fill(slug + '@example.org');
   await page.locator('input[name=password]').fill(randomBytes(15).toString('hex') + 'Aa!2');
+  const signup = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/auth/signup') && response.request().method() === 'POST',
+  );
   await page.locator('form button[type=submit]').click();
+  const response = await signup;
+  assert.equal(response.status(), 201);
+  const { data } = await response.json();
   await page.waitForURL('**/onboarding');
+  return data.workspace;
+}
+
+export async function runBillingJourney(page) {
+  const { slug } = await signupFreeWorkspace(page);
   await page.goto('/settings/billing');
   await page.getByText('Free', { exact: true }).first().waitFor();
   await page.getByLabel(/Tên công ty|Company name/).fill('Công ty Hoa Sen');
@@ -27,6 +39,13 @@ export async function runBillingJourney(page) {
   await page.getByRole('button', { name: /Lưu thông tin|Save billing profile/ }).click();
   assert.ok((await saved).ok());
   await page.getByRole('button', { name: /Nâng cấp lên Starter|Upgrade to Starter/ }).click();
+  const payment = await settleInvoice(page);
+  await page.getByRole('button', { name: /Hủy vào cuối kỳ|Cancel at period end/ }).waitFor();
+  await page.locator('section').first().getByText('Starter', { exact: true }).waitFor();
+  return { ...payment, slug };
+}
+
+export async function settleInvoice(page) {
   await page.waitForURL('**/invoices/*/pay');
   const image = page.getByRole('img', { name: /VietQR/ });
   const qr = new URL(await image.getAttribute('src'));
@@ -60,7 +79,5 @@ export async function runBillingJourney(page) {
   assert.match(receipt.suggestedFilename(), /\.pdf$/);
   assert.equal(await receipt.failure(), null);
   await page.getByRole('link', { name: /Trở về trang thanh toán|Back to Billing/ }).click();
-  await page.getByRole('button', { name: /Hủy vào cuối kỳ|Cancel at period end/ }).waitFor();
-  await page.locator('section').first().getByText('Starter', { exact: true }).waitFor();
-  return { elapsed, slug, receipt, code, reference: 'FT' + id };
+  return { elapsed, receipt, code, reference: 'FT' + id };
 }

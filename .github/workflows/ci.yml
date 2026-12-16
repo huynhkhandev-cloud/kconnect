@@ -32,6 +32,27 @@ jobs:
       - name: Typecheck all workspaces
         run: npm run typecheck
 
+  saas-e2e:
+    name: SaaS checkout, quota and support audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:39447/api/v1
+      API_INTERNAL_URL: http://127.0.0.1:39447/api/v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix ops/e2e --no-save --no-package-lock --ignore-scripts @playwright/test@1.66.0
+      - run: ops/e2e/node_modules/.bin/playwright install --with-deps chromium
+      - run: npm run build -w packages/shared
+      - run: npm run build -w apps/api
+      - run: npm run build -w apps/dashboard
+      - run: ops/e2e/node_modules/.bin/playwright test -c ops/e2e/saas.config.mjs
+
   test-and-coverage:
     name: Test & Coverage Gate (80%)
     runs-on: ubuntu-latest
