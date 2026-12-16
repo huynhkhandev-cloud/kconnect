@@ -145,6 +145,7 @@ export interface BillingCatalogRepository {
 
   findSubscriptionByWorkspaceId(workspaceId: string): Promise<SubscriptionEntity | null>;
   listSubscriptions(filter?: {
+    workspaceIds?: string[];
     status?: SubscriptionStatus;
     planId?: string;
     limit?: number;

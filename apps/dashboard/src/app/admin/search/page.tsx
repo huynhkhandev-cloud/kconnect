@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { Search } from 'lucide-react';
@@ -56,7 +57,14 @@ export default function PlatformSearch() {
               {lookup.data.map((row) => (
                 <tr key={row.resource + row.resource_id}>
                   <th scope="row">{t(row.resource)}</th>
-                  <td className="font-mono">{row.workspace_id}</td>
+                  <td className="font-mono">
+                    <Link
+                      className="text-[var(--color-accent-ink)] underline"
+                      href={'/admin/workspaces/' + row.workspace_id}
+                    >
+                      {row.workspace_id}
+                    </Link>
+                  </td>
                   <td className="font-mono">{row.resource_id}</td>
                   <td>{row.status}</td>
                 </tr>

@@ -1,3 +1,7 @@
+import {
+  PLATFORM_INSIGHTS,
+  type PlatformInsightsRepository,
+} from '../domain/platform-insights.repository';
 import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { BillingInterval, EntitlementValue, WorkspaceStatus } from '@kconnect/shared';
@@ -6,6 +10,8 @@ import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
 import { PlatformScope } from '../../../common/tenancy/platform-scope.util';
 import {
+  INVOICING_REPOSITORY,
+  type InvoicingRepository,
   BILLING_CATALOG_REPOSITORY,
   USAGE_BUCKET_REPOSITORY,
   EntitlementService,
@@ -59,6 +65,8 @@ function futureDate(value: string) {
 @Injectable()
 export class AdminWorkspacesService {
   constructor(
+    @Inject(PLATFORM_INSIGHTS) private readonly insights: PlatformInsightsRepository,
+    @Inject(INVOICING_REPOSITORY) private readonly invoices: InvoicingRepository,
     @Inject(PLATFORM_REPOSITORY) private readonly audit: PlatformRepository,
     @Inject(WORKSPACE_REPOSITORY) private readonly workspaces: WorkspaceRepository,
     @Inject(BILLING_CATALOG_REPOSITORY) private readonly catalog: BillingCatalogRepository,
@@ -84,38 +92,56 @@ export class AdminWorkspacesService {
     return sub;
   }
 
-  async list(input: {
-    page: number;
-    limit: number;
-    q?: string;
-    status?: WorkspaceStatus;
-    plan_code?: string;
-  }) {
-    const owner = input.q?.includes('@') ? await this.users.findByEmail(input.q) : null;
-    const plans = await this.catalog.listPlans();
-    const byCode = new Map(plans.map((plan) => [plan.code, plan]));
-    const plan = input.plan_code ? byCode.get(input.plan_code) : null;
-    if (input.plan_code && !plan)
-      return { items: [], total: 0, page: input.page, limit: input.limit };
-    const ids = plan
-      ? (await this.catalog.listSubscriptions({ planId: plan.id })).map((s) => s.workspaceId)
-      : undefined;
-    const page = await this.workspaces.listWorkspaces({ ...input, ownerId: owner?.id, ids });
-    const owners = await this.users.findByIds(page.items.map((ws) => ws.ownerUserId));
-    const items = await Promise.all(
-      page.items.map(async (ws) => {
-        const sub = await this.catalog.findSubscriptionByWorkspaceId(ws.id);
-        const planId = sub?.planId ?? ws.planId;
-        return {
-          ...summary(ws),
-          plan_id: planId,
-          subscription_id: sub?.id ?? ws.subscriptionId,
-          plan_code: plans.find((p) => p.id === planId)?.code ?? null,
-          owner_email: owners.find((o) => o.id === ws.ownerUserId)?.email ?? null,
-        };
-      }),
+  list(
+    actor: AdminActor,
+    input: {
+      page: number;
+      limit: number;
+      q?: string;
+      status?: WorkspaceStatus;
+      plan_code?: string;
+    },
+  ) {
+    return PlatformScope.run(
+      {
+        actorRole: actor.role,
+        actorUserId: actor.id,
+        reason: 'List workspace usage and subscriptions',
+      },
+      async () => {
+        const owner = input.q?.includes('@') ? await this.users.findByEmail(input.q) : null;
+        const plans = await this.catalog.listPlans();
+        const byCode = new Map(plans.map((plan) => [plan.code, plan]));
+        const plan = input.plan_code ? byCode.get(input.plan_code) : null;
+        if (input.plan_code && !plan)
+          return { items: [], total: 0, page: input.page, limit: input.limit };
+        const ids = plan
+          ? (await this.catalog.listSubscriptions({ planId: plan.id })).map((s) => s.workspaceId)
+          : undefined;
+        const page = await this.workspaces.listWorkspaces({ ...input, ownerId: owner?.id, ids });
+        const workspaceIds = page.items.map((ws) => ws.id);
+        const [owners, subscriptions, usage] = await Promise.all([
+          this.users.findByIds(page.items.map((ws) => ws.ownerUserId)),
+          this.catalog.listSubscriptions({ workspaceIds }),
+          this.insights.workspaceUsage(workspaceIds, new Date()),
+        ]);
+        const byWorkspace = new Map(subscriptions.map((sub) => [sub.workspaceId, sub]));
+        const emails = new Map(owners.map((user) => [user.id, user.email]));
+        const items = page.items.map((ws) => {
+          const sub = byWorkspace.get(ws.id);
+          const planId = sub?.planId ?? ws.planId;
+          return {
+            ...summary(ws),
+            plan_id: planId,
+            subscription_id: sub?.id ?? ws.subscriptionId,
+            plan_code: plans.find((p) => p.id === planId)?.code ?? null,
+            owner_email: emails.get(ws.ownerUserId) ?? null,
+            usage_percent: usage.get(ws.id) ?? 0,
+          };
+        });
+        return { items, total: page.total, page: input.page, limit: input.limit };
+      },
     );
-    return { items, total: page.total, page: input.page, limit: input.limit };
   }
 
   detail(actor: AdminActor, workspaceId: string) {
@@ -128,11 +154,20 @@ export class AdminWorkspacesService {
       },
       async () => {
         const ws = await this.requireWorkspace(workspaceId, true);
-        const [members, usage, sub] = await Promise.all([
+        const [members, usage, sub, activity, invoices, platformAudit] = await Promise.all([
           this.workspaces.listMembersByWorkspace(workspaceId),
           this.entitlements.usage(workspaceId),
           this.catalog.findSubscriptionByWorkspaceId(workspaceId),
+          actor.role === 'finance' ? null : this.insights.workspaceActivity(workspaceId),
+          actor.role === 'support' ? [] : this.invoices.listInvoicesByWorkspace(workspaceId, 20),
+          this.audit.audit({
+            workspace_id: workspaceId,
+            limit: 20,
+            ...(actor.role === 'super_admin' ? {} : { actor_user_id: actor.id }),
+          }),
         ]);
+        const people = await this.users.findByIds(members.map((m) => m.userId));
+        const byId = new Map(people.map((person) => [person.id, person]));
         return {
           workspace: {
             ...summary(ws),
@@ -140,7 +175,35 @@ export class AdminWorkspacesService {
             subscription_id: sub?.id ?? ws.subscriptionId,
             suspended_reason: ws.suspendedReason,
           },
-          members: members.map((m) => ({ user_id: m.userId, role: m.role, status: m.status })),
+          members: members.map((m) => ({
+            user_id: m.userId,
+            role: m.role,
+            status: m.status,
+            email: byId.get(m.userId)?.email ?? null,
+            name: byId.get(m.userId)?.fullName ?? null,
+          })),
+          subscription: sub
+            ? {
+                interval: sub.interval,
+                trial_ends_at: sub.trialEndsAt,
+                overrides: sub.entitlementOverrides,
+                override_expires_at: sub.overrideExpiresAt,
+              }
+            : null,
+          invoices: invoices.map((i) => ({
+            id: i.id,
+            number: i.number,
+            status: i.status,
+            total: i.total,
+            created_at: i.createdAt,
+          })),
+          channels: activity?.channels ?? [],
+          teams: activity?.teams ?? [],
+          tenant_audit: activity?.audit ?? [],
+          platform_audit: platformAudit.map((row) => ({
+            action: row.action,
+            created_at: row.created_at,
+          })),
           usage,
         };
       },
@@ -152,11 +215,25 @@ export class AdminWorkspacesService {
     return this.events.emitAsync(DOMAIN_EVENTS.ENTITLEMENTS_CHANGED, { workspaceId, reason });
   }
 
-  changeStatus(actor: AdminActor, workspaceId: string, action: StatusAction, reason: string) {
+  changeStatus(
+    actor: AdminActor,
+    workspaceId: string,
+    action: StatusAction,
+    reason: string,
+    confirmSlug?: string,
+  ) {
     return this.audit.execute(
-      { actor, action: 'workspaces.' + action, targetId: workspaceId, reason, input: {} },
+      {
+        actor,
+        action: 'workspaces.' + action,
+        targetId: workspaceId,
+        reason,
+        input: { confirm_slug: confirmSlug },
+      },
       async () => {
         const ws = await this.requireWorkspace(workspaceId, action === 'cancel_deletion');
+        if ((action === 'schedule_deletion' || action === 'suspend') && confirmSlug !== ws.slug)
+          throw new AppError('validation_failed', 'Type the workspace slug to confirm');
         const sub = await this.catalog.findSubscriptionByWorkspaceId(workspaceId);
         const now = new Date();
         const restored = sub?.status ?? 'active';
@@ -221,7 +298,11 @@ export class AdminWorkspacesService {
     );
   }
 
-  changeOwner(actor: AdminActor, workspaceId: string, input: Reason & { target_user_id: string }) {
+  changeOwner(
+    actor: AdminActor,
+    workspaceId: string,
+    input: Reason & { target_user_id: string; confirm_slug: string },
+  ) {
     return this.audit.execute(
       {
         actor,
@@ -232,6 +313,8 @@ export class AdminWorkspacesService {
       },
       async () => {
         const ws = await this.requireWorkspace(workspaceId);
+        if (input.confirm_slug !== ws.slug)
+          throw new AppError('validation_failed', 'Type the workspace slug to confirm');
         const user = await this.users.findById(input.target_user_id);
         if (!user || user.status !== 'active' || ws.ownerUserId === user.id)
           throw new AppError('validation_failed', 'Choose another active user');

@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { PlatformLocation } from '@kconnect/shared';
-import { Schema, type Model } from 'mongoose';
+import { Schema, Types, type PipelineStage, type Model } from 'mongoose';
 import { getCalendarMonthPeriod } from '../../billing';
 import type {
   PlatformInsightsRepository,
   PlatformSnapshot,
+  WorkspaceActivity,
 } from '../domain/platform-insights.repository';
 
 // Aggregation-only projections. Collection ownership and indexes stay with the source modules.
@@ -20,6 +21,8 @@ export const insightModels = [
   'tickets',
   'contacts',
   'channels',
+  'teams',
+  'audit_logs',
 ].map((collection) => ({
   name: 'Insights:' + collection,
   schema: new Schema(
@@ -38,6 +41,39 @@ type WorkspaceTotals = {
   month: number;
 };
 const day = 86400000;
+function currentBuckets(now: Date): PipelineStage[] {
+  return [
+    {
+      $match: {
+        $and: [
+          { $or: [{ expires_at: null }, { expires_at: { $gt: now } }] },
+          { $or: [{ period_start: null }, { period_start: { $lte: now } }] },
+          { $or: [{ period_end: null }, { period_end: { $gt: now } }] },
+        ],
+      },
+    },
+    // Upgrades replace an overlapping plan bucket. Every grant remains additive.
+    { $sort: { period_start: -1, _id: -1 } },
+    {
+      $group: {
+        _id: {
+          workspace: '$workspace_id',
+          bucket: '$bucket_key',
+          grant: { $cond: [{ $eq: ['$source', 'plan'] }, null, '$_id'] },
+        },
+        used: { $first: '$used' },
+        granted: { $first: '$granted' },
+      },
+    },
+    {
+      $group: {
+        _id: { workspace: '$_id.workspace', bucket: '$_id.bucket' },
+        used: { $sum: '$used' },
+        granted: { $sum: '$granted' },
+      },
+    },
+  ];
+}
 
 @Injectable()
 export class PlatformInsightsMongoRepository implements PlatformInsightsRepository {
@@ -52,7 +88,56 @@ export class PlatformInsightsMongoRepository implements PlatformInsightsReposito
     @InjectModel('Insights:tickets') private readonly tickets: Source,
     @InjectModel('Insights:contacts') private readonly contacts: Source,
     @InjectModel('Insights:channels') private readonly channels: Source,
+    @InjectModel('Insights:teams') private readonly teams: Source,
+    @InjectModel('Insights:audit_logs') private readonly audit: Source,
   ) {}
+
+  async workspaceUsage(ids: string[], now: Date) {
+    const rows = await this.buckets
+      .aggregate<{ _id: Types.ObjectId; percent: number }>([
+        { $match: { workspace_id: { $in: ids.map((id) => new Types.ObjectId(id)) } } },
+        ...currentBuckets(now),
+        { $match: { granted: { $gt: 0 } } },
+        {
+          $group: {
+            _id: '$_id.workspace',
+            percent: { $max: { $multiply: [100, { $divide: ['$used', '$granted'] }] } },
+          },
+        },
+      ])
+      .exec();
+    return new Map(rows.map((row) => [row._id.toHexString(), Math.round(row.percent)]));
+  }
+
+  async workspaceActivity(id: string): Promise<WorkspaceActivity> {
+    const workspace_id = new Types.ObjectId(id);
+    const active = { $match: { workspace_id, deleted_at: null } };
+    const [channels, teams, audit] = await Promise.all([
+      this.channels
+        .aggregate<WorkspaceActivity['channels'][number]>([
+          active,
+          { $project: { _id: 0, name: 1, type: 1, is_active: 1 } },
+          { $sort: { name: 1 } },
+        ])
+        .exec(),
+      this.teams
+        .aggregate<WorkspaceActivity['teams'][number]>([
+          active,
+          { $project: { _id: 0, name: 1, is_active: 1 } },
+          { $sort: { name: 1 } },
+        ])
+        .exec(),
+      this.audit
+        .aggregate<WorkspaceActivity['audit'][number]>([
+          { $match: { workspace_id } },
+          { $sort: { created_at: -1 } },
+          { $limit: 20 },
+          { $project: { _id: 0, action: 1, created_at: 1 } },
+        ])
+        .exec(),
+    ]);
+    return { channels, teams, audit };
+  }
 
   private async totals(now: Date) {
     const signups = (days: number) => ({
@@ -169,35 +254,7 @@ export class PlatformInsightsMongoRepository implements PlatformInsightsReposito
   private async usage(now: Date) {
     const [result] = await this.buckets
       .aggregate<{ top: PlatformSnapshot['top_usage']; exhausted: Array<{ count: number }> }>([
-        {
-          $match: {
-            $and: [
-              { $or: [{ expires_at: null }, { expires_at: { $gt: now } }] },
-              { $or: [{ period_start: null }, { period_start: { $lte: now } }] },
-              { $or: [{ period_end: null }, { period_end: { $gt: now } }] },
-            ],
-          },
-        },
-        // Upgrades replace an overlapping plan bucket. Every grant remains additive.
-        { $sort: { period_start: -1, _id: -1 } },
-        {
-          $group: {
-            _id: {
-              workspace: '$workspace_id',
-              bucket: '$bucket_key',
-              grant: { $cond: [{ $eq: ['$source', 'plan'] }, null, '$_id'] },
-            },
-            used: { $first: '$used' },
-            granted: { $first: '$granted' },
-          },
-        },
-        {
-          $group: {
-            _id: { workspace: '$_id.workspace', bucket: '$_id.bucket' },
-            used: { $sum: '$used' },
-            granted: { $sum: '$granted' },
-          },
-        },
+        ...currentBuckets(now),
         { $match: { used: { $gt: 0 } } },
         {
           $lookup: {

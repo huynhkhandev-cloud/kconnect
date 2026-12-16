@@ -405,6 +405,7 @@ export class BillingCatalogMongoRepository implements BillingCatalogRepository {
   }
 
   async listSubscriptions(filter?: {
+    workspaceIds?: string[];
     status?: SubscriptionStatus;
     planId?: string;
     limit?: number;
@@ -414,6 +415,10 @@ export class BillingCatalogMongoRepository implements BillingCatalogRepository {
     if (filter?.planId && Types.ObjectId.isValid(filter.planId)) {
       query.plan_id = new Types.ObjectId(filter.planId);
     }
+    if (filter?.workspaceIds)
+      query.workspace_id = trusted({
+        $in: filter.workspaceIds.map((id) => new Types.ObjectId(id)),
+      });
     const q = this.subscriptionModel.find(query).sort({ created_at: -1 });
     if (filter?.limit) {
       q.limit(filter.limit);

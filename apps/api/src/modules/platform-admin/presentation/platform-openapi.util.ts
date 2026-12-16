@@ -6,6 +6,7 @@ import {
 import {
   workspacesQuery,
   ownerBody,
+  destructiveBody,
   trialBody,
   changePlanBody,
   grantBody,
@@ -143,7 +144,11 @@ export const platformRoutes = [
   ),
   route('workspaces/{id}/exports/{exportId}', 'Read status of a workspace export'),
   route('workspaces/{id}/exports/{exportId}/download', 'Download a ready ZIP within 24 hours'),
-  route('workspaces/{id}/suspend', 'Suspend a workspace and notify its owner', reasonBody),
+  route(
+    'workspaces/{id}/suspend',
+    'Suspend a workspace after slug confirmation and notify its owner',
+    destructiveBody,
+  ),
   route(
     'workspaces/{id}/unsuspend',
     'Restore the previous subscription status and notify the owner',
@@ -151,8 +156,8 @@ export const platformRoutes = [
   ),
   route(
     'workspaces/{id}/schedule-deletion',
-    'Schedule deletion in 30 days with step-up',
-    reasonBody,
+    'Schedule deletion in 30 days with step-up and slug confirmation',
+    destructiveBody,
   ),
   route('workspaces/{id}/cancel-deletion', 'Cancel a pending deletion', reasonBody),
   route(

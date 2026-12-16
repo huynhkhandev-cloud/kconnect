@@ -1,5 +1,7 @@
+import { WORKSPACE_MESSAGES } from './workspace.messages';
 export const ADMIN_MESSAGES = {
   vi: {
+    ...WORKSPACE_MESSAGES.vi,
     dashboard: 'Tổng quan',
     overview: 'Tổng quan nền tảng',
     download: 'Xuất CSV',
@@ -58,6 +60,7 @@ export const ADMIN_MESSAGES = {
     support: 'Hỗ trợ',
   },
   en: {
+    ...WORKSPACE_MESSAGES.en,
     dashboard: 'Overview',
     overview: 'Platform overview',
     download: 'Export CSV',

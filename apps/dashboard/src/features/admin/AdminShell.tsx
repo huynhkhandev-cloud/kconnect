@@ -4,7 +4,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Inbox, LayoutDashboard, LogOut, Search } from 'lucide-react';
+import { Building2, Inbox, LayoutDashboard, LogOut, Search } from 'lucide-react';
 import type { PlatformSummary } from '@kconnect/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Skeleton } from '@/components/ui';
@@ -130,6 +130,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
               >
                 <LayoutDashboard />
                 {t('dashboard')}
+              </Link>
+              <Link
+                href="/admin/workspaces"
+                aria-current={path.startsWith('/admin/workspaces') ? 'page' : undefined}
+              >
+                <Building2 />
+                {t('workspaces')}
               </Link>
               <Link
                 href="/admin/search"

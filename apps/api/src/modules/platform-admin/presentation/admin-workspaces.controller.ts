@@ -19,6 +19,7 @@ import { id, reasonBody } from './platform.dto';
 import {
   workspacesQuery,
   ownerBody,
+  destructiveBody,
   trialBody,
   changePlanBody,
   grantBody,
@@ -34,8 +35,11 @@ export class AdminWorkspacesController {
 
   @Get()
   @PlatformAccess(['super_admin', 'support', 'finance'])
-  list(@Query(new ZodValidationPipe(workspacesQuery)) query: z.infer<typeof workspacesQuery>) {
-    return this.workspaces.list(query);
+  list(
+    @Req() req: AdminRequest,
+    @Query(new ZodValidationPipe(workspacesQuery)) query: z.infer<typeof workspacesQuery>,
+  ) {
+    return this.workspaces.list(req.actor, query);
   }
 
   @Get(':id')
@@ -49,9 +53,15 @@ export class AdminWorkspacesController {
   suspend(
     @Req() req: AdminRequest,
     @Param('id', new ZodValidationPipe(id)) workspaceId: string,
-    @Body(new ZodValidationPipe(reasonBody)) body: z.infer<typeof reasonBody>,
+    @Body(new ZodValidationPipe(destructiveBody)) body: z.infer<typeof destructiveBody>,
   ) {
-    return this.workspaces.changeStatus(req.actor, workspaceId, 'suspend', body.reason);
+    return this.workspaces.changeStatus(
+      req.actor,
+      workspaceId,
+      'suspend',
+      body.reason,
+      body.confirm_slug,
+    );
   }
 
   @Post(':id/unsuspend')
@@ -70,9 +80,15 @@ export class AdminWorkspacesController {
   scheduleDeletion(
     @Req() req: AdminRequest,
     @Param('id', new ZodValidationPipe(id)) workspaceId: string,
-    @Body(new ZodValidationPipe(reasonBody)) body: z.infer<typeof reasonBody>,
+    @Body(new ZodValidationPipe(destructiveBody)) body: z.infer<typeof destructiveBody>,
   ) {
-    return this.workspaces.changeStatus(req.actor, workspaceId, 'schedule_deletion', body.reason);
+    return this.workspaces.changeStatus(
+      req.actor,
+      workspaceId,
+      'schedule_deletion',
+      body.reason,
+      body.confirm_slug,
+    );
   }
 
   @Post(':id/cancel-deletion')

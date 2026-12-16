@@ -699,7 +699,7 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     const worker = app.get(WorkspaceLifecycleService);
     await worker.runOnce();
     await post('/api/v1/admin/step-up', { password, code: generateTotpCode(actor.secret) });
-    await post(root + '/schedule-deletion', { reason });
+    await post(root + '/schedule-deletion', { reason, confirm_slug: workspace.slug });
     const workspaces = dbConn.collection('workspaces');
     const scheduled = await workspaces.findOne({ _id: workspace_id });
     const due = scheduled!.purge_after as Date;
@@ -831,7 +831,41 @@ describe('Platform roles, audited SePay queue and step-up', () => {
       .query({ q: 'ops-lotus' })
       .set('Authorization', actor.header)
       .expect(200);
-    expect(list.body).toMatchObject({ data: { total: 1, items: [{ id: workspace.id }] } });
+    expect(list.body).toMatchObject({
+      data: {
+        total: 1,
+        items: [{ id: workspace.id, usage_percent: 0, owner_email: actor.user.email }],
+      },
+    });
+    const workspace_id = new Types.ObjectId(workspace.id);
+    await db.connection.collection('channels').insertOne({
+      workspace_id,
+      type: 'web_chat',
+      name: 'Operator chat',
+      public_token: randomUUID(),
+      is_active: true,
+    });
+    await db.connection.collection('teams').insertOne({
+      workspace_id,
+      name: 'Customer success',
+      is_active: true,
+      slug: 'customer-' + workspace.id,
+    });
+    const snapshot = await details();
+    expect(snapshot.body).toMatchObject({
+      data: {
+        channels: [{ name: 'Operator chat' }],
+        teams: [{ name: 'Customer success' }],
+        members: [{ email: actor.user.email }],
+      },
+    });
+    expect(snapshot.text).not.toContain('public_token');
+    const restricted = await request(server())
+      .get(url)
+      .set('Authorization', finance.header)
+      .expect(200);
+    expect(restricted.text).not.toContain('Operator chat');
+    expect(restricted.text).not.toContain('Customer success');
     await change(
       'change-plan',
       { plan_code: 'starter', interval: 'month', invoice: false },
@@ -866,14 +900,21 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     };
     expect(usage.gauges.find((g) => g.feature === 'seats')?.limit).toBe(42);
     expect(usage.meters.find((g) => g.bucket_key === 'tickets')?.granted).toBe(543);
-    await change('suspend').expect(200);
+    await change('suspend').expect(400);
+    await change('suspend', { confirm_slug: 'wrong-slug' }).expect(400);
+    await change('suspend', { confirm_slug: workspace.slug }).expect(200);
     await change('schedule-deletion').expect(403);
     await request(server())
       .post('/api/v1/admin/step-up')
       .set('Authorization', actor.header)
       .send({ password, code: generateTotpCode(actor.secret) })
       .expect(200);
-    await change('schedule-deletion').expect(200);
+    await change('schedule-deletion', { confirm_slug: 'another-tenant' }).expect(400);
+    await change('change-owner', {
+      confirm_slug: 'another-tenant',
+      target_user_id: finance.user.id,
+    }).expect(400);
+    await change('schedule-deletion', { confirm_slug: workspace.slug }).expect(200);
     await change('cancel-deletion').expect(200);
     expect((await details()).body).toMatchObject({
       data: { workspace: { status: 'suspended', purge_after: null } },
@@ -923,7 +964,7 @@ describe('Platform roles, audited SePay queue and step-up', () => {
     await request(server())
       .post('/api/v1/admin/workspaces/' + workspace.id + '/suspend')
       .set('Authorization', operator.header)
-      .send({ reason })
+      .send({ reason, confirm_slug: workspace.slug })
       .expect(200);
     const key = randomUUID();
     await action(next.id, 'mark-paid', { reference: 'cash-005' }, key).expect(200);
