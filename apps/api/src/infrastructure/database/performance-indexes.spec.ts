@@ -72,6 +72,7 @@ describe('S5.5 / T5.5.3 Hot Query Index Verification (zero COLLSCAN across migra
     const teamId = new Types.ObjectId();
     const agentId = new Types.ObjectId();
     const ticketId = new Types.ObjectId();
+    const workspaceId = new Types.ObjectId();
     const categoryId = new Types.ObjectId();
 
     await db.collection('tickets').insertOne({
@@ -94,6 +95,7 @@ describe('S5.5 / T5.5.3 Hot Query Index Verification (zero COLLSCAN across migra
       deleted_at: null,
     });
     await db.collection('articles').insertOne({
+      workspace_id: workspaceId,
       slug: 'vat-guide',
       status: 'published',
       category_id: categoryId,
@@ -150,6 +152,7 @@ describe('S5.5 / T5.5.3 Hot Query Index Verification (zero COLLSCAN across migra
 
     // 6. KB public article slug & category listing
     await assertIndexedQuery(db, 'articles', { slug: 'vat-guide' });
+    await assertIndexedQuery(db, 'articles', { workspace_id: workspaceId, slug: 'vat-guide' });
     await assertIndexedQuery(
       db,
       'articles',

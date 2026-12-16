@@ -41,6 +41,14 @@ describe('S4.6 Zalo OA & Facebook Messenger ChannelAdapter contract tests', () =
   const zaloSent: ZaloOutboundRequest[] = [];
   const fbSent: FacebookOutboundRequest[] = [];
 
+  async function waitForDelivery(queue: readonly unknown[]) {
+    const deadline = Date.now() + 5000;
+    while (!queue.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(queue).toHaveLength(1);
+  }
+
   const server = (): App => app.getHttpServer() as App;
 
   beforeAll(async () => {
@@ -179,8 +187,7 @@ describe('S4.6 Zalo OA & Facebook Messenger ChannelAdapter contract tests', () =
       .send({ type: 'text', content: 'Chào bạn, shop đã kiểm tra đơn #901.' })
       .expect(201);
 
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(zaloSent).toHaveLength(1);
+    await waitForDelivery(zaloSent);
     expect(zaloSent[0]?.recipientUserId).toBe('z_user_42');
     expect(zaloSent[0]?.text).toContain('#901');
   });
@@ -277,8 +284,7 @@ describe('S4.6 Zalo OA & Facebook Messenger ChannelAdapter contract tests', () =
       .send({ type: 'text', content: 'Thanks! Payment verified.' })
       .expect(201);
 
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(fbSent).toHaveLength(1);
+    await waitForDelivery(fbSent);
     expect(fbSent[0]?.recipientPsid).toBe('psid_777');
     expect(fbSent[0]?.text).toBe('Thanks! Payment verified.');
   });
