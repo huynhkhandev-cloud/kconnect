@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  UseGuards,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   kbArticleCreateSchema,
   kbArticleQuerySchema,
@@ -17,11 +27,15 @@ import {
   type KbHelpfulVoteRequest,
   type KbPublicSuggestQuery,
 } from '@kconnect/shared';
+import { z } from 'zod';
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { AllowApiToken, CurrentUser, Public, Roles } from '../../../common/auth/auth.decorator';
 import { RequiresFeature } from '../../../common/billing/billing.decorator';
 import { ZodValidationPipe } from '../../../common/http/zod-validation.pipe';
 import { KbService } from '../application/kb.service';
+import { PublicHelpGuard } from './public-help.guard';
+
+const channel = { channel_token: z.string().trim().min(1).max(128).optional() };
 
 @Controller('kb')
 export class KbController {
@@ -30,24 +44,30 @@ export class KbController {
   // ---- Public Help Center & Widget endpoints ----
 
   @Public()
+  @UseGuards(PublicHelpGuard)
   @Get('public/categories')
   listPublicCategories() {
     return this.kbService.listCategories();
   }
 
   @Public()
+  @UseGuards(PublicHelpGuard)
   @Get('public/articles')
-  listPublicArticles(@Query(new ZodValidationPipe(kbArticleQuerySchema)) query: KbArticleQuery) {
+  listPublicArticles(
+    @Query(new ZodValidationPipe(kbArticleQuerySchema.extend(channel))) query: KbArticleQuery,
+  ) {
     return this.kbService.listPublicArticles(query);
   }
 
   @Public()
+  @UseGuards(PublicHelpGuard)
   @Get('public/articles/:slug')
   getPublicArticle(@Param('slug', new ZodValidationPipe(kbSlugSchema)) slug: string) {
     return this.kbService.getPublicArticleBySlug(slug);
   }
 
   @Public()
+  @UseGuards(PublicHelpGuard)
   @Post('public/articles/:slug/helpful')
   voteHelpful(
     @Param('slug', new ZodValidationPipe(kbSlugSchema)) slug: string,
@@ -57,9 +77,11 @@ export class KbController {
   }
 
   @Public()
+  @UseGuards(PublicHelpGuard)
   @Get('public/suggest')
   suggestPublicArticles(
-    @Query(new ZodValidationPipe(kbPublicSuggestQuerySchema)) query: KbPublicSuggestQuery,
+    @Query(new ZodValidationPipe(kbPublicSuggestQuerySchema.extend(channel)))
+    query: KbPublicSuggestQuery,
   ) {
     return this.kbService.suggestPublicArticles(query.q, query.locale, query.limit ?? 3);
   }

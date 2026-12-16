@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
+import { withHelpChannel } from '../api/kb.api';
 import { Button } from '@/components/ui';
 
 export function KbHelpfulFeedback({
@@ -9,11 +10,13 @@ export function KbHelpfulFeedback({
   initialYes,
   initialNo,
   apiBaseUrl,
+  channelToken,
 }: {
   slug: string;
   initialYes: number;
   initialNo: number;
   apiBaseUrl: string;
+  channelToken?: string;
 }) {
   const [voted, setVoted] = useState<'yes' | 'no' | null>(null);
   const [yesCount, setYesCount] = useState(initialYes);
@@ -25,7 +28,10 @@ export function KbHelpfulFeedback({
     setSubmitting(true);
     try {
       const res = await fetch(
-        `${apiBaseUrl}/api/v1/kb/public/articles/${encodeURIComponent(slug)}/helpful`,
+        withHelpChannel(
+          `${apiBaseUrl}/api/v1/kb/public/articles/${encodeURIComponent(slug)}/helpful`,
+          channelToken,
+        ),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

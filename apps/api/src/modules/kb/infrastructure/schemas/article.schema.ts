@@ -63,7 +63,7 @@ export type HydratedArticleDocument = HydratedDocument<ArticleDocument>;
 
 export const ArticleSchema = SchemaFactory.createForClass(ArticleDocument);
 
-ArticleSchema.index({ slug: 1 }, { name: 'uq_articles_slug', unique: true });
+ArticleSchema.index({ workspace_id: 1, slug: 1 }, { name: 'uq_ws_articles_slug', unique: true });
 ArticleSchema.index(
   { status: 1, category_id: 1, updated_at: -1 },
   { name: 'idx_articles_status_category_updated' },

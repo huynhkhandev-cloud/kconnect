@@ -147,6 +147,7 @@ describe('Workspace enforcement across HTTP, widget and email', () => {
       setLimit,
       session,
       sessionToken: session_token,
+      channelToken: chat.publicToken,
       mail,
       queued: () => db.connection.collection('inbound_email_queue').find(scope).toArray(),
       count: () => db.connection.collection('tickets').countDocuments(scope),
@@ -280,6 +281,61 @@ describe('Workspace enforcement across HTTP, widget and email', () => {
         .findOne({ ticket_id: new Types.ObjectId(id) });
       expect(String(record?.workspace_id)).toBe(a.id);
     }
+  });
+
+  it('isolates published articles, votes and widget suggestions when workspaces share slugs', async () => {
+    const create = async (label: string) => {
+      const ws = await setup();
+      await ws.setLimit(10, { knowledge_base: true });
+      const response = await request(server())
+        .post('/api/v1/kb/articles')
+        .set('Authorization', ws.auth)
+        .send({
+          title: 'Shipping ' + label,
+          slug: 'shipping',
+          body_markdown: 'Please contact us',
+          status: 'published',
+        })
+        .expect(201);
+      const article = (response.body as { data: { id: string; slug: string; public_url: string } })
+        .data;
+      expect(article.slug).toBe('shipping');
+      expect(new URL(article.public_url).searchParams.get('channel_token')).toBe(ws.channelToken);
+      return { ws, article };
+    };
+    const a = await create('Alpha');
+    const b = await create('Beta');
+    const base = '/api/v1/kb/public';
+    const path = base + '/articles/shipping';
+    const first = { channel_token: a.ws.channelToken };
+    await request(server())
+      .get('/api/v1/kb/articles/' + b.article.id)
+      .set('Authorization', a.ws.auth)
+      .expect(404);
+    await request(server()).get(path).query({ channel_token: 'unavailable' }).expect(404);
+    const read = await request(server()).get(path).query(first).expect(200);
+    expect(read.body).toMatchObject({ data: { id: a.article.id } });
+    await request(server())
+      .post(path + '/helpful')
+      .query(first)
+      .send({ helpful: true })
+      .expect(201);
+    const second = await request(server())
+      .get(path)
+      .query({ channel_token: b.ws.channelToken })
+      .expect(200);
+    expect(second.body).toMatchObject({ data: { id: b.article.id, helpful_yes: 0 } });
+    const suggestions = await request(server())
+      .get(base + '/suggest')
+      .query({ ...first, q: 'shipping' })
+      .set('Origin', 'https://shop.example.com')
+      .expect('Access-Control-Allow-Origin', 'https://shop.example.com')
+      .expect(200);
+    expect(suggestions.body).toMatchObject({
+      data: [{ id: a.article.id, url: a.article.public_url }],
+    });
+    await a.ws.status('suspended');
+    await request(server()).get(path).query(first).expect(403);
   });
 
   it.each(['active', 'trialing', 'past_due', 'suspended'] as const)(

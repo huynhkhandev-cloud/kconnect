@@ -3,16 +3,24 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { KbArticleDto } from '@kconnect/shared';
-import { getPublicApiBaseUrl } from '@/features/kb/api/kb.api';
+import { getPublicApiBaseUrl, withHelpChannel } from '@/features/kb/api/kb.api';
 import { KbHelpfulFeedback } from '@/features/kb/components/KbHelpfulFeedback';
 import { KbMarkdownView } from '@/features/kb/components/KbMarkdownView';
 
-async function fetchPublicArticle(slug: string): Promise<KbArticleDto | null> {
+interface HelpArticleProps {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ channel_token?: string }>;
+}
+
+async function fetchPublicArticle(slug: string, token?: string): Promise<KbArticleDto | null> {
   try {
     const apiBase = getPublicApiBaseUrl();
-    const res = await fetch(`${apiBase}/api/v1/kb/public/articles/${encodeURIComponent(slug)}`, {
-      cache: 'no-store',
-    });
+    const res = await fetch(
+      withHelpChannel(`${apiBase}/api/v1/kb/public/articles/${encodeURIComponent(slug)}`, token),
+      {
+        cache: 'no-store',
+      },
+    );
     if (!res.ok) return null;
     const body = (await res.json()) as { success?: boolean; data?: KbArticleDto };
     return body.success && body.data ? body.data : null;
@@ -23,11 +31,11 @@ async function fetchPublicArticle(slug: string): Promise<KbArticleDto | null> {
 
 export async function generateMetadata({
   params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Metadata> {
+  searchParams,
+}: HelpArticleProps): Promise<Metadata> {
   const { slug } = await params;
-  const article = await fetchPublicArticle(slug);
+  const token = (await searchParams).channel_token;
+  const article = await fetchPublicArticle(slug, token);
   if (!article) {
     return { title: 'Article Not Found | KConnect Help Center' };
   }
@@ -37,24 +45,24 @@ export async function generateMetadata({
   };
 }
 
-async function ArticleBody({ params }: { params: Promise<{ slug: string }> }) {
+async function ArticleBody({ params, searchParams }: HelpArticleProps) {
   const { slug } = await params;
-  const article = await fetchPublicArticle(slug);
+  const token = (await searchParams).channel_token;
+  const article = await fetchPublicArticle(slug, token);
   if (!article) {
     notFound();
   }
 
-  const publicApiUrl = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').replace(
-    /\/+$/,
-    '',
-  );
+  const publicApiUrl = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000')
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1$/, '');
 
   return (
     <>
       <header className="border-b border-[var(--color-border)] bg-[var(--color-surface)]">
         <div className="mx-auto max-w-3xl px-4 py-4 flex items-center justify-between">
           <Link
-            href="/help"
+            href={withHelpChannel('/help', token)}
             className="text-sm font-medium text-[var(--color-accent)] hover:underline"
           >
             ← Back to Help Center
@@ -82,19 +90,20 @@ async function ArticleBody({ params }: { params: Promise<{ slug: string }> }) {
           initialYes={article.helpful_yes}
           initialNo={article.helpful_no}
           apiBaseUrl={publicApiUrl}
+          channelToken={token}
         />
       </article>
     </>
   );
 }
 
-export default function PublicHelpArticlePage({ params }: { params: Promise<{ slug: string }> }) {
+export default function PublicHelpArticlePage({ params, searchParams }: HelpArticleProps) {
   return (
     <div className="min-h-screen bg-[var(--color-canvas)] text-[var(--color-ink)]">
       <Suspense
         fallback={<div className="mx-auto max-w-3xl px-4 py-8 text-sm">Loading article…</div>}
       >
-        <ArticleBody params={params} />
+        <ArticleBody params={params} searchParams={searchParams} />
       </Suspense>
     </div>
   );

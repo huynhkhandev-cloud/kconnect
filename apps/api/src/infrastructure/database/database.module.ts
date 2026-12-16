@@ -1,3 +1,4 @@
+import { TENANT_OWNED_COLLECTIONS } from './tenant-migration.util';
 import { tenantScopedPlugin } from './tenant-scoped.util';
 import { Global, Logger, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -36,33 +37,12 @@ const dbLogger = new Logger('DatabaseModule');
         },
         connectionFactory: (connection: Connection): Connection => {
           connection.set('sanitizeFilter', true);
-          const scopedCollections = new Set([
-            'tickets',
-            'ticket_messages',
-            'ticket_activities',
-            'audit_logs',
-            'contacts',
-            'teams',
-            'team_members',
-            'automation_rules',
-            'automation_runs',
-            'routing_rules',
-            'sla_policies',
-            'webhook_endpoints',
-            'webhook_deliveries',
-            'notifications',
+          // Channels and attachments implement their own public lookup and storage scopes.
+          const scopedCollections = new Set<string>([
+            ...TENANT_OWNED_COLLECTIONS.filter(
+              (name) => name !== 'channels' && name !== 'attachments',
+            ),
             'notification_preferences',
-            'domain_event_outbox',
-            'app_settings',
-            'business_hours',
-            'categories',
-            'tags',
-            'custom_field_definitions',
-            'canned_responses',
-            'saved_views',
-            'ticket_suggestions',
-            'api_tokens',
-            'csat_responses',
           ]);
           connection.plugin((schema) => {
             if (scopedCollections.has(schema.get('collection') ?? ''))

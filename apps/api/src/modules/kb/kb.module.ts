@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ChannelsModule } from '../channels';
 import { AuditModule } from '../audit';
 import { KbService } from './application/kb.service';
 import { KB_REPOSITORY } from './domain/kb.repository';
@@ -18,6 +19,7 @@ import { KbController } from './presentation/kb.controller';
       { name: ArticleDocument.name, schema: ArticleSchema },
     ]),
     AuditModule,
+    ChannelsModule,
   ],
   controllers: [KbController],
   providers: [

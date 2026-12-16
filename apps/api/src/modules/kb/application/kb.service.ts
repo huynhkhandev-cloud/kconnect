@@ -13,6 +13,8 @@ import type {
 import type { AuthenticatedUser } from '../../../common/auth/auth-user.types';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import { ChannelsService } from '../../channels';
 import { AUDIT_LOG_REPOSITORY, type AuditLogRepository } from '../../audit';
 import type { ArticleCategoryEntity, ArticleEntity } from '../domain/kb.entity';
 import { KB_REPOSITORY, type KbRepository } from '../domain/kb.repository';
@@ -29,6 +31,7 @@ export class KbService {
     @Inject(KB_REPOSITORY)
     private readonly repo: KbRepository,
     private readonly config: AppConfigService,
+    private readonly channels: ChannelsService,
     @Inject(AUDIT_LOG_REPOSITORY)
     private readonly auditRepo: AuditLogRepository,
   ) {}
@@ -147,7 +150,8 @@ export class KbService {
       limit: query.limit ?? 30,
     });
 
-    return articles.map((article) => this.toArticleDto(article, catById));
+    const channel = await this.publicChannelToken();
+    return articles.map((article) => this.toArticleDto(article, catById, channel));
   }
 
   async getArticleById(id: string): Promise<KbArticleDto> {
@@ -157,7 +161,7 @@ export class KbService {
     }
     const categories = await this.repo.listCategories();
     const catById = new Map(categories.map((c) => [c.id, c]));
-    return this.toArticleDto(article, catById);
+    return this.toArticleDto(article, catById, await this.publicChannelToken());
   }
 
   async createArticle(
@@ -204,7 +208,11 @@ export class KbService {
     });
 
     const categories = await this.repo.listCategories();
-    return this.toArticleDto(created, new Map(categories.map((c) => [c.id, c])));
+    return this.toArticleDto(
+      created,
+      new Map(categories.map((c) => [c.id, c])),
+      await this.publicChannelToken(),
+    );
   }
 
   async updateArticle(
@@ -283,7 +291,11 @@ export class KbService {
     });
 
     const categories = await this.repo.listCategories();
-    return this.toArticleDto(updated, new Map(categories.map((c) => [c.id, c])));
+    return this.toArticleDto(
+      updated,
+      new Map(categories.map((c) => [c.id, c])),
+      await this.publicChannelToken(),
+    );
   }
 
   async deleteArticle(actor: AuthenticatedUser, id: string): Promise<{ deleted: true }> {
@@ -320,6 +332,7 @@ export class KbService {
     return this.toArticleDto(
       { ...article, viewCount: article.viewCount + 1 },
       new Map(categories.map((c) => [c.id, c])),
+      await this.publicChannelToken(),
     );
   }
 
@@ -356,12 +369,13 @@ export class KbService {
       .sort((a, b) => b.score - a.score || b.article.viewCount - a.article.viewCount)
       .slice(0, limit);
 
+    const channel = await this.publicChannelToken();
     return scored.map(({ article }) => ({
       id: article.id,
       slug: article.slug,
       title: article.title,
       excerpt: article.excerpt,
-      url: this.buildPublicArticleUrl(article.slug),
+      url: this.buildPublicArticleUrl(article.slug, channel),
     }));
   }
 
@@ -377,9 +391,17 @@ export class KbService {
     return `${clean}-${Date.now().toString(36)}`;
   }
 
-  private buildPublicArticleUrl(slug: string): string {
+  private async publicChannelToken() {
+    const tenant = TenantContext.get();
+    if (!tenant || tenant.publicChannelToken) return tenant?.publicChannelToken;
+    const [channel] = await this.channels.listChannels({ type: 'web_chat', is_active: true });
+    return channel?.publicToken;
+  }
+
+  private buildPublicArticleUrl(slug: string, channel?: string): string {
     const base = this.config.get('DASHBOARD_URL').replace(/\/+$/, '');
-    return `${base}/help/${encodeURIComponent(slug)}`;
+    const suffix = channel ? '?channel_token=' + encodeURIComponent(channel) : '';
+    return base + '/help/' + encodeURIComponent(slug) + suffix;
   }
 
   private toCategoryDto(entity: ArticleCategoryEntity): KbCategoryDto {
@@ -397,6 +419,7 @@ export class KbService {
   private toArticleDto(
     entity: ArticleEntity,
     catById: Map<string, ArticleCategoryEntity>,
+    channel: string | undefined,
   ): KbArticleDto {
     const cat = entity.categoryId ? (catById.get(entity.categoryId) ?? null) : null;
     return {
@@ -415,7 +438,7 @@ export class KbService {
       view_count: entity.viewCount,
       helpful_yes: entity.helpfulYes,
       helpful_no: entity.helpfulNo,
-      public_url: this.buildPublicArticleUrl(entity.slug),
+      public_url: this.buildPublicArticleUrl(entity.slug, channel),
       published_at: entity.publishedAt ? entity.publishedAt.toISOString() : null,
       created_at: entity.createdAt.toISOString(),
       updated_at: entity.updatedAt.toISOString(),

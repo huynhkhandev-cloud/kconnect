@@ -193,6 +193,7 @@ describe('FR-INT-003 / T1.6.3 & T1.6.6 Widget controller, outbox, socket reconne
         );
       }
       if (url.includes('/api/v1/kb/public/suggest')) {
+        expect(url).toContain('channel_token=ch_pub_12345678');
         return Promise.resolve(
           mockJsonResponse(
             {

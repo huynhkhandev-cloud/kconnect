@@ -811,7 +811,7 @@ export function createWidgetController(deps: WidgetControllerDeps = {}): WidgetC
     const seq = ++kbSuggestSeq;
     kbSuggestTimer = setTimeout(() => {
       void apiClient
-        .suggestKbArticles(trimmed, state.locale, 3)
+        .suggestKbArticles(trimmed, state.locale, 3, activeSettings?.channel_token)
         .then((items) => {
           if (seq === kbSuggestSeq) {
             setState({ kb_suggestions: items });

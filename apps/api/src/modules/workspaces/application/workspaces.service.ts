@@ -168,6 +168,16 @@ export class WorkspacesService implements TenantLookupPort {
     return { channel, tenant: await this.widgetTenant(channel.workspaceId) };
   }
 
+  async resolveDefaultHelpCenter() {
+    const workspace = await this.repo.findWorkspaceBySlug(
+      this.config.get('DEFAULT_WORKSPACE_SLUG'),
+    );
+    if (!workspace) throw new AppError('not_found', 'Help center unavailable');
+    const tenant = await this.widgetTenant(workspace.id);
+    if (!tenant) throw new AppError('not_found', 'Help center unavailable');
+    return tenant;
+  }
+
   async resolveWidgetWorkspace(channelId: string) {
     const channel = await PlatformScope.run('Resolve signed widget channel', () =>
       this.channels.findById(channelId),

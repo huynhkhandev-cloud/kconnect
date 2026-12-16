@@ -136,9 +136,11 @@ export class WidgetApiClient {
     query: string,
     locale?: string,
     limit = 3,
+    channelToken?: string,
   ): Promise<WidgetKbSuggestionItem[]> {
     const qs = new URLSearchParams({ q: query.trim(), limit: String(limit) });
     if (locale) qs.set('locale', locale);
+    if (channelToken) qs.set('channel_token', channelToken);
     return this.request<WidgetKbSuggestionItem[]>(
       'GET',
       `/api/v1/kb/public/suggest?${qs.toString()}`,

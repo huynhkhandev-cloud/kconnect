@@ -7,6 +7,7 @@ export type TenantContextSource = 'http' | 'socket' | 'job' | 'event' | 'widget'
 export interface TenantContextData {
   workspaceId: string;
   workspaceSlug?: string;
+  publicChannelToken?: string;
   workspaceStatus?: WorkspaceStatus;
   actorUserId?: string;
   workspaceRole?: WorkspaceRole;

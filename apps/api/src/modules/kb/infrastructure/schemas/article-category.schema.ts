@@ -30,4 +30,7 @@ export type HydratedArticleCategoryDocument = HydratedDocument<ArticleCategoryDo
 
 export const ArticleCategorySchema = SchemaFactory.createForClass(ArticleCategoryDocument);
 
-ArticleCategorySchema.index({ slug: 1 }, { name: 'uq_article_categories_slug', unique: true });
+ArticleCategorySchema.index(
+  { workspace_id: 1, slug: 1 },
+  { name: 'uq_ws_article_categories_slug', unique: true },
+);

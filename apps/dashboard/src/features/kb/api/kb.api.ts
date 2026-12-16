@@ -68,10 +68,18 @@ export function suggestPublicKb(q: string, limit = 5): Promise<KbPublicSuggestIt
   return apiClient.request<KbPublicSuggestItem[]>(`/kb/public/suggest?${qs.toString()}`);
 }
 
+export function withHelpChannel(path: string, channelToken?: string) {
+  if (!channelToken) return path;
+  const separator = path.includes('?') ? '&' : '?';
+  return path + separator + 'channel_token=' + encodeURIComponent(channelToken);
+}
+
 export function getPublicApiBaseUrl(): string {
   return (
     process.env.API_INTERNAL_URL ??
     process.env.NEXT_PUBLIC_API_URL ??
     'http://localhost:4000'
-  ).replace(/\/+$/, '');
+  )
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1$/, '');
 }

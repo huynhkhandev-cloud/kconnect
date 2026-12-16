@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { KbArticleDto, KbCategoryDto } from '@kconnect/shared';
-import { getPublicApiBaseUrl } from '@/features/kb/api/kb.api';
+import { getPublicApiBaseUrl, withHelpChannel } from '@/features/kb/api/kb.api';
 
 export const metadata: Metadata = {
   title: 'Help Center | KConnect',
@@ -23,11 +23,13 @@ async function fetchJson<T>(url: string, fallback: T): Promise<T> {
 async function HelpCenterContent({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; category?: string }>;
+  searchParams: Promise<{ q?: string; category?: string; channel_token?: string }>;
 }) {
   const params = await searchParams;
   const q = params.q?.trim() ?? '';
   const categorySlug = params.category?.trim() ?? '';
+  const token = params.channel_token;
+  const helpUrl = (url: string) => withHelpChannel(url, token);
   const apiBase = getPublicApiBaseUrl();
 
   const qs = new URLSearchParams();
@@ -36,8 +38,8 @@ async function HelpCenterContent({
   qs.set('limit', '50');
 
   const [categories, articles] = await Promise.all([
-    fetchJson<KbCategoryDto[]>(`${apiBase}/api/v1/kb/public/categories`, []),
-    fetchJson<KbArticleDto[]>(`${apiBase}/api/v1/kb/public/articles?${qs.toString()}`, []),
+    fetchJson<KbCategoryDto[]>(helpUrl(`${apiBase}/api/v1/kb/public/categories`), []),
+    fetchJson<KbArticleDto[]>(helpUrl(`${apiBase}/api/v1/kb/public/articles?${qs.toString()}`), []),
   ]);
 
   return (
@@ -45,7 +47,7 @@ async function HelpCenterContent({
       <header className="border-b border-[var(--color-border)] bg-[var(--color-surface)]">
         <div className="mx-auto max-w-4xl px-4 py-8 space-y-4">
           <div className="flex items-center justify-between">
-            <Link href="/help" className="text-lg font-bold tracking-tight">
+            <Link href={helpUrl('/help')} className="text-lg font-bold tracking-tight">
               KConnect Help Center
             </Link>
             <Link
@@ -56,6 +58,7 @@ async function HelpCenterContent({
             </Link>
           </div>
           <form method="GET" action="/help" className="flex gap-2">
+            {token && <input type="hidden" name="channel_token" value={token} />}
             <input
               type="search"
               name="q"
@@ -78,7 +81,7 @@ async function HelpCenterContent({
         {categories.length > 0 && (
           <nav aria-label="Help categories" className="flex flex-wrap gap-2">
             <Link
-              href="/help"
+              href={helpUrl('/help')}
               className={`rounded-full border px-3 py-1 text-xs font-medium ${
                 !categorySlug
                   ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]'
@@ -90,7 +93,7 @@ async function HelpCenterContent({
             {categories.map((cat) => (
               <Link
                 key={cat.id}
-                href={`/help?category=${encodeURIComponent(cat.slug)}`}
+                href={helpUrl(`/help?category=${encodeURIComponent(cat.slug)}`)}
                 className={`rounded-full border px-3 py-1 text-xs font-medium ${
                   categorySlug === cat.slug
                     ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)]'
@@ -117,7 +120,7 @@ async function HelpCenterContent({
             {articles.map((article) => (
               <Link
                 key={article.id}
-                href={`/help/${encodeURIComponent(article.slug)}`}
+                href={helpUrl(`/help/${encodeURIComponent(article.slug)}`)}
                 className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 transition-colors hover:border-[var(--color-accent)]"
               >
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--color-ink-muted)]">
@@ -140,7 +143,7 @@ async function HelpCenterContent({
 export default function PublicHelpPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; category?: string }>;
+  searchParams: Promise<{ q?: string; category?: string; channel_token?: string }>;
 }) {
   return (
     <div className="min-h-screen bg-[var(--color-canvas)] text-[var(--color-ink)]">
