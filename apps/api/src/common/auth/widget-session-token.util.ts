@@ -8,6 +8,7 @@ const WIDGET_JWT_AUDIENCE = 'kconnect:widget';
 export interface WidgetSessionClaims {
   contactId: string;
   channelId: string;
+  channelToken?: string;
   visitorId: string;
   iat: number;
   exp: number;
@@ -16,13 +17,14 @@ export interface WidgetSessionClaims {
 interface RawWidgetJwtPayload {
   sub?: unknown;
   cid?: unknown;
+  ct?: unknown;
   vid?: unknown;
   iat?: unknown;
   exp?: unknown;
 }
 
 export function signWidgetSessionToken(
-  params: { contactId: string; channelId: string; visitorId: string },
+  params: { contactId: string; channelId: string; channelToken?: string; visitorId: string },
   secret: string,
   ttlSeconds = WIDGET_SESSION_TTL_SECONDS,
 ): string {
@@ -30,6 +32,7 @@ export function signWidgetSessionToken(
     {
       sub: params.contactId,
       cid: params.channelId,
+      ct: params.channelToken,
       vid: params.visitorId,
     },
     secret,
@@ -53,6 +56,7 @@ export function verifyWidgetSessionToken(token: string, secret: string): WidgetS
     if (
       typeof decoded.sub !== 'string' ||
       typeof decoded.cid !== 'string' ||
+      (decoded.ct !== undefined && typeof decoded.ct !== 'string') ||
       typeof decoded.vid !== 'string' ||
       typeof decoded.iat !== 'number' ||
       typeof decoded.exp !== 'number'
@@ -63,6 +67,7 @@ export function verifyWidgetSessionToken(token: string, secret: string): WidgetS
     return {
       contactId: decoded.sub,
       channelId: decoded.cid,
+      channelToken: decoded.ct,
       visitorId: decoded.vid,
       iat: decoded.iat,
       exp: decoded.exp,

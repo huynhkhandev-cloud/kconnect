@@ -1,3 +1,8 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import {
+  TENANT_LOOKUP_PORT,
+  type TenantLookupPort,
+} from '../../../common/tenancy/tenant-lookup.port';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   TEAM_MEMBERSHIP_LOOKUP,
@@ -31,6 +36,7 @@ export class ChannelAvailabilityService {
     private readonly teamLookup: TeamMembershipLookupPort,
     @Inject(USER_REPOSITORY)
     private readonly userRepo: UserRepository,
+    @Inject(TENANT_LOOKUP_PORT) private readonly workspaces: TenantLookupPort,
   ) {}
 
   async evaluate(teamId: string | null, now = new Date()): Promise<ChannelAvailabilitySnapshot> {
@@ -56,6 +62,11 @@ export class ChannelAvailabilityService {
   }
 
   private async hasOnlineAgentForTeam(teamId: string | null): Promise<boolean> {
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId) {
+      const team = teamId ? await this.teamLookup.findUserIdsByTeamId(teamId) : undefined;
+      return this.workspaces.hasOnlineMember(workspaceId, team);
+    }
     if (teamId) {
       const memberIds = await this.teamLookup.findUserIdsByTeamId(teamId);
       if (memberIds.length === 0) {

@@ -1,3 +1,5 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import { WorkspacesService } from '../../workspaces';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   WIDGET_SESSION_TTL_SECONDS,
@@ -69,6 +71,7 @@ export class WidgetService {
   >();
 
   constructor(
+    private readonly workspaces: WorkspacesService,
     private readonly channelsService: ChannelsService,
     private readonly contactsService: ContactsService,
     @Inject(CONTACT_REPOSITORY)
@@ -88,11 +91,16 @@ export class WidgetService {
     input: CreateWidgetSessionRequest,
     meta: WidgetRequestMeta,
   ): Promise<{ response: WidgetSessionResponse; allowedOrigin: string | null }> {
-    const channel = await this.channelsService.findActiveByPublicToken(input.channel_token);
-    if (!channel) {
-      throw new AppError('channel_not_found', 'Channel not found or inactive');
-    }
+    const { channel, tenant } = await this.workspaces.resolveWidgetChannel(input.channel_token);
+    const create = () => this.openSession(channel, input, meta);
+    return tenant ? TenantContext.run(tenant, create) : create();
+  }
 
+  private async openSession(
+    channel: ChannelEntity,
+    input: CreateWidgetSessionRequest,
+    meta: WidgetRequestMeta,
+  ): Promise<{ response: WidgetSessionResponse; allowedOrigin: string | null }> {
     const origin = meta.origin?.trim() || null;
     if (origin && !isOriginAllowedForChannel(channel, origin)) {
       throw new AppError('origin_not_allowed', 'Request origin is not permitted for this channel');
@@ -123,6 +131,7 @@ export class WidgetService {
       {
         contactId: contact.id,
         channelId: channel.id,
+        channelToken: channel.publicToken,
         visitorId: input.visitor_id,
       },
       this.config.get('JWT_ACCESS_SECRET'),

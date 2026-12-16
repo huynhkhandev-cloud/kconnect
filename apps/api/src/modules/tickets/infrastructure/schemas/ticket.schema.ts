@@ -205,7 +205,7 @@ export type HydratedTicketDocument = HydratedDocument<TicketDocument>;
 
 export const TicketSchema = SchemaFactory.createForClass(TicketDocument);
 
-TicketSchema.index({ code: 1 }, { name: 'uq_tickets_code', unique: true });
+TicketSchema.index({ workspace_id: 1, code: 1 }, { name: 'uq_ws_tickets_code', unique: true });
 TicketSchema.index(
   { assignee_id: 1, status: 1, last_message_at: -1, _id: -1 },
   { name: 'idx_tickets_assignee_id_status_last_message_at' },

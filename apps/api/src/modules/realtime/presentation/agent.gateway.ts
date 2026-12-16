@@ -1,4 +1,10 @@
-import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { ResolvedTenantInterceptor } from '../../../common/tenancy/resolved-tenant.interceptor';
+import { TenantContext, type TenantContextData } from '../../../common/tenancy/tenant-context.util';
+import {
+  SUPPORT_ACCESS,
+  type SupportAccessPort,
+} from '../../../common/tenancy/support-access.port';
+import { Inject, Injectable, OnModuleDestroy, UseInterceptors } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -35,7 +41,9 @@ import { MessagesService, TicketsService, presentTicketMessage } from '../../tic
 import { USER_REPOSITORY, UsersService, type UserRepository } from '../../users';
 import { PresenceService } from '../application/presence.service';
 import {
-  BOARD_ROOM,
+  boardRoom,
+  supportRoom,
+  supportSessionRoom,
   billingRoom,
   contactRoom,
   entitlementRoom,
@@ -52,6 +60,10 @@ interface AgentSocketData {
   fullName: string;
   avatarUrl: string | null;
   initialRooms: string[];
+  tenant?: TenantContextData;
+  sessionVersion?: string;
+  support: boolean;
+  expiresAt: number;
 }
 
 const MESSAGE_LIMIT_MAX = 30;
@@ -81,6 +93,7 @@ function toAckError(err: unknown): RealtimeAck<never> {
 }
 
 @Injectable()
+@UseInterceptors(ResolvedTenantInterceptor)
 @WebSocketGateway({
   namespace: '/agent',
   allowEIO3: false,
@@ -111,6 +124,7 @@ export class AgentGateway
     private readonly realtimeEmitter: SocketRealtimeEmitter,
     @Inject(TENANT_LOOKUP_PORT)
     private readonly tenantLookup: TenantLookupPort,
+    @Inject(SUPPORT_ACCESS) private readonly supportAccess: SupportAccessPort,
   ) {}
 
   onModuleDestroy(): void {
@@ -144,14 +158,28 @@ export class AgentGateway
     if (data.initialRooms && data.initialRooms.length > 0) {
       await socket.join(data.initialRooms);
     }
-    await this.presenceService.onAgentConnect(data.userId, socket.id);
+    if (data.support) {
+      const expiry = setTimeout(
+        () => socket.disconnect(false),
+        Math.max(0, (data.expiresAt ?? 0) - Date.now()),
+      );
+      expiry.unref();
+      socket.once('disconnect', () => clearTimeout(expiry));
+      return;
+    }
+    const userId = data.userId;
+    const connect = () => this.presenceService.onAgentConnect(userId, socket.id);
+    await (data.tenant ? TenantContext.run(data.tenant, connect) : connect());
   }
 
   handleDisconnect(socket: Socket): void {
     this.rateLimiter.clearSocket(socket.id);
     const data = socket.data as Partial<AgentSocketData>;
-    if (data.userId) {
-      this.presenceService.onAgentDisconnect(data.userId, socket.id);
+    const userId = data.userId;
+    if (userId && !data.support) {
+      const disconnect = () => this.presenceService.onAgentDisconnect(userId, socket.id);
+      if (data.tenant) TenantContext.run(data.tenant, disconnect);
+      else disconnect();
     }
   }
 
@@ -161,7 +189,7 @@ export class AgentGateway
     @MessageBody() rawBody: unknown,
   ): Promise<RealtimeAck<{ last_message_id: string | null }>> {
     try {
-      const actor = await this.resolveFreshActor(socket);
+      const actor = await this.resolveFreshActor(socket, true);
       const parsed = agentTicketJoinPayloadSchema.safeParse(rawBody);
       if (!parsed.success) {
         throw new AppError('validation_failed', 'Invalid ticket.join payload');
@@ -191,6 +219,8 @@ export class AgentGateway
     @MessageBody() rawBody: unknown,
   ): Promise<RealtimeAck> {
     try {
+      if ((socket.data as AgentSocketData).support)
+        throw new AppError('forbidden', 'Support is receive-only');
       const parsed = agentTicketLeavePayloadSchema.safeParse(rawBody);
       if (!parsed.success) {
         throw new AppError('validation_failed', 'Invalid ticket.leave payload');
@@ -382,7 +412,9 @@ export class AgentGateway
       if (!parsed.success) {
         throw new AppError('validation_failed', 'Invalid presence.set payload');
       }
-      await this.usersService.updateMyAvailability(actor, parsed.data.availability);
+      if (actor.workspaceId)
+        await this.presenceService.setAvailability(actor.id, parsed.data.availability);
+      else await this.usersService.updateMyAvailability(actor, parsed.data.availability);
       return { ok: true };
     } catch (err) {
       return toAckError(err);
@@ -392,7 +424,7 @@ export class AgentGateway
   @SubscribeMessage('presence.heartbeat')
   handlePresenceHeartbeat(@ConnectedSocket() socket: Socket): void {
     const data = socket.data as Partial<AgentSocketData>;
-    if (data.userId) {
+    if (data.userId && !data.support) {
       this.presenceService.onHeartbeat(data.userId);
     }
   }
@@ -404,61 +436,102 @@ export class AgentGateway
     }
 
     const claims = verifyAccessToken(token, this.config.get('JWT_ACCESS_SECRET'));
-    if (claims.sm) throw new AppError('forbidden', 'Support sessions cannot join agent presence');
-    const user = await this.userRepo.findById(claims.sub);
-    if (user && user.sessionVersion !== claims.sv)
-      throw new AppError('unauthenticated', 'Session revoked');
-    if (!user || user.status !== 'active') {
-      throw new AppError('account_disabled', 'Account is disabled or inactive');
+    if (!claims.wid && this.config.get('FEATURE_MULTI_TENANT')) {
+      throw new AppError('tenant_context_missing', 'Select a workspace first');
+    }
+    const data: AgentSocketData = {
+      userId: claims.sub,
+      sid: claims.sid,
+      sessionVersion: claims.sv,
+      initialRooms: [],
+      fullName: '',
+      avatarUrl: null,
+      support: Boolean(claims.sm),
+      expiresAt: claims.exp * 1000,
+      tenant: claims.wid
+        ? { workspaceId: claims.wid, source: 'socket', actorUserId: claims.sub }
+        : undefined,
+    };
+    socket.data = data;
+    if (claims.sm && claims.wid && claims.smv) {
+      try {
+        await this.supportAccess.validateSocket(
+          {
+            id: claims.sub,
+            sid: claims.sid,
+            role: claims.role,
+            permissions: [],
+            teamMemberships: [],
+            supportSessionId: claims.sm,
+            supportVersion: claims.smv,
+            supportMode: claims.sm_mode,
+            impersonatedBy: claims.impersonated_by,
+            workspaceId: claims.wid,
+          },
+          socket.handshake.address,
+          socket.handshake.headers['user-agent'] ?? null,
+        );
+      } catch {
+        throw new AppError('forbidden', 'Invalid support session');
+      }
+      data.initialRooms = [
+        supportRoom(claims.wid),
+        supportSessionRoom(claims.wid, claims.sm, claims.smv),
+      ];
+      return;
     }
 
-    const memberships = await this.teamLookup.findMembershipsByUserId(user.id);
-    const initialRooms: string[] = [userRoom(user.id)];
+    const prepare = async () => {
+      const actor = await this.resolveFreshActor(socket, true);
+      const rooms = [userRoom(actor.id), ...actor.teamMemberships.map((m) => teamRoom(m.teamId))];
+      if (actor.workspaceId) {
+        rooms.push(entitlementRoom(actor.workspaceId));
+        if (actor.role === 'admin') rooms.push(billingRoom(actor.workspaceId));
+      }
+      if (actor.role === 'admin' || actor.role === 'manager') rooms.push(boardRoom());
+      data.initialRooms = rooms;
+    };
+    if (data.tenant) await TenantContext.run(data.tenant, prepare);
+    else await prepare();
+  }
+
+  private async resolveFreshActor(socket: Socket, readOnly = false): Promise<AuthenticatedUser> {
+    const data = socket.data as AgentSocketData;
+    if (data.support) throw new AppError('forbidden', 'Support sockets are receive-only');
+    if (!data.userId || !data.sid)
+      throw new AppError('unauthenticated', 'Socket is not authenticated');
+    const user = await this.userRepo.findById(data.userId);
+    if (!user || user.status !== 'active')
+      throw new AppError('account_disabled', 'Account is disabled or inactive');
+    if (user.sessionVersion !== data.sessionVersion)
+      throw new AppError('unauthenticated', 'Session revoked');
+    data.fullName = user.fullName;
+    data.avatarUrl = user.avatarUrl;
+
     let role = user.role;
-    if (claims.wid) {
-      const member = await this.tenantLookup.findActiveMembership(claims.wid, user.id);
+    if (data.tenant) {
+      const member = await this.tenantLookup.findActiveMembership(data.tenant.workspaceId, user.id);
       if (!member || member.status !== 'active' || member.workspaceStatus === 'deleted') {
         throw new AppError('forbidden', 'Active workspace membership required');
       }
-      role = member.role === 'owner' ? 'admin' : member.role;
-      initialRooms.push(entitlementRoom(member.workspaceId));
-      if (role === 'admin') {
-        initialRooms.push(billingRoom(member.workspaceId));
+      if (!readOnly && member.workspaceStatus === 'suspended') {
+        throw new AppError('workspace_suspended', 'Workspace is read-only');
       }
-    }
-    for (const m of memberships) {
-      initialRooms.push(teamRoom(m.teamId));
-    }
-    if (role === 'admin' || role === 'manager') {
-      initialRooms.push(BOARD_ROOM);
-    }
-
-    const data: AgentSocketData = {
-      userId: user.id,
-      sid: claims.sid,
-      fullName: user.fullName,
-      avatarUrl: user.avatarUrl,
-      initialRooms,
-    };
-    socket.data = data;
-  }
-
-  private async resolveFreshActor(socket: Socket): Promise<AuthenticatedUser> {
-    const data = socket.data as Partial<AgentSocketData>;
-    if (!data.userId || !data.sid) {
-      throw new AppError('unauthenticated', 'Socket is not authenticated');
-    }
-    const user = await this.userRepo.findById(data.userId);
-    if (!user || user.status !== 'active') {
-      throw new AppError('account_disabled', 'Account is disabled or inactive');
+      role = member.role === 'owner' ? 'admin' : member.role;
+      data.tenant.workspaceRole = member.role;
+      data.tenant.workspaceStatus = member.workspaceStatus;
     }
     const memberships = await this.teamLookup.findMembershipsByUserId(user.id);
-    const isTeamLead = memberships.some((m) => m.role === 'lead');
     return {
       id: user.id,
-      role: user.role,
+      role,
       sid: data.sid,
-      permissions: getPermissionsForRole(user.role, isTeamLead),
+      workspaceId: data.tenant?.workspaceId,
+      workspaceRole: data.tenant?.workspaceRole,
+      permissions: getPermissionsForRole(
+        role,
+        memberships.some((m) => m.role === 'lead'),
+      ),
       teamMemberships: memberships,
     };
   }

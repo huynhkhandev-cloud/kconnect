@@ -1,12 +1,15 @@
+import { WorkspacesService } from '../../workspaces';
+import type { TenantContextData } from '../../../common/tenancy/tenant-context.util';
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { verifyWidgetSessionToken } from '../../../common/auth/widget-session-token.util';
 import { AppConfigService } from '../../../common/config/app-config.service';
 import { AppError } from '../../../common/errors/app-error.util';
-import { ChannelsService, isOriginAllowedForChannel } from '../../channels';
+import { isOriginAllowedForChannel } from '../../channels';
 import type { WidgetSessionContext } from '../application/widget.service';
 
 export interface WidgetAuthenticatedRequest extends Request {
+  tenant?: TenantContextData;
   widgetSession?: WidgetSessionContext;
 }
 
@@ -24,7 +27,7 @@ export function applyWidgetCorsHeaders(res: Response, origin: string | null): vo
 export class WidgetSessionGuard implements CanActivate {
   constructor(
     private readonly config: AppConfigService,
-    private readonly channelsService: ChannelsService,
+    private readonly workspaces: WorkspacesService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -42,10 +45,11 @@ export class WidgetSessionGuard implements CanActivate {
     }
 
     const claims = verifyWidgetSessionToken(token.trim(), this.config.get('JWT_ACCESS_SECRET'));
-    const channel = await this.channelsService.getChannelById(claims.channelId);
-    if (!channel.isActive) {
-      throw new AppError('channel_not_found', 'Channel is inactive');
-    }
+    const { channel, tenant } = await this.workspaces.resolveWidgetChannel(
+      claims.channelToken,
+      claims.channelId,
+    );
+    req.tenant = tenant ?? undefined;
 
     const rawOrigin = req.headers.origin;
     const origin =

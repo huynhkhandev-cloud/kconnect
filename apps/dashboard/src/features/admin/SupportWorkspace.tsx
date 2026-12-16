@@ -13,6 +13,7 @@ import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-qu
 import { useLocale } from 'next-intl';
 import { Headset, LogOut, Timer } from 'lucide-react';
 import { Button, Dialog, ErrorBanner } from '@/components/ui';
+import { connectSupportSocket } from '@/lib/socket/socket.client';
 import { ApiClientError } from '@/lib/http/api.client';
 import { endSupport, extendSupport, type ActiveSupport } from './support.api';
 import { SupportInbox } from './SupportInbox';
@@ -106,6 +107,24 @@ function SupportView({ active, onExtend, onExit }: ViewProps) {
       client.clear();
     };
   }, [client, until, onExit]);
+
+  useEffect(() => {
+    const socket = connectSupportSocket(session.access_token);
+    socket.on('support.inbox_changed', () => {
+      void client.invalidateQueries({
+        queryKey: ['support'],
+        predicate: (query) => String(query.queryKey[1]).startsWith('/tickets'),
+      });
+    });
+    socket.on('session.revoked', () => onExit(true));
+    socket.on('connect_error', (err) => {
+      if (['forbidden', 'unauthenticated', 'token_expired'].includes(err.message)) onExit(true);
+    });
+    return () => {
+      socket.removeAllListeners();
+      socket.disconnect();
+    };
+  }, [client, session.access_token, onExit]);
 
   async function change(operation: 'extend' | 'exit') {
     if (pending) return;

@@ -1,6 +1,7 @@
 import type { UserAvailability } from '@kconnect/shared';
 
 export const DOMAIN_EVENTS = {
+  SUPPORT_SESSION_CHANGED: 'support.session_changed',
   AUDIT_RECORD: 'audit.record',
   USER_SESSIONS_REVOKED: 'user.sessions_revoked',
   USER_INVITED: 'user.invited',

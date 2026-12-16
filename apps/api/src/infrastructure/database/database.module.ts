@@ -42,6 +42,8 @@ const dbLogger = new Logger('DatabaseModule');
             'ticket_activities',
             'audit_logs',
             'contacts',
+            'teams',
+            'team_members',
           ]);
           connection.plugin((schema) => {
             if (scopedCollections.has(schema.get('collection') ?? ''))

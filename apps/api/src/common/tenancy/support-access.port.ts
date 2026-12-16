@@ -16,6 +16,7 @@ export interface SupportRequest extends Request {
 }
 
 export interface SupportAccessPort {
+  validateSocket(user: AuthenticatedUser, ip: string, userAgent: string | null): Promise<void>;
   validate(
     user: AuthenticatedUser,
     request: SupportRequest,

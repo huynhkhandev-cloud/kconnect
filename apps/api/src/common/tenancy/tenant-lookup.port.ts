@@ -1,4 +1,9 @@
-import type { WorkspaceMemberStatus, WorkspaceRole, WorkspaceStatus } from '@kconnect/shared';
+import type {
+  UserAvailability,
+  WorkspaceMemberStatus,
+  WorkspaceRole,
+  WorkspaceStatus,
+} from '@kconnect/shared';
 
 export const TENANT_LOOKUP_PORT = Symbol('TENANT_LOOKUP_PORT');
 
@@ -12,6 +17,13 @@ export interface ResolvedTenantMembership {
 }
 
 export interface TenantLookupPort {
+  hasOnlineMember(workspaceId: string, userIds?: string[]): Promise<boolean>;
+  setMemberAvailability(
+    workspaceId: string,
+    userId: string,
+    next: UserAvailability,
+    expected?: UserAvailability,
+  ): Promise<UserAvailability | null>;
   findActiveMembership(
     workspaceId: string,
     userId: string,

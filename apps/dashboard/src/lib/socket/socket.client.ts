@@ -6,6 +6,15 @@ function resolveSocketBaseUrl(): string {
   return apiBase.replace(/\/api\/v\d+\/?$/, '').replace(/\/+$/, '');
 }
 
+// Support sessions use a separate transport and never start the agent heartbeat.
+export function connectSupportSocket(token: string): Socket {
+  return io(resolveSocketBaseUrl() + '/agent', {
+    auth: { token },
+    forceNew: true,
+    transports: ['websocket', 'polling'],
+  });
+}
+
 let agentSocket: Socket | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 

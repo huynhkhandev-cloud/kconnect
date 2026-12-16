@@ -1,3 +1,5 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
 import { Logger } from '@nestjs/common';
 import { resolveRequestId, type RequestWithId } from '../../../common/logging/logging.config';
 import type { SupportRequest } from '../../../common/tenancy/support-access.port';
@@ -62,6 +64,7 @@ export class SupportSessionService implements SupportAccessPort {
     private readonly auth: AuthService,
     private readonly config: AppConfigService,
     private readonly policy: SupportPolicyService,
+    private readonly events: EventEmitter2,
   ) {}
 
   async start(
@@ -155,6 +158,13 @@ export class SupportSessionService implements SupportAccessPort {
           supportSessionId: previous.id,
           before: summary(previous),
           after: summary(updated),
+          onCommit: async () => {
+            await this.events.emitAsync(DOMAIN_EVENTS.SUPPORT_SESSION_CHANGED, {
+              workspaceId: previous.workspaceId,
+              id: previous.id,
+              version: previous.version,
+            });
+          },
           workspaceId: previous.workspaceId,
         };
       },
@@ -195,8 +205,7 @@ export class SupportSessionService implements SupportAccessPort {
     return { ...summary(session), access_token };
   }
 
-  async validate(user: AuthenticatedUser, request: SupportRequest) {
-    const ip = platformAddress(this.config, request.ip);
+  private async liveSession(user: AuthenticatedUser) {
     const session = user.supportSessionId ? await this.sessions.find(user.supportSessionId) : null;
     if (
       !active(session) ||
@@ -212,6 +221,42 @@ export class SupportSessionService implements SupportAccessPort {
     }
     await this.staff(session, user);
     const workspace = await this.workspace(session.workspaceId);
+    return { session, workspace };
+  }
+
+  async validateSocket(user: AuthenticatedUser, address: string, userAgent: string | null) {
+    const ip = platformAddress(this.config, address);
+    const { session, workspace } = await this.liveSession(user);
+    const approved = this.policy.permits(workspace, session);
+    const details = {
+      mode: session.mode,
+      method: 'CONNECT',
+      resource: '/agent',
+      outcome: approved ? 'success' : 'denied',
+      count: 0,
+    };
+    await this.audit.execute(
+      {
+        actor: { id: user.id, role: session.role, ip, userAgent, requestId: resolveRequestId() },
+        reason: session.reason,
+        action: 'support_sessions.read',
+        targetId: session.id,
+        input: details,
+      },
+      () =>
+        Promise.resolve({
+          before: null,
+          after: details,
+          workspaceId: workspace.id,
+          supportSessionId: session.id,
+        }),
+    );
+    if (!approved) throw new AppError('forbidden', 'Workspace owner approval required');
+  }
+
+  async validate(user: AuthenticatedUser, request: SupportRequest) {
+    const ip = platformAddress(this.config, request.ip);
+    const { session, workspace } = await this.liveSession(user);
     const route = request.route as { path?: string } | undefined;
     const resource = route?.path ?? 'unknown';
     const actor: AdminActor = {

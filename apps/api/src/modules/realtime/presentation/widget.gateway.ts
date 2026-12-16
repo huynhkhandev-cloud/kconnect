@@ -1,4 +1,7 @@
-import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { ResolvedTenantInterceptor } from '../../../common/tenancy/resolved-tenant.interceptor';
+import { TenantContext, type TenantContextData } from '../../../common/tenancy/tenant-context.util';
+import { WorkspacesService } from '../../workspaces';
+import { Inject, Injectable, OnModuleDestroy, UseInterceptors } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -32,6 +35,8 @@ import { SocketRateLimiter } from '../domain/socket-rate-limiter.util';
 import { SocketRealtimeEmitter } from './socket-realtime.emitter';
 
 interface WidgetSocketData {
+  tenant?: TenantContextData;
+  expiresAt: number;
   contactId: string;
   channelId: string;
   visitorId: string;
@@ -67,6 +72,7 @@ function toAckError(err: unknown): RealtimeAck<never> {
 }
 
 @Injectable()
+@UseInterceptors(ResolvedTenantInterceptor)
 @WebSocketGateway({
   namespace: '/widget',
   allowEIO3: false,
@@ -86,6 +92,7 @@ export class WidgetGateway
 
   constructor(
     private readonly config: AppConfigService,
+    private readonly workspaces: WorkspacesService,
     private readonly channelsService: ChannelsService,
     private readonly contactsService: ContactsService,
     private readonly messagesService: MessagesService,
@@ -120,7 +127,13 @@ export class WidgetGateway
       socket.disconnect(true);
       return;
     }
-    await socket.join(contactRoom(data.contactId));
+    await socket.join(contactRoom(data.contactId, data.tenant?.workspaceId));
+    const expiry = setTimeout(
+      () => socket.disconnect(false),
+      Math.max(0, (data.expiresAt ?? 0) - Date.now()),
+    );
+    expiry.unref();
+    socket.once('disconnect', () => clearTimeout(expiry));
   }
 
   handleDisconnect(socket: Socket): void {
@@ -373,10 +386,20 @@ export class WidgetGateway
     }
 
     const claims = verifyWidgetSessionToken(token, this.config.get('JWT_ACCESS_SECRET'));
-    const channel = await this.channelsService.getChannelById(claims.channelId);
-    if (!channel.isActive) {
-      throw new AppError('origin_not_allowed', 'Channel is inactive');
-    }
+    const supplied: unknown = socket.handshake.auth?.channel_token;
+    if (
+      supplied !== undefined &&
+      (typeof supplied !== 'string' ||
+        !supplied.trim() ||
+        (claims.channelToken && claims.channelToken !== supplied))
+    )
+      throw new AppError('unauthenticated', 'Channel token mismatch');
+    const { channel, tenant } = await this.workspaces.resolveWidgetChannel(
+      claims.channelToken ?? supplied,
+      claims.channelId,
+    );
+    if (tenant)
+      await TenantContext.run(tenant, () => this.contactsService.getContactById(claims.contactId));
 
     const origin =
       typeof socket.handshake.headers.origin === 'string'
@@ -387,6 +410,8 @@ export class WidgetGateway
     }
 
     const data: WidgetSocketData = {
+      tenant: tenant ?? undefined,
+      expiresAt: claims.exp * 1000,
       contactId: claims.contactId,
       channelId: claims.channelId,
       visitorId: claims.visitorId,
@@ -396,7 +421,13 @@ export class WidgetGateway
 
   private requireSession(socket: Socket): WidgetSocketData {
     const data = socket.data as Partial<WidgetSocketData>;
-    if (!data.contactId || !data.channelId || !data.visitorId) {
+    if (
+      !data.contactId ||
+      !data.channelId ||
+      !data.visitorId ||
+      !data.expiresAt ||
+      data.expiresAt <= Date.now()
+    ) {
       throw new AppError('unauthenticated', 'Widget socket is not authenticated');
     }
     return data as WidgetSocketData;

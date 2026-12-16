@@ -85,9 +85,9 @@ export type HydratedTeamDocument = HydratedDocument<TeamDocument>;
 export const TeamSchema = SchemaFactory.createForClass(TeamDocument);
 
 TeamSchema.index(
-  { name: 1 },
+  { workspace_id: 1, name: 1 },
   {
-    name: 'uq_teams_name',
+    name: 'uq_ws_teams_name',
     unique: true,
     collation: { locale: 'en', strength: 2 },
     partialFilterExpression: { deleted_at: null },

@@ -20,6 +20,10 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
+import { signAccessToken } from '../../../common/auth/jwt-token.util';
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
+import { WorkspacesService } from '../../workspaces';
+import { REALTIME_EMITTER, type RealtimeEmitterPort } from '../domain/realtime-emitter.port';
 import { signWidgetSessionToken } from '../../../common/auth/widget-session-token.util';
 import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
 import { MAIL_PORT, type MailPort } from '../../../common/mail/mail.port';
@@ -252,6 +256,150 @@ describe('NFR-REL-002, NFR-REL-003 & T1.5.1..T1.5.7 Realtime Socket.IO gateways 
     await app?.close();
     await mongo?.cleanup();
     restoreEnv?.();
+  });
+
+  it('isolates the same owner and visitor on two workspaces and ignores forged workspace selectors', async () => {
+    const owner = await app.get<UserRepository>(USER_REPOSITORY).create({
+      email: 'both@rt.test',
+      fullName: 'Owner',
+      passwordHash: null,
+      role: 'agent',
+      status: 'active',
+    });
+    const origin = 'https://shop.example.com';
+    const live: ClientSocket[] = [];
+    const emitter = app.get<RealtimeEmitterPort>(REALTIME_EMITTER);
+    const fixture = async (slug: string) => {
+      const { workspace } = await app
+        .get(WorkspacesService)
+        .createWorkspaceWithOwner({ name: slug, slug, ownerUserId: owner.id });
+      const token = signAccessToken({
+        userId: owner.id,
+        secret: jwtSecret,
+        sid: slug,
+        role: 'agent',
+        workspaceId: workspace.id,
+        workspaceRole: 'owner',
+        sessionVersion: owner.sessionVersion,
+        ttlSeconds: 120,
+      });
+      const team = await request(app.getHttpServer())
+        .post('/api/v1/teams')
+        .set('Authorization', 'Bearer ' + token)
+        .send({ name: 'Sales' })
+        .expect(201);
+      const teamId = (team.body as ApiSuccess<TeamResponse>).data.id;
+      await request(app.getHttpServer())
+        .post('/api/v1/teams/' + teamId + '/members')
+        .set('Authorization', 'Bearer ' + token)
+        .send({ user_id: owner.id, role: 'member' })
+        .expect(201);
+      const created = await request(app.getHttpServer())
+        .post('/api/v1/channels')
+        .set('Authorization', 'Bearer ' + token)
+        .send({ name: slug, allowed_origins: [origin] })
+        .expect(201);
+      const channel = (created.body as ApiSuccess<ChannelResponse>).data;
+      const session = await request(app.getHttpServer())
+        .post('/api/v1/widget/sessions')
+        .set('Origin', origin)
+        .send({ channel_token: channel.public_token, visitor_id: 'same-browser' })
+        .expect(200);
+      const { session_token, contact } = (
+        session.body as ApiSuccess<{ session_token: string; contact: { id: string } }>
+      ).data;
+      const agent = await connectSocket(baseUrl + '/agent', { auth: { token } });
+      live.push(agent);
+      return { id: workspace.id, agent, channel, session_token, contact, teamId };
+    };
+    try {
+      const a = await fixture('rt-shop-a');
+      const b = await fixture('rt-shop-b');
+      expect(a.contact.id).not.toEqual(b.contact.id);
+      const widget = await connectSocket(baseUrl + '/widget', {
+        auth: { session_token: a.session_token, workspace_id: b.id },
+        extraHeaders: { origin },
+      });
+      live.push(widget);
+      await expect(
+        connectSocket(baseUrl + '/widget', {
+          auth: { session_token: a.session_token, channel_token: b.channel.public_token },
+          extraHeaders: { origin },
+        }),
+      ).rejects.toThrow('unauthenticated');
+      const room = 'ws:' + a.id + ':';
+      for (const name of ['board', 'user:' + owner.id, 'team:' + a.teamId])
+        expect(await emitter.hasConnectedSocketsForRoom('agent', room + name)).toBe(true);
+      expect(
+        await emitter.hasConnectedSocketsForRoom('widget', room + 'contact:' + a.contact.id),
+      ).toBe(true);
+      expect(await emitter.hasConnectedSocketsForRoom('agent', 'board')).toBe(false);
+      expect(await emitter.hasConnectedSocketsForRoom('agent', room + 'team:' + b.teamId)).toBe(
+        false,
+      );
+      expect(
+        await a.agent.timeout(4000).emitWithAck('presence.set', { availability: 'busy' }),
+      ).toMatchObject({ ok: true });
+      const workspaces = app.get(WorkspacesService);
+      expect(await workspaces.hasOnlineMember(a.id)).toBe(false);
+      expect(await workspaces.hasOnlineMember(b.id)).toBe(true);
+      const leaked: unknown[] = [];
+      b.agent.on('ticket.created', (event) => leaked.push(event));
+      b.agent.on('notification.created', (event) => leaked.push(event));
+      const created = waitForEvent<{ ticket_id: string; code: string }>(a.agent, 'ticket.created');
+      const ack = (await widget.timeout(4000).emitWithAck('message.send', {
+        content: 'Shop A',
+        client_message_id: 'a-001',
+      })) as RealtimeAck;
+      expect(ack).toMatchObject({ ok: true });
+      const { ticket_id, code } = await created;
+      expect(await a.agent.timeout(4000).emitWithAck('ticket.join', { ticket_id })).toMatchObject({
+        ok: true,
+      });
+      expect(await b.agent.timeout(4000).emitWithAck('ticket.join', { ticket_id })).toMatchObject({
+        ok: false,
+        error: { code: 'ticket_not_found' },
+      });
+      expect(await emitter.hasConnectedSocketsForRoom('agent', room + 'ticket:' + ticket_id)).toBe(
+        true,
+      );
+      const notification = waitForEvent(a.agent, 'notification.created');
+      TenantContext.run({ workspaceId: a.id, source: 'event' }, () =>
+        app
+          .get(EventEmitter2)
+          .emit('notification.created', { userId: owner.id, notification: { id: 'only-a' } }),
+      );
+      await expect(notification).resolves.toEqual({ notification: { id: 'only-a' } });
+      const reply = waitForEvent(widget, 'message.created');
+      expect(
+        await a.agent.timeout(4000).emitWithAck('message.send', {
+          ticket_id,
+          type: 'text',
+          content: 'Reply A',
+          client_message_id: 'a-002',
+        }),
+      ).toMatchObject({ ok: true });
+      await expect(reply).resolves.toMatchObject({ message: { content: 'Reply A' } });
+      expect(leaked).toEqual([]);
+      const widgetB = await connectSocket(baseUrl + '/widget', {
+        auth: { session_token: b.session_token },
+        extraHeaders: { origin },
+      });
+      live.push(widgetB);
+      const createdB = waitForEvent<{ ticket_id: string; code: string }>(b.agent, 'ticket.created');
+      const ackB: unknown = await widgetB
+        .timeout(4000)
+        .emitWithAck('message.send', { content: 'Shop B', client_message_id: 'a-001' });
+      expect(ackB).toMatchObject({ ok: true });
+      const ticketB = await createdB;
+      expect(ticketB.ticket_id).not.toBe(ticket_id);
+      expect(ticketB.code).toBe(code);
+      expect(
+        await a.agent.timeout(4000).emitWithAck('ticket.join', { ticket_id: ticketB.ticket_id }),
+      ).toMatchObject({ ok: false, error: { code: 'ticket_not_found' } });
+    } finally {
+      for (const client of live) client.close();
+    }
   });
 
   it('rejects expired agent tokens and disallowed widget origins during handshake', async () => {

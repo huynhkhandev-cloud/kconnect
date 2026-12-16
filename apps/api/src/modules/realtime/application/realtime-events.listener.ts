@@ -1,3 +1,4 @@
+import { TenantContext } from '../../../common/tenancy/tenant-context.util';
 import { Inject, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
@@ -19,7 +20,8 @@ import {
   type UserSessionsRevokedEvent,
 } from '../../../common/events/domain-events.constants';
 import {
-  BOARD_ROOM,
+  boardRoom,
+  supportRoom,
   billingRoom,
   contactRoom,
   entitlementRoom,
@@ -74,14 +76,14 @@ export class RealtimeEventsListener {
   @OnEvent(DOMAIN_EVENTS.USER_CAPACITY_CHANGED)
   @OnEvent(DOMAIN_EVENTS.USER_DISABLED)
   handleBoardUpdate(event: { ticketId?: string }): void {
-    this.emitter.emitToAgentRooms([BOARD_ROOM], 'board.updated', {
+    this.emitter.emitToAgentRooms([boardRoom()], 'board.updated', {
       ticket_id: event.ticketId ?? null,
     });
   }
 
   @OnEvent(DOMAIN_EVENTS.TICKET_CREATED)
   handleTicketCreated(event: TicketCreatedEvent): void {
-    const rooms: string[] = [BOARD_ROOM];
+    const rooms: string[] = [boardRoom()];
     if (event.teamId) rooms.push(teamRoom(event.teamId));
     if (event.assigneeId) rooms.push(userRoom(event.assigneeId));
 
@@ -176,6 +178,13 @@ export class RealtimeEventsListener {
 
     this.emitter.emitToAgentRooms(agentRooms, 'message.created', payload);
 
+    // Support sockets only receive an invalidation. Reads still require a live,
+    // audited support session and pass through the private note filter.
+    const workspaceId = TenantContext.get()?.workspaceId;
+    if (workspaceId && !event.isInternal) {
+      this.emitter.emitToAgentRooms([supportRoom(workspaceId)], 'support.inbox_changed', {});
+    }
+
     // FR-TKT-005: Internal notes MUST NEVER be delivered to the widget audience
     if (!event.isInternal) {
       this.emitter.emitToWidgetRooms([contactRoom(event.contactId)], 'message.created', {
@@ -211,7 +220,7 @@ export class RealtimeEventsListener {
   @OnEvent(DOMAIN_EVENTS.USER_PRESENCE_CHANGED)
   async handlePresenceChanged(event: UserPresenceChangedEvent): Promise<void> {
     const memberships = await this.teamLookup.findMembershipsByUserId(event.userId);
-    const rooms = [BOARD_ROOM, ...memberships.map((m) => teamRoom(m.teamId))];
+    const rooms = [boardRoom(), ...memberships.map((m) => teamRoom(m.teamId))];
     this.emitter.emitToAgentRooms(rooms, 'presence.changed', {
       user_id: event.userId,
       availability: event.availability,
@@ -226,7 +235,7 @@ export class RealtimeEventsListener {
 
   @OnEvent(DOMAIN_EVENTS.CONTACT_UPDATED)
   handleContactUpdated(event: ContactUpdatedEvent): void {
-    this.emitter.emitToAgentRooms([BOARD_ROOM], 'contact.updated', {
+    this.emitter.emitToAgentRooms([boardRoom()], 'contact.updated', {
       contact_id: event.contactId,
       changes: event.changes,
     });
@@ -241,7 +250,7 @@ export class RealtimeEventsListener {
 
   @OnEvent(DOMAIN_EVENTS.ROUTING_NO_AGENT_AVAILABLE)
   handleRoutingNoAgentAvailable(event: RoutingNoAgentAvailableEvent): void {
-    this.emitter.emitToAgentRooms([BOARD_ROOM, teamRoom(event.teamId)], 'ticket.queue_changed', {
+    this.emitter.emitToAgentRooms([boardRoom(), teamRoom(event.teamId)], 'ticket.queue_changed', {
       ticket_id: event.ticketId,
       team_id: event.teamId,
       queued_at: event.queuedAt.toISOString(),

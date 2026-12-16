@@ -109,9 +109,9 @@ export const ContactSchema = SchemaFactory.createForClass(ContactDocument);
 
 ContactSchema.index({ visitor_ids: 1 }, { name: 'idx_contacts_visitor_ids' });
 ContactSchema.index(
-  { external_id: 1 },
+  { workspace_id: 1, external_id: 1 },
   {
-    name: 'uq_contacts_external_id',
+    name: 'uq_ws_contacts_external_id',
     unique: true,
     partialFilterExpression: {
       external_id: { $type: 'string' },

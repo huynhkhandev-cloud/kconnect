@@ -8,6 +8,7 @@ import type {
   TransferOwnershipRequest,
   UpdateWorkspaceMemberRequest,
   UpdateWorkspaceRequest,
+  UserAvailability,
   WorkspaceDto,
   WorkspaceInvitationDto,
   WorkspaceMemberDto,
@@ -131,20 +132,42 @@ export class WorkspacesService implements TenantLookupPort {
     private readonly seatLimitChecker?: SeatLimitCheckerPort,
   ) {}
 
+  async resolveWidgetChannel(publicToken: string | undefined, signedChannelId?: string) {
+    const channel = await PlatformScope.run('Resolve widget by channel token', async () => {
+      // A pre-rollout session can recover its public token from its signed channel id.
+      const token =
+        publicToken ??
+        (signedChannelId
+          ? (await this.channels.findById(signedChannelId))?.publicToken
+          : undefined);
+      return token ? this.channels.findActiveByPublicToken(token) : null;
+    });
+    if (!channel || (signedChannelId && channel.id !== signedChannelId)) {
+      if (signedChannelId)
+        throw new AppError('unauthenticated', 'Widget session does not match this channel');
+      throw new AppError('channel_not_found', 'Channel not found or inactive');
+    }
+    return { channel, tenant: await this.widgetTenant(channel.workspaceId) };
+  }
+
   async resolveWidgetWorkspace(channelId: string) {
     const channel = await PlatformScope.run('Resolve signed widget channel', () =>
       this.channels.findById(channelId),
     );
     if (!channel?.isActive) throw new AppError('not_found', 'Channel not found');
-    if (!channel.workspaceId) {
+    return this.widgetTenant(channel.workspaceId);
+  }
+
+  private async widgetTenant(workspaceId?: string) {
+    if (!workspaceId) {
       if (this.config.get('FEATURE_MULTI_TENANT'))
         throw new AppError('not_found', 'Channel not found');
       return null;
     }
-    const status = await this.findWorkspaceStatus(channel.workspaceId);
+    const status = await this.findWorkspaceStatus(workspaceId);
     if (!status || status === 'deleted' || status === 'suspended')
       throw new AppError('not_found', 'Channel not found');
-    return { workspaceId: channel.workspaceId, workspaceStatus: status, source: 'widget' as const };
+    return { workspaceId, workspaceStatus: status, source: 'widget' as const };
   }
 
   async forEachJobWorkspace(reason: string, work: (workspaceId: string) => Promise<void>) {
@@ -165,6 +188,38 @@ export class WorkspacesService implements TenantLookupPort {
   }
 
   // ---- TenantLookupPort implementation ----
+
+  async hasOnlineMember(workspaceId: string, userIds?: string[]) {
+    const team = userIds ? new Set(userIds) : null;
+    const members = await this.repo.listMembersByWorkspace(workspaceId);
+    const online = members.filter(
+      (member) =>
+        member.status === 'active' &&
+        member.availability === 'online' &&
+        (!team || team.has(member.userId)),
+    );
+    if (!online.length) return false;
+    const users = await this.users.findByIds(online.map((member) => member.userId));
+    return users.some((user) => user.status === 'active');
+  }
+
+  async setMemberAvailability(
+    workspaceId: string,
+    userId: string,
+    next: UserAvailability,
+    expected?: UserAvailability,
+  ) {
+    const member = await this.repo.findMemberByWorkspaceAndUser(workspaceId, userId);
+    if (
+      !member ||
+      member.status !== 'active' ||
+      member.availability === next ||
+      (expected && member.availability !== expected)
+    )
+      return null;
+    const updated = await this.repo.updateMember(workspaceId, member.id, { availability: next });
+    return updated ? member.availability : null;
+  }
 
   async findActiveMembership(
     workspaceId: string,

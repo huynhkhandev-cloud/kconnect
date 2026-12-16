@@ -1,7 +1,9 @@
+import { OnEvent } from '@nestjs/event-emitter';
+import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
+import { supportSessionRoom } from '../domain/rooms.util';
 import { Injectable } from '@nestjs/common';
 import type { Namespace } from 'socket.io';
 import type { RealtimeEmitterPort } from '../domain/realtime-emitter.port';
-import { userRoom } from '../domain/rooms.util';
 
 @Injectable()
 export class SocketRealtimeEmitter implements RealtimeEmitterPort {
@@ -32,14 +34,28 @@ export class SocketRealtimeEmitter implements RealtimeEmitterPort {
     this.widgetNamespace.to(uniqueRooms).emit(event, payload);
   }
 
+  @OnEvent(DOMAIN_EVENTS.SUPPORT_SESSION_CHANGED)
+  revokeSupportSession({
+    workspaceId,
+    id,
+    version,
+  }: {
+    workspaceId: string;
+    id: string;
+    version: number;
+  }) {
+    this.agentNamespace?.in(supportSessionRoom(workspaceId, id, version)).disconnectSockets(false);
+  }
+
   async revokeUserSockets(userId: string, reason: string): Promise<void> {
     if (!this.agentNamespace) {
       return;
     }
-    const room = userRoom(userId);
-    const sockets = await this.agentNamespace.in(room).fetchSockets();
-    this.agentNamespace.to(room).emit('session.revoked', { reason });
+    // Account-wide revocation must also reach other workspaces and support sessions.
+    const sockets = await this.agentNamespace.fetchSockets();
     for (const sock of sockets) {
+      if ((sock.data as { userId?: string }).userId !== userId) continue;
+      sock.emit('session.revoked', { reason });
       sock.disconnect(false);
     }
   }
