@@ -9,6 +9,7 @@ import { runMigrations } from './migrations.util';
 
 type ExplainNode = {
   stage?: string;
+  queryPlan?: ExplainNode;
   inputStage?: ExplainNode;
   inputStages?: ExplainNode[];
 };
@@ -16,6 +17,7 @@ type ExplainNode = {
 function collectPlanStages(node: ExplainNode | undefined): string[] {
   if (!node) return [];
   const stages: string[] = [];
+  if (node.queryPlan) return collectPlanStages(node.queryPlan);
   if (node.stage) stages.push(node.stage);
   if (node.inputStage) stages.push(...collectPlanStages(node.inputStage));
   if (Array.isArray(node.inputStages)) {
@@ -31,7 +33,7 @@ async function assertIndexedQuery(
   collectionName: string,
   filter: Record<string, unknown>,
   sort?: Record<string, 1 | -1>,
-): Promise<void> {
+): Promise<string[]> {
   const cursor = db.collection(collectionName).find(filter);
   if (sort) cursor.sort(sort);
   const explain = (await cursor.explain('queryPlanner')) as {
@@ -46,6 +48,7 @@ async function assertIndexedQuery(
     stages,
   });
   expect(stages).not.toContain('COLLSCAN');
+  return stages;
 }
 
 describe('S5.5 / T5.5.3 Hot Query Index Verification (zero COLLSCAN across migrations)', () => {
@@ -76,6 +79,7 @@ describe('S5.5 / T5.5.3 Hot Query Index Verification (zero COLLSCAN across migra
     const categoryId = new Types.ObjectId();
 
     await db.collection('tickets').insertOne({
+      workspace_id: workspaceId,
       code: 'KC-000001',
       status: 'open',
       team_id: teamId,
@@ -123,6 +127,20 @@ describe('S5.5 / T5.5.3 Hot Query Index Verification (zero COLLSCAN across migra
       deleted_at: null,
       position: 1,
     });
+
+    const ticketIndexes = await db.collection('tickets').indexes();
+    expect(ticketIndexes).toContainEqual(
+      expect.objectContaining({
+        key: { workspace_id: 1, deleted_at: 1, last_message_at: -1, _id: -1 },
+      }),
+    );
+    const inboxStages = await assertIndexedQuery(
+      db,
+      'tickets',
+      { workspace_id: workspaceId, deleted_at: null },
+      { last_message_at: -1, _id: -1 },
+    );
+    expect(inboxStages).not.toContain('SORT');
 
     // 1. Inbox team queue / status filter
     await assertIndexedQuery(

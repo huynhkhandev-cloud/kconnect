@@ -216,6 +216,10 @@ TicketSchema.index(
   { name: 'idx_tickets_team_id_status_last_message_at' },
 );
 TicketSchema.index(
+  { workspace_id: 1, deleted_at: 1, last_message_at: -1, _id: -1 },
+  { name: 'idx_ws_tickets_inbox_last_message' },
+);
+TicketSchema.index(
   { deleted_at: 1, last_message_at: -1, _id: -1 },
   { name: 'idx_tickets_deleted_at_last_message_at' },
 );
