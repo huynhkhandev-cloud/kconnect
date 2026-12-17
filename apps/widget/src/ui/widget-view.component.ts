@@ -415,7 +415,16 @@ export class WidgetViewComponent {
     for (const msg of state.messages) {
       const row = doc.createElement('div');
       const isMine = msg.sender_type === 'contact';
+      const isBot = msg.sender_type === 'bot';
       row.className = `kc-msg-row ${isMine ? 'kc-mine' : 'kc-theirs'}`;
+
+      if (isBot) {
+        const aiLabel = doc.createElement('div');
+        aiLabel.className = 'kc-meta kc-ai-label';
+        aiLabel.setAttribute('data-testid', 'kc-ai-label');
+        aiLabel.textContent = state.locale === 'vi' ? 'Trợ lý AI' : 'AI assistant';
+        row.appendChild(aiLabel);
+      }
 
       const bubble = doc.createElement('div');
       bubble.className = 'kc-bubble';

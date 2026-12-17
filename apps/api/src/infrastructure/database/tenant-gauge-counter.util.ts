@@ -52,8 +52,9 @@ const GAUGE_SPECS: Record<string, GaugeCollectionSpec> = {
     baseFilter: { type: { $in: ['facebook', 'zalo'] }, is_active: true, deleted_at: null },
   },
   ai_knowledge_docs: {
-    collection: 'kb_articles',
-    baseFilter: { deleted_at: null },
+    collection: 'knowledge_documents',
+    baseFilter: {},
+    alwaysStrictWorkspace: true,
   },
 };
 

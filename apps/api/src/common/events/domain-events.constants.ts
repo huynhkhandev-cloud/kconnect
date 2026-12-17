@@ -42,6 +42,10 @@ export const DOMAIN_EVENTS = {
   INVOICE_PAID: 'invoice.paid',
   INVOICE_OVERDUE: 'invoice.overdue',
   ENTITLEMENTS_CHANGED: 'entitlements.changed',
+  AI_ANSWER_SENT: 'ai.answer.sent',
+  AI_ANSWER_SUGGESTED: 'ai.answer.suggested',
+  AI_HANDOFF_REQUESTED: 'ai.handoff.requested',
+  AI_KNOWLEDGE_SYNC_FAILED: 'ai.knowledge.sync_failed',
 } as const;
 
 export const MAX_AUTOMATION_DEPTH = 5;
@@ -279,4 +283,21 @@ export interface SubscriptionLifecycleEvent {
   planCode: string;
   status: string;
   reason?: string;
+}
+
+export interface AiAnswerEventPayload {
+  workspaceId: string;
+  ticketId: string;
+  messageId: string;
+  outcome: 'sent' | 'suggested' | 'handoff' | 'blocked';
+  hubAuditId: string | null;
+  credits: number;
+  reason?: string | null;
+}
+
+export interface AiKnowledgeSyncFailedEvent {
+  workspaceId: string;
+  documentId: string;
+  title: string;
+  error: string;
 }

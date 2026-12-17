@@ -104,6 +104,11 @@ export const envSchema = z
     LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),
     LLM_MAX_CALLS_PER_MIN: z.coerce.number().int().min(1).max(1000).default(30),
     LLM_MAX_CALLS_PER_DAY: z.coerce.number().int().min(1).max(100_000).default(5000),
+    CONTEXT_HUB_BASE_URL: z.string().url().default('https://context-hub.letridev.cloud'),
+    CONTEXT_HUB_ALLOWED_HOSTS: z.string().default('context-hub.letridev.cloud'),
+    CONTEXT_HUB_QUERY_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
+    CONTEXT_HUB_INGEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(30_000),
+    CONTEXT_HUB_PROVISIONING_TOKEN: optionalNonEmptyString,
     ENABLE_SCHEDULED_JOBS: booleanFromEnvSchema.default(true),
     TRUST_PROXY: booleanFromEnvSchema.default(false),
   })

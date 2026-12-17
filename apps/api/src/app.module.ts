@@ -25,6 +25,7 @@ import { MailModule } from './infrastructure/mail/mail.module';
 import { OutboxModule } from './infrastructure/outbox/outbox.module';
 import { StorageModule } from './infrastructure/storage/storage.module';
 import { AiClassificationModule } from './modules/ai-classification';
+import { AiKnowledgeModule } from './modules/ai-knowledge';
 import { AuditModule } from './modules/audit';
 import { AuthModule } from './modules/auth';
 import { AutomationModule } from './modules/automation';
@@ -84,6 +85,7 @@ import { WorkspacesModule } from './modules/workspaces';
     ReportsModule,
     PrivacyModule,
     AiClassificationModule,
+    AiKnowledgeModule,
     KbModule,
     IntegrationsModule,
     AuthModule,

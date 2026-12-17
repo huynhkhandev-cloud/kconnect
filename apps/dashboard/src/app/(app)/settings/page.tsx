@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import {
   AlarmClock,
   BookOpen,
+  Bot,
   Clock,
   CreditCard,
   FolderTree,
@@ -73,6 +74,14 @@ const SETTINGS_CARDS = [
     description:
       'Create event-driven workflows, enable templates, test dry runs, and review execution logs.',
     icon: Zap,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/ai-knowledge',
+    title: 'AI Knowledge & Auto-Reply',
+    description:
+      'Connect Context Hub, sync policies/FAQs with Secret Guard, configure grounded auto-reply and inspect answer logs.',
+    icon: Bot,
     permission: 'settings:write' as const,
   },
   {

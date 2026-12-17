@@ -90,7 +90,7 @@ export const policyContent: Record<SupportedLocale, Record<PolicySlug, Section[]
       },
       {
         heading: 'Access and recipients',
-        text: 'Messaging channels and email providers receive the data needed to deliver messages. Banks and SePay process transfer details to match invoices. When KConnect support staff access a workspace, the system logs their reason and actions for the owner to review.',
+        text: 'Messaging channels and email providers receive the data needed to deliver messages. Banks and SePay process transfer details to match invoices. When AI Knowledge & Auto-Reply is enabled, Trizy Context Hub acts as our AI retrieval sub-processor; customer emails, phone numbers, and card numbers are redacted before queries are sent. When KConnect support staff access a workspace, the system logs their reason and actions for the owner to review.',
       },
       {
         heading: 'Retention and data requests',

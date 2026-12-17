@@ -39,6 +39,7 @@ import {
   Skeleton,
   useToastContext,
 } from '@/components/ui';
+import { suggestTicketAiReply } from '@/features/ai-knowledge/api/ai-knowledge.api';
 import { useAuthStore } from '@/features/auth/store/auth.store';
 import { listKbArticles } from '@/features/kb/api/kb.api';
 import { ApiClientError } from '@/lib/http/api.client';
@@ -304,6 +305,38 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
     queryKey: ['ticket-activities', selectedTicketId],
     queryFn: () => listTicketActivities(selectedTicketId!),
     enabled: Boolean(selectedTicketId),
+  });
+
+  const [aiDraft, setAiDraft] = useState<{
+    ticketId: string;
+    draft: string;
+    citations: Array<{ document_id: string; title: string }>;
+  } | null>(null);
+
+  const suggestAiReplyMutation = useMutation({
+    mutationFn: (ticketId: string) => suggestTicketAiReply(ticketId),
+    onSuccess: (res) => {
+      if (res.draft) {
+        setAiDraft({
+          ticketId: res.ticket_id,
+          draft: res.draft,
+          citations: res.citations,
+        });
+      } else {
+        pushToast({
+          tone: 'warning',
+          title: 'No grounded AI reply available',
+          description: res.handoff_reason ?? 'Insufficient knowledge hits for this ticket.',
+        });
+      }
+    },
+    onError: (err) => {
+      pushToast({
+        tone: 'danger',
+        title: 'AI Suggest failed',
+        description: err instanceof Error ? err.message : 'Check AI Knowledge settings & plan',
+      });
+    },
   });
 
   const applySuggestionMutation = useMutation({
@@ -1355,6 +1388,49 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                 </div>
               )}
 
+              {aiDraft && aiDraft.ticketId === activeTicket.id && (
+                <div
+                  role="region"
+                  aria-label="AI suggested reply"
+                  className="rounded-[var(--radius-md)] border border-[var(--color-accent)] bg-[var(--color-accent-soft)]/40 p-3 space-y-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--color-accent-ink)]">
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      AI Suggested Reply
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => {
+                          setComposerMode('text');
+                          setComposerText(aiDraft.draft);
+                          setAiDraft(null);
+                          composerRef.current?.focus();
+                        }}
+                      >
+                        Insert Draft
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setAiDraft(null)}>
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="whitespace-pre-wrap text-[var(--color-ink)]">{aiDraft.draft}</p>
+                  {aiDraft.citations.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 text-[11px] text-[var(--color-ink-muted)]">
+                      <span>Sources:</span>
+                      {aiDraft.citations.map((c) => (
+                        <Badge key={c.document_id} tone="info">
+                          {c.title}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-end gap-2">
                 <input
                   ref={fileInputRef}
@@ -1380,6 +1456,15 @@ export function InboxWorkbench({ initialTicketId = null }: InboxWorkbenchProps) 
                   onClick={() => setKbPickerOpen((v) => !v)}
                 >
                   <BookOpen className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Suggest AI reply"
+                  isLoading={suggestAiReplyMutation.isPending}
+                  onClick={() => suggestAiReplyMutation.mutate(activeTicket.id)}
+                >
+                  <Sparkles className="h-4 w-4" />
                 </Button>
                 <textarea
                   ref={composerRef}

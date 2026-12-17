@@ -176,3 +176,23 @@ groups:
         annotations:
           summary: 'No successful quota rollover metric for 15 minutes'
           runbook: 'ops/saas-runbook.md'
+
+  - name: kconnect-ai-knowledge
+    rules:
+      - alert: KConnectAiHubCircuitOpen
+        expr: sum(increase(kconnect_ai_hub_errors_total[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Context Hub upstream error spike / circuit breaker trips'
+          runbook: 'ops/ai-knowledge-runbook.md'
+
+      - alert: KConnectAiSyncFailureSpike
+        expr: sum(increase(kconnect_ai_sync_failures_total[15m])) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Knowledge document sync failures exceeding threshold'
+          runbook: 'ops/ai-knowledge-runbook.md'
