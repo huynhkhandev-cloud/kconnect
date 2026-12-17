@@ -109,6 +109,8 @@ export const envSchema = z
     CONTEXT_HUB_QUERY_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
     CONTEXT_HUB_INGEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(30_000),
     CONTEXT_HUB_PROVISIONING_TOKEN: optionalNonEmptyString,
+    FEATURE_PERSONAL_CHANNELS: booleanFromEnvSchema.default(false),
+    PERSONAL_CHANNELS_KILL_SWITCH: booleanFromEnvSchema.default(false),
     ENABLE_SCHEDULED_JOBS: booleanFromEnvSchema.default(true),
     TRUST_PROXY: booleanFromEnvSchema.default(false),
   })

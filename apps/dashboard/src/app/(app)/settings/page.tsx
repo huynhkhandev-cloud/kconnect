@@ -31,6 +31,14 @@ const SETTINGS_CARDS = [
     permission: 'settings:write' as const,
   },
   {
+    href: '/settings/social-channels',
+    title: 'Social Accounts, ZNS & Windows',
+    description:
+      'Connect Facebook Pages, Zalo OA, ZNS templates, outbound delivery retries, and optional personal channel add-ons.',
+    icon: MessageSquareCode,
+    permission: 'settings:write' as const,
+  },
+  {
     href: '/settings/channels',
     title: 'Channels (Web, Zalo, Messenger)',
     description:

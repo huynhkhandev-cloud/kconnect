@@ -48,8 +48,17 @@ const GAUGE_SPECS: Record<string, GaugeCollectionSpec> = {
     sumFieldBytesToMb: 'size_bytes',
   },
   social_channel_accounts: {
-    collection: 'channels',
-    baseFilter: { type: { $in: ['facebook', 'zalo'] }, is_active: true, deleted_at: null },
+    collection: 'channel_accounts',
+    baseFilter: { kind: { $in: ['facebook_page', 'zalo_oa'] }, status: { $ne: 'disconnected' } },
+    alwaysStrictWorkspace: true,
+  },
+  personal_channel_accounts: {
+    collection: 'channel_accounts',
+    baseFilter: {
+      kind: { $in: ['zalo_personal', 'facebook_personal'] },
+      status: { $ne: 'disconnected' },
+    },
+    alwaysStrictWorkspace: true,
   },
   ai_knowledge_docs: {
     collection: 'knowledge_documents',
