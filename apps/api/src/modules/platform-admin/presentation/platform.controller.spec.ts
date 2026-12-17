@@ -25,6 +25,7 @@ import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
 import { verifyAccessToken } from '../../../common/auth/jwt-token.util';
 import { encryptSecret } from '../../../common/security/encryption.util';
+import { MetricsService } from '../../../common/observability/metrics.service';
 import { MAIL_PORT } from '../../../common/mail/mail.port';
 import {
   AuthService,
@@ -1114,6 +1115,9 @@ describe('Platform roles, audited SePay queue and step-up', () => {
       .mockRejectedValueOnce(new Error('temporary failure'));
     await worker.runOnce(due);
     expect(deletion).toHaveBeenCalled();
+    expect(app.get(MetricsService).renderPrometheus(true)).toContain(
+      'kconnect_billing_events_total{event="purge_failure"} 1',
+    );
     deletion.mockRestore();
     expect(await workspaces.findOne({ _id: workspace_id })).toBeTruthy();
     await Promise.all([worker.runOnce(due), worker.runOnce(due)]);

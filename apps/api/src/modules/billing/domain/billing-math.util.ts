@@ -194,6 +194,8 @@ export function timingSafeStringEqual(a: string, b: string): boolean {
 export function verifySepayWebhookAuth(params: {
   authHeader: string | undefined;
   expectedApiKey: string | undefined;
+  previousApiKey?: string;
+  previousKeyExpiresAt?: string;
   signatureHeader?: string | undefined;
   timestampHeader?: string | undefined;
   hmacSecret?: string | undefined;
@@ -209,7 +211,14 @@ export function verifySepayWebhookAuth(params: {
     return { ok: false, reason: 'missing_apikey_header' };
   }
   const providedKey = header.slice(7).trim();
-  if (!timingSafeStringEqual(providedKey, params.expectedApiKey)) {
+  const nowMs = params.nowMs ?? Date.now();
+  const currentMatches = timingSafeStringEqual(providedKey, params.expectedApiKey);
+  const previousMatches =
+    params.previousApiKey &&
+    params.previousKeyExpiresAt &&
+    nowMs < Date.parse(params.previousKeyExpiresAt) &&
+    timingSafeStringEqual(providedKey, params.previousApiKey);
+  if (!currentMatches && !previousMatches) {
     return { ok: false, reason: 'invalid_apikey' };
   }
 
@@ -224,7 +233,6 @@ export function verifySepayWebhookAuth(params: {
       return { ok: false, reason: 'invalid_hmac_timestamp' };
     }
     const tsMs = tsNum > 1e12 ? tsNum : tsNum * 1000;
-    const nowMs = params.nowMs ?? Date.now();
     if (Math.abs(nowMs - tsMs) > WEBHOOK_REPLAY_WINDOW_MS) {
       return { ok: false, reason: 'replayed_timestamp' };
     }

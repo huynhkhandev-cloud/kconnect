@@ -110,6 +110,29 @@ describe('S6.7 & S6.8 billing-math.util golden pure domain tests', () => {
       }).ok,
     ).toBe(true);
 
+    const rotating = {
+      expectedApiKey: randomBytes(24).toString('hex'),
+      previousApiKey: apiKey,
+      previousKeyExpiresAt: new Date(nowSec * 1000 + 1000).toISOString(),
+      authHeader: 'Apikey ' + apiKey,
+      timestampHeader: String(nowSec),
+      signatureHeader: validSig,
+      hmacSecret,
+      rawBody,
+      nowMs: nowSec * 1000,
+    };
+    expect(verifySepayWebhookAuth(rotating).ok).toBe(true);
+    expect(verifySepayWebhookAuth({ ...rotating, signatureHeader: 'bad' }).ok).toBe(false);
+    expect(verifySepayWebhookAuth({ ...rotating, previousKeyExpiresAt: undefined }).ok).toBe(false);
+    expect(verifySepayWebhookAuth({ ...rotating, nowMs: rotating.nowMs + 1000 }).ok).toBe(false);
+    expect(
+      verifySepayWebhookAuth({
+        ...rotating,
+        authHeader: 'Apikey ' + rotating.expectedApiKey,
+        nowMs: rotating.nowMs + 1000,
+      }).ok,
+    ).toBe(true);
+
     // Wrong API key
     expect(
       verifySepayWebhookAuth({

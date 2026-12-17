@@ -1,3 +1,4 @@
+import { MetricsService } from '../../../common/observability/metrics.service';
 import {
   Inject,
   Injectable,
@@ -45,6 +46,7 @@ export class PeriodRolloverJob implements OnModuleInit, OnModuleDestroy {
   private reconcileTimer: NodeJS.Timeout | null = null;
 
   constructor(
+    private readonly metrics: MetricsService,
     @Inject(BILLING_CATALOG_REPOSITORY)
     private readonly catalogRepo: BillingCatalogRepository,
     @Inject(USAGE_BUCKET_REPOSITORY)
@@ -57,16 +59,22 @@ export class PeriodRolloverJob implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.get('NODE_ENV') === 'test') {
+    if (this.config.get('NODE_ENV') === 'test' || !this.config.get('ENABLE_SCHEDULED_JOBS')) {
       return;
     }
     this.rolloverTimer = setInterval(() => {
-      void this.runPeriodRollover(new Date());
+      void this.runPeriodRollover().catch((error: unknown) => {
+        this.metrics.recordBillingEvent('quota_failure');
+        this.logger.error('Quota rollover failed', error);
+      });
     }, ROLLOVER_INTERVAL_MS);
     this.rolloverTimer.unref();
 
     this.reconcileTimer = setInterval(() => {
-      void this.runUsageReconciliation(new Date());
+      void this.runUsageReconciliation().catch((error: unknown) => {
+        this.metrics.recordBillingEvent('quota_failure');
+        this.logger.error('Usage reconciliation failed', error);
+      });
     }, RECONCILE_INTERVAL_MS);
     this.reconcileTimer.unref();
   }
@@ -166,6 +174,7 @@ export class PeriodRolloverJob implements OnModuleInit, OnModuleDestroy {
             }
           }
 
+          this.metrics.recordQuotaRollover();
           return {
             subscriptionsScanned: subscriptions.length,
             bucketsEnsured,
@@ -198,6 +207,7 @@ export class PeriodRolloverJob implements OnModuleInit, OnModuleDestroy {
         async () => {
           const drifts = await this.bucketRepo.reconcileDrift(now);
           if (drifts.length > 0) {
+            this.metrics.recordBillingEvent('quota_drift');
             this.logger.warn(
               { driftCount: drifts.length, sample: drifts.slice(0, 5) },
               'Billing usage bucket drift detected against usage_events ledger',

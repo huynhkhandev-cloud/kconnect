@@ -1,3 +1,4 @@
+import { MetricsService } from '../../../common/observability/metrics.service';
 import { randomUUID } from 'node:crypto';
 import {
   Inject,
@@ -105,6 +106,7 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
   private simulateApplyFailureOnce = false;
 
   constructor(
+    private readonly metrics: MetricsService,
     @Inject(INVOICING_REPOSITORY)
     private readonly invoicingRepo: InvoicingRepository,
     @Inject(WORKSPACE_REPOSITORY)
@@ -152,10 +154,12 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
     this.lifecycleTimer = setInterval(() => {
       if (this.config.get('SEPAY_ENABLED')) {
         void this.runDailyReport().catch((err: unknown) => {
+          this.metrics.recordBillingEvent('daily_report_failure');
           this.logger.error({ err }, 'Daily SePay report failed');
         });
       }
       void this.subscriptionBilling.runBillingLifecycleTick(new Date()).catch((err: unknown) => {
+        this.metrics.recordBillingEvent('lifecycle_failure');
         this.logger.error({ err }, 'Billing lifecycle job failed');
       });
     }, LIFECYCLE_INTERVAL_MS);
@@ -187,6 +191,7 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
           { clientIp: input.clientIp },
           'SePay webhook rejected: IP not in allowlist',
         );
+        this.metrics.recordBillingEvent('webhook_unauthorized');
         throw new AppError('unauthenticated', 'Unauthorized webhook source IP');
       }
     }
@@ -195,12 +200,15 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
     const authResult = verifySepayWebhookAuth({
       authHeader: input.authHeader,
       expectedApiKey: this.config.get('SEPAY_WEBHOOK_API_KEY'),
+      previousApiKey: this.config.get('SEPAY_PREVIOUS_WEBHOOK_API_KEY'),
+      previousKeyExpiresAt: this.config.get('SEPAY_PREVIOUS_KEY_EXPIRES_AT'),
       signatureHeader: input.signatureHeader,
       timestampHeader: input.timestampHeader,
       hmacSecret: this.config.get('SEPAY_WEBHOOK_SECRET'),
       rawBody: input.rawBody,
     });
     if (!authResult.ok) {
+      this.metrics.recordBillingEvent('webhook_unauthorized');
       // Never log raw body or secrets on auth failure (docs/19 §5.1)
       this.logger.warn({ reason: authResult.reason }, 'SePay webhook authentication failed');
       throw new AppError('unauthenticated', 'Invalid SePay webhook credentials');
@@ -481,13 +489,17 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
    * PaymentReconcileJob (T-PAY-08): finds any `paid` invoices where subscription activation
    * was interrupted (`applied_to_subscription_at === null`) and finishes applying them idempotently.
    */
-  async reconcilePendingPaidInvoices(): Promise<{ scanned: number; recovered: number }> {
+  async reconcilePendingPaidInvoices(): Promise<{
+    scanned: number;
+    recovered: number;
+    skipped?: 'locked';
+  }> {
     const lockOwner = randomUUID();
     const acquired = this.jobLock
       ? await this.jobLock.acquire('billing:payment_reconcile', lockOwner, 60_000)
       : true;
     if (!acquired) {
-      return { scanned: 0, recovered: 0 };
+      return { scanned: 0, recovered: 0, skipped: 'locked' };
     }
 
     try {
@@ -497,8 +509,10 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
           const stale = await this.invoicingRepo.countStaleUnmatched(
             new Date(Date.now() - HOUR_MS),
           );
-          if (stale)
+          if (stale) {
+            this.metrics.recordBillingEvent('stale_unmatched_scan');
             this.logger.warn({ count: stale }, 'SePay transfers unmatched for over an hour');
+          }
           const received = await this.invoicingRepo.listTransactions({
             status: 'received',
             limit: 50,
@@ -511,6 +525,7 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
             if (settlement) await this.completeSettlement(settlement);
           }
           const pending = await this.invoicingRepo.listPaidUnappliedInvoices(50);
+          if (pending.length) this.metrics.recordBillingEvent('paid_unapplied_scan');
           let recovered = 0;
           for (const inv of pending) {
             const res = await this.subscriptionBilling.applySubscriptionPayment(inv.id);
@@ -532,6 +547,9 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
           return { scanned: pending.length, recovered };
         },
       );
+    } catch (error) {
+      this.metrics.recordBillingEvent('payment_reconcile_failure');
+      throw error;
     } finally {
       if (this.jobLock) {
         await this.jobLock.release('billing:payment_reconcile', lockOwner);
@@ -543,11 +561,14 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
    * SepayPollerJob (T-PAY-09, docs/19 §6): pulls recent transactions over `[lastCursor - 1h, now]`
    * and feeds each through the identical idempotent pipeline (`source: 'poller'`).
    */
-  async pollSepayTransactions(
-    now: Date = new Date(),
-  ): Promise<{ fetched: number; newlyIngested: number; duplicates: number }> {
+  async pollSepayTransactions(now: Date = new Date()): Promise<{
+    fetched: number;
+    newlyIngested: number;
+    duplicates: number;
+    skipped?: 'locked' | 'unavailable';
+  }> {
     if (!this.sepayApiClient) {
-      return { fetched: 0, newlyIngested: 0, duplicates: 0 };
+      return { fetched: 0, newlyIngested: 0, duplicates: 0, skipped: 'unavailable' };
     }
 
     const lockOwner = randomUUID();
@@ -555,7 +576,7 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
       ? await this.jobLock.acquire('billing:sepay_poller', lockOwner, 90_000, now)
       : true;
     if (!acquired) {
-      return { fetched: 0, newlyIngested: 0, duplicates: 0 };
+      return { fetched: 0, newlyIngested: 0, duplicates: 0, skipped: 'locked' };
     }
 
     try {
@@ -575,7 +596,10 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
         for (const row of rows) {
           const res = await this.processTransaction(row, 'poller', true);
           if (res.duplicate) duplicates++;
-          else newlyIngested++;
+          else {
+            newlyIngested++;
+            this.metrics.recordBillingEvent('poll_recovered');
+          }
         }
       }
       await this.invoicingRepo.savePollCursor(now);
@@ -587,6 +611,9 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
       }
 
       return { fetched: newlyIngested + duplicates, newlyIngested, duplicates };
+    } catch (error) {
+      this.metrics.recordBillingEvent('poll_failure');
+      throw error;
     } finally {
       if (this.jobLock) {
         await this.jobLock.release('billing:sepay_poller', lockOwner);
@@ -603,8 +630,12 @@ export class SepayPaymentService implements OnModuleInit, OnModuleDestroy {
         new Date(now.getTime() - 24 * HOUR_MS),
       );
       if (await this.invoicingRepo.saveDailyReport(report)) {
-        if (report.discrepancy_vnd) this.logger.error(report, 'SePay bank reconciliation mismatch');
-        else this.logger.log(report, 'SePay daily reconciliation complete');
+        if (report.discrepancy_vnd) {
+          this.metrics.recordBillingEvent('daily_mismatch');
+          this.logger.error(report, 'SePay bank reconciliation mismatch');
+        } else {
+          this.logger.log(report, 'SePay daily reconciliation complete');
+        }
       }
     } finally {
       await this.jobLock?.release(key, owner);

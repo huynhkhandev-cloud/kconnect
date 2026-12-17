@@ -33,7 +33,11 @@ mongodump --uri="${MONGODB_URI}" --db="${MONGODB_DB_NAME}" --archive --gzip \
     -out "${OUT_FILE}"
 
 chmod 600 "${OUT_FILE}"
-shasum -a 256 "${OUT_FILE}" > "${OUT_FILE}.sha256"
+if command -v sha256sum >/dev/null; then
+  sha256sum "${OUT_FILE}" > "${OUT_FILE}.sha256"
+else
+  shasum -a 256 "${OUT_FILE}" > "${OUT_FILE}.sha256"
+fi
 
 if [[ -n "${BACKUP_OFFSITE_CMD:-}" ]]; then
   echo "[backup-mongodb] Shipping encrypted archive off-site..."

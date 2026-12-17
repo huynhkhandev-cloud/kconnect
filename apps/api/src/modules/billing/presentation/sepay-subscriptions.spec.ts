@@ -14,6 +14,7 @@ import {
 import { AppModule } from '../../../app.module';
 import { configureApplication } from '../../../bootstrap.util';
 import { DOMAIN_EVENTS } from '../../../common/events/domain-events.constants';
+import { MetricsService } from '../../../common/observability/metrics.service';
 import { MAIL_PORT } from '../../../common/mail/mail.port';
 import { AuthService } from '../../auth';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
@@ -127,7 +128,9 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
     return { user, workspace, token: issued.accessToken };
   }
 
+  const scrapeToken = randomBytes(32).toString('hex');
   beforeAll(async () => {
+    process.env.METRICS_BEARER_TOKEN = scrapeToken;
     mongoCtx = await startTestMongoReplSet();
     process.env.MONGODB_URI = mongoCtx.uri;
     process.env.MONGODB_DB_NAME = mongoCtx.dbName;
@@ -178,6 +181,7 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
     billingService?.resetClock();
     entitlementService?.resetClock();
     delete process.env.FEATURE_MULTI_TENANT;
+    delete process.env.METRICS_BEARER_TOKEN;
     delete process.env.SEPAY_WEBHOOK_API_KEY;
     delete process.env.SEPAY_WEBHOOK_SECRET;
     await app?.close();
@@ -265,6 +269,16 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
     await postSignedWebhook(webhookBody, { ts: Math.floor(Date.now() / 1000) + 600 }).expect(401);
     expect(await invoicingRepo.listPaymentsByInvoice(details.invoice.id)).toEqual([]);
     expect((await entitlementService.get(owner.workspace.id)).planCode).toBe('free');
+
+    const scrape = await request(httpServer())
+      .get('/api/v1/metrics')
+      .set('Authorization', 'Bearer ' + scrapeToken)
+      .expect(200);
+    expect(scrape.text).toContain('kconnect_billing_events_total{event="webhook_unauthorized"} 5');
+    expect(scrape.text).not.toContain(details.invoice.payment_code);
+    expect(app.get(MetricsService).renderPrometheus()).not.toContain(
+      'kconnect_billing_events_total',
+    );
 
     // T-PAY-02: Same sepay_id posted 10x concurrently -> all 200 {"success":true}, exactly 1 payment!
     const results = await Promise.all(
@@ -527,6 +541,13 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
 
     const unmatched = await invoicingRepo.listTransactions({ status: 'unmatched' });
     expect(unmatched.some((t) => t.sepayId === 900_106)).toBe(true);
+    await connection
+      .collection('payment_transactions')
+      .updateOne({ sepay_id: 900_106 }, { $set: { received_at: new Date(Date.now() - 3700000) } });
+    await sepayService.reconcilePendingPaidInvoices();
+    expect(app.get(MetricsService).renderPrometheus(true)).toContain(
+      'kconnect_billing_events_total{event="stale_unmatched_scan"} 1',
+    );
   });
 
   it('T-PAY-08 & T-PAY-09: reconciles half-applied payments after crash and recovers missed webhooks via SePay poller', async () => {
@@ -598,6 +619,9 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
 
     const pollRes = await sepayService.pollSepayTransactions(new Date());
     expect(pollRes).toEqual({ fetched: 2, newlyIngested: 1, duplicates: 1 });
+    const metrics = app.get(MetricsService).renderPrometheus(true);
+    expect(metrics).toContain('kconnect_billing_events_total{event="poll_recovered"} 1');
+    expect(metrics).toContain('kconnect_billing_events_total{event="paid_unapplied_scan"} 1');
     expect((await entitlementService.get(owner.workspace.id)).planCode).toBe('starter');
 
     const usage = await entitlementService.usage(owner.workspace.id);
@@ -685,6 +709,9 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
       await sepayService.runDailyReport(now);
       await sepayService.runDailyReport(now);
       expect(await statements.countDocuments({ date })).toBe(1);
+      expect(app.get(MetricsService).renderPrometheus(true)).toContain(
+        'kconnect_billing_events_total{event="daily_mismatch"} 1',
+      );
       expect(await statements.findOne({ date })).toMatchObject({ discrepancy_vnd: 40_000 });
       expect(
         alert.mock.calls.filter(([, message]) => message === 'SePay bank reconciliation mismatch'),
@@ -742,6 +769,9 @@ describe('S6.7 & S6.8 Subscriptions lifecycle, invoicing & SePay VietQR payments
     await expect(
       sepayService.pollSepayTransactions(new Date(start.getTime() + tenMinutes)),
     ).rejects.toThrow('SePay unavailable');
+    expect(app.get(MetricsService).renderPrometheus(true)).toContain(
+      'kconnect_billing_events_total{event="poll_failure"} 1',
+    );
     pollerMock.fetchTransactions.mockResolvedValueOnce([]);
     await sepayService.pollSepayTransactions(new Date(start.getTime() + 2 * tenMinutes));
     expect(pollerMock.fetchTransactions.mock.calls.at(-1)?.[0].sinceDate).toEqual(

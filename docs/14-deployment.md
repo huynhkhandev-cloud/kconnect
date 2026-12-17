@@ -162,7 +162,9 @@ Every request logs `request_id`, route, status, duration, `user_id` (when authen
 
 ## 9b. SaaS operations (M5)
 
-- Public webhook `POST /webhooks/sepay` must be reachable over HTTPS from SePay; nginx allows it without auth, with body-size and rate limits, and (if SePay publishes them) an IP allow-list. Staging uses SePay test mode and a different API key.
+Use the [SaaS operations runbook and launch checklist](../ops/saas-runbook.md) for recovery, alerts and sign-off.
+
+- Public webhook `POST /api/v1/webhooks/sepay` must be reachable over HTTPS from SePay; nginx allows it without auth, with body-size and rate limits, and (if SePay publishes them) an IP allow-list. Staging uses SePay test mode and a different API key.
 - Env/secrets: `SEPAY_*`, `PAYMENT_CODE_PREFIX`, `PLATFORM_ADMIN_IP_ALLOWLIST`, `DEFAULT_WORKSPACE_SLUG`, `FEATURE_MULTI_TENANT` ([12 §4](12-development.md)).
 - Jobs (single-runner, idempotent): period rollover, renewal invoicing, dunning, auto-downgrade, invoice expiry, SePay poller, payment reconcile, usage reconciler, entitlement override expiry, workspace purge.
 - Alerts: webhook 401 spike, unmatched transaction > 1 h, paid invoice without applied subscription, poller recovered a missed transaction, quota job lag, purge failures. Backups must cover billing data (`invoices`, `payments`, `payment_transactions`) with the same restore drill.

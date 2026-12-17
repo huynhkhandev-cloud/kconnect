@@ -38,10 +38,9 @@ export class MetricsController {
       ? authHeader.slice('Bearer '.length).trim()
       : '';
 
-    let authorized = false;
-    if (configuredToken && token && safeEqual(configuredToken, token)) {
-      authorized = true;
-    } else if (token) {
+    const isScraper = Boolean(configuredToken && token && safeEqual(configuredToken, token));
+    let authorized = isScraper;
+    if (!isScraper && token) {
       try {
         const claims = verifyAccessToken(token, this.config.get('JWT_ACCESS_SECRET'));
         if (claims.role === 'admin' && !claims.sm) {
@@ -61,6 +60,6 @@ export class MetricsController {
     res
       .status(HttpStatus.OK)
       .type('text/plain; version=0.0.4; charset=utf-8')
-      .send(this.metrics.renderPrometheus());
+      .send(this.metrics.renderPrometheus(isScraper));
   }
 }

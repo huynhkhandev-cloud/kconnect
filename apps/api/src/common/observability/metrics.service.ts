@@ -5,6 +5,21 @@ const LATENCY_BUCKETS_MS = [10, 50, 100, 250, 500, 1000, 2500, 5000] as const;
 
 @Injectable()
 export class MetricsService implements OnModuleInit, OnModuleDestroy {
+  private readonly billingEvents = {
+    webhook_unauthorized: 0,
+    poll_recovered: 0,
+    poll_failure: 0,
+    stale_unmatched_scan: 0,
+    paid_unapplied_scan: 0,
+    payment_reconcile_failure: 0,
+    daily_mismatch: 0,
+    daily_report_failure: 0,
+    lifecycle_failure: 0,
+    quota_failure: 0,
+    quota_drift: 0,
+    purge_failure: 0,
+  };
+  private lastQuotaRollover = 0;
   private readonly httpCounts = new Map<string, number>();
   private readonly latencyBucketCounts = new Map<number, number>(
     LATENCY_BUCKETS_MS.map((b) => [b, 0]),
@@ -64,7 +79,15 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     return Number.isFinite(ns) && ns > 0 ? Math.round((ns / 1_000_000) * 100) / 100 : 0;
   }
 
-  renderPrometheus(): string {
+  recordBillingEvent(event: keyof MetricsService['billingEvents']): void {
+    this.billingEvents[event]++;
+  }
+
+  recordQuotaRollover(): void {
+    this.lastQuotaRollover = Math.floor(Date.now() / 1000);
+  }
+
+  renderPrometheus(includeBilling = false): string {
     const mem = process.memoryUsage();
     const uptimeSec = Math.floor((Date.now() - this.startedAtMs) / 1000);
     const lines: string[] = [
@@ -86,6 +109,19 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
       '# HELP kconnect_http_requests_total Total HTTP requests by method and status class',
       '# TYPE kconnect_http_requests_total counter',
     ];
+
+    if (includeBilling) {
+      lines.push(
+        '# HELP kconnect_quota_rollover_last_success_timestamp_seconds Last successful quota rollover on this worker, zero before first success',
+        '# TYPE kconnect_quota_rollover_last_success_timestamp_seconds gauge',
+        `kconnect_quota_rollover_last_success_timestamp_seconds ${this.lastQuotaRollover}`,
+        '# HELP kconnect_billing_events_total Operational events by type, including reconciliation scans with outstanding work',
+        '# TYPE kconnect_billing_events_total counter',
+      );
+      for (const [event, count] of Object.entries(this.billingEvents)) {
+        lines.push(`kconnect_billing_events_total{event="${event}"} ${count}`);
+      }
+    }
 
     for (const [key, value] of this.httpCounts.entries()) {
       const [method, statusClass] = key.split(':');

@@ -54,9 +54,125 @@ groups:
           summary: 'KConnect API RSS memory exceeded 80% of 1 GiB PM2 restart cap'
 
       - alert: KConnectSocketConnectionsDroppedToZero
-        expr: kconnect_socket_connections_active == 0 and offset(kconnect_socket_connections_active, 5m) > 5
+        expr: kconnect_socket_connections_active == 0 and kconnect_socket_connections_active offset 5m > 5
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: 'Active Socket.IO connections abruptly dropped to 0'
+
+  - name: kconnect-billing
+    interval: 30s
+    rules:
+      - alert: KConnectBillingWebhookUnauthorized
+        expr: sum(increase(kconnect_billing_events_total{event="webhook_unauthorized"}[5m])) >= 5
+        labels:
+          severity: critical
+        annotations:
+          summary: 'SePay webhook rejected at least five deliveries in five minutes'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingPollRecovered
+        expr: sum(increase(kconnect_billing_events_total{event="poll_recovered"}[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'SePay poller found new transactions'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingPollFailure
+        expr: sum(increase(kconnect_billing_events_total{event="poll_failure"}[15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'SePay poll failed'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingUnmatched
+        expr: sum(increase(kconnect_billing_events_total{event="stale_unmatched_scan"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'SePay transfer unmatched for over one hour'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingUnapplied
+        expr: sum(increase(kconnect_billing_events_total{event="paid_unapplied_scan"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Reconciler found paid invoices awaiting application'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingReconcileFailure
+        expr: sum(increase(kconnect_billing_events_total{event="payment_reconcile_failure"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Payment reconciliation failed'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingDailyMismatch
+        expr: sum(increase(kconnect_billing_events_total{event="daily_mismatch"}[20m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Daily SePay reconciliation found a discrepancy'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingReportFailure
+        expr: sum(increase(kconnect_billing_events_total{event="daily_report_failure"}[20m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Daily SePay reconciliation failed'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingLifecycleFailure
+        expr: sum(increase(kconnect_billing_events_total{event="lifecycle_failure"}[20m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Subscription lifecycle job failed'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingQuotaFailure
+        expr: sum(increase(kconnect_billing_events_total{event="quota_failure"}[15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Quota job failed'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingQuotaDrift
+        expr: sum(increase(kconnect_billing_events_total{event="quota_drift"}[20m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Quota usage differs from the event ledger'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingPurgeFailure
+        expr: sum(increase(kconnect_billing_events_total{event="purge_failure"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Workspace purge failed'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingQuotaLag
+        expr: time() - max(kconnect_quota_rollover_last_success_timestamp_seconds > 0) > 900
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Last successful quota rollover is over 15 minutes old'
+          runbook: 'ops/saas-runbook.md'
+
+      - alert: KConnectBillingQuotaMissing
+        expr: max(kconnect_quota_rollover_last_success_timestamp_seconds) == 0 or absent(kconnect_quota_rollover_last_success_timestamp_seconds)
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'No successful quota rollover metric for 15 minutes'
+          runbook: 'ops/saas-runbook.md'

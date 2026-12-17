@@ -85,6 +85,10 @@ export const envSchema = z
     SEPAY_ACCOUNT_NUMBER: z.string().min(1).default('0123499999'),
     SEPAY_ACCOUNT_NAME: z.string().min(1).default('KCONNECT JSC'),
     SEPAY_WEBHOOK_API_KEY: optionalNonEmptyString,
+    SEPAY_PREVIOUS_WEBHOOK_API_KEY: optionalNonEmptyString,
+    SEPAY_PREVIOUS_KEY_EXPIRES_AT: optionalNonEmptyString.pipe(
+      z.iso.datetime({ offset: true }).optional(),
+    ),
     SEPAY_WEBHOOK_SECRET: optionalNonEmptyString,
     SEPAY_API_TOKEN: optionalNonEmptyString,
     SEPAY_QR_BASE_URL: z.string().url().default('https://qr.sepay.vn/img'),
@@ -104,6 +108,15 @@ export const envSchema = z
     TRUST_PROXY: booleanFromEnvSchema.default(false),
   })
   .superRefine((env, ctx) => {
+    if (
+      Boolean(env.SEPAY_PREVIOUS_WEBHOOK_API_KEY) !== Boolean(env.SEPAY_PREVIOUS_KEY_EXPIRES_AT)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SEPAY_PREVIOUS_KEY_EXPIRES_AT'],
+        message: 'Configure both the previous webhook key and its expiry during rotation',
+      });
+    }
     const decodedKey = Buffer.from(env.APP_ENCRYPTION_KEY, 'base64');
     if (decodedKey.byteLength !== AES_256_KEY_BYTES) {
       ctx.addIssue({

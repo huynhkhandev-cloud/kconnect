@@ -18,6 +18,7 @@ import {
   DOMAIN_EVENTS,
   type EntitlementsChangedEvent,
 } from '../../../common/events/domain-events.constants';
+import { MetricsService } from '../../../common/observability/metrics.service';
 import { MAIL_PORT } from '../../../common/mail/mail.port';
 import { AuthService } from '../../auth';
 import { USER_REPOSITORY, type UserRepository } from '../../users';
@@ -376,6 +377,9 @@ describe('S6.5 & S6.6 Billing plans, entitlements, atomic quotas & 402 enforceme
     entitlementService.setClock(() => janDate);
     const rollover = await rolloverJob.runPeriodRollover(janDate);
     expect(rollover.bucketsEnsured).toBeGreaterThan(0);
+    expect(app.get(MetricsService).renderPrometheus(true)).toMatch(
+      /kconnect_quota_rollover_last_success_timestamp_seconds [1-9]\d+/,
+    );
 
     const janBuckets = await bucketRepo.listActiveBuckets(session.workspace.id, janDate, 'tickets');
     expect(janBuckets.some((b) => b.id === earlyTopUp.id)).toBe(false);

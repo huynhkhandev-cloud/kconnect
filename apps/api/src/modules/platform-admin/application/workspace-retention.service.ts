@@ -1,3 +1,4 @@
+import { MetricsService } from '../../../common/observability/metrics.service';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppError } from '../../../common/errors/app-error.util';
@@ -39,6 +40,7 @@ function system(key: string): AdminActor {
 export class WorkspaceRetentionService {
   private readonly logger = new Logger(WorkspaceRetentionService.name);
   constructor(
+    private readonly metrics: MetricsService,
     @Inject(PLATFORM_REPOSITORY) private readonly audit: PlatformRepository,
     @Inject(WORKSPACE_REPOSITORY) private readonly workspaces: WorkspaceRepository,
     @Inject(WORKSPACE_EXPORTS) private readonly exports: WorkspaceExportRepository,
@@ -80,6 +82,7 @@ export class WorkspaceRetentionService {
         );
         this.entitlements.invalidateCache(id);
       } catch (error) {
+        this.metrics.recordBillingEvent('purge_failure');
         this.logger.error('Workspace purge will retry for ' + id, error);
       }
     }
