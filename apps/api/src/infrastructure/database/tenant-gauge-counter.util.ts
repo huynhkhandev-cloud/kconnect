@@ -80,6 +80,11 @@ const GAUGE_SPECS: Record<string, GaugeCollectionSpec> = {
     baseFilter: { deleted_at: null, is_filterable: true },
     alwaysStrictWorkspace: true,
   },
+  sending_domains: {
+    collection: 'sending_domains',
+    baseFilter: {},
+    alwaysStrictWorkspace: true,
+  },
 };
 
 /**

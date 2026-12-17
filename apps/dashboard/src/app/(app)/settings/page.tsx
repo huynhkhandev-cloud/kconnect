@@ -11,6 +11,7 @@ import {
   Database,
   FolderTree,
   GitBranch,
+  Megaphone,
   MessageSquareCode,
   MessageSquareQuote,
   ShieldCheck,
@@ -83,6 +84,14 @@ const SETTINGS_CARDS = [
     description:
       'Create event-driven workflows, enable templates, test dry runs, and review execution logs.',
     icon: Zap,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/campaigns',
+    title: 'Marketing Campaigns',
+    description:
+      'Build email templates, authenticate sending domains, target CDP segments, and track campaign analytics.',
+    icon: Megaphone,
     permission: 'settings:write' as const,
   },
   {

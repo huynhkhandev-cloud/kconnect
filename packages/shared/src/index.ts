@@ -31,5 +31,6 @@ export * from './workspaces.schema';
 export * from './billing.schema';
 export * from './ai-knowledge.schema';
 export * from './cdp.schema';
+export * from './campaigns.schema';
 
 export * from './platform.schema';
