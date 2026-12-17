@@ -65,6 +65,21 @@ const GAUGE_SPECS: Record<string, GaugeCollectionSpec> = {
     baseFilter: {},
     alwaysStrictWorkspace: true,
   },
+  cdp_records: {
+    collection: 'customers',
+    baseFilter: { status: 'active' },
+    alwaysStrictWorkspace: true,
+  },
+  cdp_custom_fields: {
+    collection: 'cdp_field_definitions',
+    baseFilter: { deleted_at: null },
+    alwaysStrictWorkspace: true,
+  },
+  cdp_filterable_fields: {
+    collection: 'cdp_field_definitions',
+    baseFilter: { deleted_at: null, is_filterable: true },
+    alwaysStrictWorkspace: true,
+  },
 };
 
 /**

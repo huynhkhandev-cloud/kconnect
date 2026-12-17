@@ -31,6 +31,7 @@ import { AuthModule } from './modules/auth';
 import { AutomationModule } from './modules/automation';
 import { MaintenanceGuard, PlatformModule } from './modules/platform-admin';
 import { BillingModule } from './modules/billing';
+import { CdpModule } from './modules/cdp';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
 import { CsatModule } from './modules/csat';
@@ -66,6 +67,7 @@ import { WorkspacesModule } from './modules/workspaces';
     UsersModule,
     WorkspacesModule,
     BillingModule,
+    CdpModule,
     PlatformModule,
     TeamsModule,
     ChannelsModule,

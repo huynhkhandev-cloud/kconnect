@@ -30,5 +30,6 @@ export * from './live-board.schema';
 export * from './workspaces.schema';
 export * from './billing.schema';
 export * from './ai-knowledge.schema';
+export * from './cdp.schema';
 
 export * from './platform.schema';

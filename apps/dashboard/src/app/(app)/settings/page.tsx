@@ -8,6 +8,7 @@ import {
   Bot,
   Clock,
   CreditCard,
+  Database,
   FolderTree,
   GitBranch,
   MessageSquareCode,
@@ -82,6 +83,14 @@ const SETTINGS_CARDS = [
     description:
       'Create event-driven workflows, enable templates, test dry runs, and review execution logs.',
     icon: Zap,
+    permission: 'settings:write' as const,
+  },
+  {
+    href: '/settings/cdp',
+    title: 'CDP, Imports & Segments',
+    description:
+      'Manage dynamic customer schemas, Bronze/Silver/Gold CSV imports with AI repair, consent, and segments.',
+    icon: Database,
     permission: 'settings:write' as const,
   },
   {
